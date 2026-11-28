@@ -1070,8 +1070,9 @@ body {
         <div class="sec-chevron">▼</div>
       </div>
       <div class="sec-body hidden" id="sec-anamorphic">
+        <!-- SYNTECH-UNIFORM operator 2026-11-28: the whole Anamorphic section is OFF at open (LETTERBOX off, BARREL 0, VIGNETTE 0; mirrors the P defaults) -->
         <div class="seg-row">
-          <div class="seg-btn on" id="tog-anamLetterbox">LETTERBOX</div>
+          <div class="seg-btn" id="tog-anamLetterbox">LETTERBOX</div>
           <div class="seg-btn" id="tog-anamBreathing">BREATHING</div>
         </div>
         <div class="ctrl-row" style="margin-top:8px">
@@ -1086,13 +1087,13 @@ body {
         </div>
         <div class="ctrl-row" style="margin-top:4px">
           <div class="ctrl-lbl">BARREL</div>
-          <div class="ctrl-track"><input type="range" class="daw-slider" id="sl-anamBarrel" min="0" max="1" step="0.01" value="0.22"></div>
-          <div class="ctrl-val" id="sv-anamBarrel">0.22</div>
+          <div class="ctrl-track"><input type="range" class="daw-slider" id="sl-anamBarrel" min="0" max="1" step="0.01" value="0"></div>
+          <div class="ctrl-val" id="sv-anamBarrel">0.00</div>
         </div>
         <div class="ctrl-row" style="margin-top:4px">
           <div class="ctrl-lbl">VIGNETTE</div>
-          <div class="ctrl-track"><input type="range" class="daw-slider" id="sl-anamVignette" min="0" max="1" step="0.01" value="0.40"></div>
-          <div class="ctrl-val" id="sv-anamVignette">0.40</div>
+          <div class="ctrl-track"><input type="range" class="daw-slider" id="sl-anamVignette" min="0" max="1" step="0.01" value="0"></div>
+          <div class="ctrl-val" id="sv-anamVignette">0.00</div>
         </div>
       </div>
     </div>
@@ -1415,9 +1416,9 @@ const P = {
   /* ANAMORPHIC OPTICS */
   anamSqueeze:   1.0,   /* pre-effects horizontal squeeze, 1.0=off, ~2=2× */
   anamRatio:     2.39,  /* target widescreen aspect ratio, 1.78–2.80      */
-  anamBarrel:    0.22,  /* lens barrel distortion, 0=off                  */
-  anamVignette:  0.40,  /* elliptical anamorphic lens vignette, 0=off     */
-  anamLetterbox: 1,     /* 1=crop to anamRatio toward centre, 0=off       */
+  anamBarrel:    0,     /* lens barrel distortion, 0=off                  */ /* SYNTECH-UNIFORM operator 2026-11-28: anamorphic off at open (was 0.22) */
+  anamVignette:  0,     /* elliptical anamorphic lens vignette, 0=off     */ /* SYNTECH-UNIFORM operator 2026-11-28: anamorphic off at open (was 0.40) */
+  anamLetterbox: 0,     /* 1=crop to anamRatio toward centre, 0=off       */ /* SYNTECH-UNIFORM operator 2026-11-28: anamorphic off at open (was 1) */
   anamBreathing: 0,     /* 1=subtle lens-breathing zoom oscillation       */
   /* DISTORT POST-BLUR */
   distortMode:      0,    /* 0=off 1=swirl 2=explosive 3=anamorphic */
@@ -4025,9 +4026,9 @@ requestAnimationFrame(syncSectionTitleGradients);
 /* MP4-only export — docs/workflow/10-EXPORT-MASTER.md, engine in ../shared/syn-export.js.
    Two recorders, both through the engine, both MP4 only (the old MediaRecorder code — mp4 first,
    WebM fallback — is no longer reached: the clicks are intercepted in the capture phase):
-     REC (#btn-rec) / RENDER MP4 : the whole canvas, as REC recorded it (Letterbox bars included).
-     ANAMORPHIC EXPORT           : the effect's own anamCapLoop() crop of that canvas into anamCv
-                                   (native width × width/ratio), as the anamorphic REC recorded it.
+     REC (#btn-rec) / RENDER MP4 / REC SCREEN : the picture area of the canvas — SMART EXPORT (operator 2026-11-28): with LETTERBOX
+                                   on only the band the shader draws (never the bars), LETTERBOX off the whole canvas, native aspect.
+     ANAMORPHIC EXPORT           : the same (its old anamCapLoop crop is no longer used by the engine).
    VIDEO FILE : offline render — every source frame → one output frame, source fps, the canvas and every
                 full-frame FBO (bokeh, distort, BG FX ping-pong + I-frame, mask EMA + blur) at the SOURCE
                 size for the duration of the render, restored after. Pixel-sized shader constants (bokeh
@@ -4089,12 +4090,34 @@ requestAnimationFrame(syncSectionTitleGradients);
     gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array([0,0,0,255]));
   }
   window.__synPrevSize=function(w,h){ sizeFBOs(w,h,false); resetTemporal(); };   /* SYNTECH-PREVIEW: the SYNTECH-PREVIEW block re-sizes the preview's full-frame FBOs with this export machinery */
-  function sizeAnamCv(){                                           /* toggleAnamRec's sizing, on the current canvas */
-    var targetAR=P.anamRatio||CONFIG.W/CONFIG.H;
-    anamCv.width=canvas.width;
-    anamCv.height=Math.max(2,Math.round(canvas.width/targetAR/2)*2);
+  /* ── SMART EXPORT (operator 2026-11-28, docs/workflow/13-EXPORT-PANEL.md §8): every export holds ONLY the picture ──
+     LETTERBOX on and ratio < the canvas aspect: the composite shader draws the picture into a centred band of the canvas
+     (height = canvas.h · clamp(AR/ratio), the rest is black bars). bandOf() is that band at EVEN dims, rounded DOWN so no
+     bar row is ever inside: the exports crop to it (region {canvas, sx, sy, sw, sh}); the file / PNG / JPEG / PDF has the
+     picture's real aspect (1920×1080 at 2.39 → 1920×802). LETTERBOX off (or ratio ≤ canvas aspect) → null = the whole
+     canvas, native size and aspect (9:16 stays 9:16). SQUEEZE / BARREL only change the sampling: the size is untouched.
+     The preview is not touched (bars may show there). */
+  function bandOf(cw,ch){
+    if(!P.anamLetterbox||!(cw>0&&ch>0)) return null;
+    var ar=cw/ch, cropF=Math.min(1,Math.max(0.05,ar/(P.anamRatio||ar)));
+    if(cropF>=1) return null;
+    var eh=Math.floor(ch*cropF); eh-=eh%2; eh=Math.max(2,eh);
+    return {sy:Math.round((ch-eh)/2), ew:Math.max(2,cw-(cw%2)), eh:eh};
   }
-  function anamCrop(){ anamCv._active=true; try{ anamCapLoop(); }finally{ anamCv._active=false; } }   /* the effect's own crop, once (its re-scheduled rAF returns at once) */
+  function regionOf(b){ return b?{canvas:canvas, sx:0, sy:b.sy, sw:b.ew, sh:b.eh}:{canvas:canvas}; }
+  /* REC SCREEN / live: size = the take's first frame. The ratio slider moving DURING the take never changes the file's
+     size: later frames are the current band cover-fitted (centred crop) to the take's aspect (frozen on the first call). */
+  var liveAR=0, liveTake=false;   /* SYNTECH-EXPORT: the aspect latches only while a take is live (beforeLive / the Lab's REC SCREEN) */
+  function liveRegion(){
+    var cw=canvas.width, ch=canvas.height, b=bandOf(cw,ch);
+    var rw=b?b.ew:Math.max(2,cw-(cw%2)), rh=b?b.eh:Math.max(2,ch-(ch%2)), ry=b?b.sy:0;
+    if(!liveTake) return {canvas:canvas, sx:0, sy:ry, sw:rw, sh:rh};   /* no take: the plain current band (stills, Lab preview) */
+    if(!liveAR){ liveAR=rw/rh; return {canvas:canvas, sx:0, sy:ry, sw:rw, sh:rh}; }
+    var a=rw/rh;
+    if(Math.abs(a-liveAR)<0.002) return {canvas:canvas, sx:0, sy:ry, sw:rw, sh:rh};
+    if(a>liveAR){ var nw=Math.max(2,Math.round(rh*liveAR)); return {canvas:canvas, sx:Math.round((rw-nw)/2), sy:ry, sw:nw, sh:rh}; }
+    var nh=Math.max(2,Math.round(rw/liveAR)); return {canvas:canvas, sx:0, sy:ry+Math.round((rh-nh)/2), sw:rw, sh:nh};
+  }
   function sendSeg(ms){
     return new Promise(function(resolve,reject){
       var to=setTimeout(function(){ reject(new Error('the subject detector (MediaPipe) did not answer in '+Math.round(ms/1000)+' s')); },ms);
@@ -4155,9 +4178,9 @@ requestAnimationFrame(syncSectionTitleGradients);
         if(gl.drawingBufferWidth!==w||gl.drawingBufferHeight!==h) throw new Error('the GPU gave a '+gl.drawingBufferWidth+'×'+gl.drawingBufferHeight+' canvas instead of '+w+'×'+h+'. '+limitsMsg(L));
         saved.fbos=true; sizeFBOs(w,h,true);
         resetTemporal();
-        if(anam) sizeAnamCv();
+        ctl.band=bandOf(w,h);                                      /* SMART EXPORT: the file's picture area, fixed for the whole render */
         lastSegTick=-1;
-        console.info('[BOKEH export] '+w+'×'+h+' @ '+rate.fps+' fps, '+ctl.k+' pass(es) per frame'+(anam?', anamorphic '+anamCv.width+'×'+anamCv.height:''));
+        console.info('[BOKEH export] '+w+'×'+h+' @ '+rate.fps+' fps, '+ctl.k+' pass(es) per frame'+(ctl.band?', picture band '+ctl.band.ew+'×'+ctl.band.eh:''));
       },
       getFrame:async function(i,t){
         var ctl=window.__synExpCtl;
@@ -4175,8 +4198,7 @@ requestAnimationFrame(syncSectionTitleGradients);
           ctl.t=t+p/(ctl.fps*ctl.k); ctl.inside=true;
           try{ render(performance.now()); }finally{ ctl.inside=false; }
         }
-        if(anam){ anamCrop(); return {canvas:anamCv}; }
-        return {canvas:canvas};
+        return regionOf(ctl.band);                                  /* SMART EXPORT: only the picture, no letterbox bars */
       },
       afterRender:function(){
         window.__synExpCtl=null;                                    /* live loop draws again from its next tick */
@@ -4193,11 +4215,12 @@ requestAnimationFrame(syncSectionTitleGradients);
         saved=null; fileP=null;
       },
 
-      getLiveCanvas:function(){ return anam?anamCv:canvas; },
+      getLiveCanvas:function(){ return liveRegion(); },             /* SMART EXPORT: the band, size fixed from the take's first frame */
+      resetLiveRegion:function(on){ liveAR=0; liveTake=!!on; },     /* SYNTECH-EXPORT: the Lab's REC SCREEN start / end — only the band latch, no teardown */
       getLiveAudio:function(){ return null; },                      /* webcam audio:false; the Lab plays its own sound */
       liveFps:trackFps,
-      beforeLive:function(){ if(window.__synPrevLiveBegin) window.__synPrevLiveBegin(); if(anam){ sizeAnamCv(); anamCv._active=true; anamCapLoop(); } },   /* the anamorphic REC's own copy loop */ /* SYNTECH-PREVIEW: live REC frame >= the old 1920-px one, set before the anamorphic crop is sized */
-      afterLive:function(){ if(anam) anamCv._active=false; if(window.__synPrevLiveEnd) window.__synPrevLiveEnd(); },   /* SYNTECH-PREVIEW: back to the preview size */
+      beforeLive:function(){ liveAR=0; liveTake=true; if(window.__synPrevLiveBegin) window.__synPrevLiveBegin(); },   /* SYNTECH-PREVIEW: live REC frame >= the old 1920-px one, set before the anamorphic crop is sized */
+      afterLive:function(){ liveAR=0; liveTake=false; if(window.__synPrevLiveEnd) window.__synPrevLiveEnd(); },   /* SYNTECH-PREVIEW: back to the preview size */
       recUi:{
         start:function(k){
           owner=kind; setUi(true);
@@ -4284,7 +4307,7 @@ requestAnimationFrame(syncSectionTitleGradients);
      kept in PREVIEW pixels (ctl.pw/ph), window.__synExpCtl idles the live loop, clock = t. The given frame replaces the
      <video> through window.__synFxSrc (hooks in getFrameSource / render / runPixelSort); it is copied into a local
      canvas flattened on black (the photo's own alpha is re-applied by SynStill). The subject mask comes from awaited
-     MediaPipe sends of THAT frame. Output = the whole canvas (Letterbox bars included, like RENDER MP4): outSize = w×h.
+     MediaPipe sends of THAT frame. Output = the picture area (SMART EXPORT: the Letterbox band, no bars; Letterbox off = the whole canvas): outSize = bandOf(w,h).
        lab   : frame 0: 10 sends (mask EMA settled); then the live 30 Hz mask cadence in media time;
                k = max(1, round(60/fps)) render passes per frame (temporal FBOs advance at the preview's 60 Hz).
        still : temporal state zeroed, 10 sends, then WARM passes at 60 Hz: 1 when no BG FX is on (nothing else accumulates),
@@ -4298,7 +4321,7 @@ requestAnimationFrame(syncSectionTitleGradients);
   }
   window.SynFx={
     version:1,
-    outSize:function(w,h){ return {w:w,h:h}; },
+    outSize:function(w,h){ var b=bandOf(w,h); return b?{w:b.ew,h:b.eh}:{w:w,h:h}; },   /* SMART EXPORT: the picture band, even dims */
     begin:async function(o){
       if(fx) this.end();
       var w=o.width, h=o.height;
@@ -4306,7 +4329,7 @@ requestAnimationFrame(syncSectionTitleGradients);
       var L=glLimits();
       if(w>L.tex||h>L.tex||w>L.vw||h>L.vh||w>L.rb||h>L.rb) throw new Error('the GPU cannot draw '+w+'×'+h+'. '+limitsMsg(L));
       if(!segmenter) throw new Error('the subject detector (MediaPipe) is not loaded — BOKEH cannot separate subject and background');
-      fx={mode:o.mode, w:w, h:h, fps:o.fps||30, loc:null, seg:null, lastSeg:-1, fbos:false,
+      fx={mode:o.mode, w:w, h:h, band:bandOf(w,h), fps:o.fps||30, loc:null, seg:null, lastSeg:-1, fbos:false,
           sv:{t:video.currentTime, paused:video.paused, loop:video.loop, W:CONFIG.W, H:CONFIG.H, cw:canvas.width, ch:canvas.height}};
       var ctl={inside:false, t:0, pw:prevRefFor(w,h).w, ph:prevRefFor(w,h).h, k:Math.max(1,Math.round(60/fx.fps)), fps:fx.fps, w:w, h:h, anam:false};   /* SYNTECH-PREVIEW: was pw:CONFIG.W, ph:CONFIG.H */
       window.__synExpCtl=ctl;
@@ -4343,7 +4366,7 @@ requestAnimationFrame(syncSectionTitleGradients);
           try{ render(performance.now()); }finally{ ctl.inside=false; }
         }
       }finally{ window.__synFxSrc=null; }
-      return {canvas:canvas};
+      return regionOf(fx.band);                                   /* SMART EXPORT: the band only (no Letterbox bars) */
     },
     /* ALPHA v2 matte (docs/workflow/13-EXPORT-PANEL.md §3): the photo's alpha through the same GEOMETRY as the last frame():
        the bokeh blur kernel (bloom 0 → a plain average, so it spreads the alpha exactly like it spreads the colour, same
@@ -4372,7 +4395,7 @@ requestAnimationFrame(syncSectionTitleGradients);
         P.bokehBloom=keep.bokehBloom; P.bokehVignette=keep.bokehVignette; P.anamVignette=keep.anamVignette;
       }
       gl.deleteTexture(tx);
-      return {canvas:canvas};
+      return regionOf(fx.band);                                   /* the same region as frame(): SynStill / the Lab read the matte there */
     },
     end:function(){
       if(!fx) return;
@@ -4398,11 +4421,7 @@ requestAnimationFrame(syncSectionTitleGradients);
       beforeStill:async function(){ await SynFx.begin({mode:'still',width:photo.w,height:photo.h}); },
       renderStill:function(){ return SynFx.frame(photo.img,0,(performance.now()-STATE.startTime)/1000); },
       afterStill:function(){ SynFx.end(); },
-      alphaRect:function(w,h){                                    /* Letterbox bars are opaque: the photo lies between them */
-        if(!P.anamLetterbox) return null;
-        var cropF=Math.min(1,Math.max(0.05,(w/h)/(P.anamRatio||(w/h))));
-        return {x:0, y:Math.round(h*(1-cropF)/2), w:w, h:Math.round(h*cropF)};
-      }
+      alphaRect:function(w,h){ return null; }                     /* SMART EXPORT: the region IS the picture band — the photo fills it (bars are no longer exported) */
     });
   }
   /* R key (toggleRecord / toggleExport → toggleRec): the REC button, i.e. the MP4 engine above */

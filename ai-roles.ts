@@ -96,7 +96,7 @@ analog — ANALOG STATE · video synthesizer
   Watch out: heavy feedback + tear makes faces unreadable; on chaotic footage it reads as noise.
 
 anamorphic_lab — ANAMORPHIC · cinema lens + film grade
-  Look: a Panavision-style rig: squeeze and oval barrel, letterbox to 2.39, horizontal streak bloom, an anamorphic FLARE on the brightest hotspot, film HALATION, chromatic aberration, exposure, colour temperature, split-tone, contrast, highlight rolloff, saturation, grain, vignette; optional subject-aware background blur and a "ghost" double exposure.
+  Look: a Panavision-style rig: squeeze and oval barrel, letterbox to 2.39 (the anamorphic section — letterbox, barrel, lens vignette — starts OFF at open; switch it on for the anamorphic look), horizontal streak bloom, an anamorphic FLARE on the brightest hotspot, film HALATION, chromatic aberration, exposure, colour temperature, split-tone, contrast, highlight rolloff, saturation, grain, vignette; optional subject-aware background blur and a "ghost" double exposure.
   Music: no audio reaction of its own — it does not move with the track.
   Needs: nothing for the grade; the flare needs a real light source in frame; the background blur needs a person. Suits: anything that must look expensive — luxury/flex, R&B and melodic trap, golden hour, night drives. Usually the LAST link: the lens and the grade that glue a chain together.
   Watch out: on dark footage exposure/contrast crush the blacks. Its Compare A|B split is locked.

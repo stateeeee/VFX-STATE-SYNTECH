@@ -86,6 +86,37 @@
   var FX_ID=m?m[1]:'effect';
   var A=null;               /* the effect's adapter */
   var streamCache=null, streamCanvas=null;
+  /* SYNTECH-LAB-REGION hook: remember the effect's live-export region (SynExport.attach cfg.getLiveCanvas — the
+     picture band of ANAMORPHIC / BOKEH, the whole canvas elsewhere) so outputRegion() can hand it to the Lab.
+     syn-export.js may load before or after this file: wrap attach() whichever comes first. */
+  var liveRegionFn=null, liveReset=null;
+  (function(){
+    function wrap(se){
+      if(!se||typeof se.attach!=='function'||se.__synLabWrapped) return;
+      var orig=se.attach;
+      se.attach=function(cfg){
+        try{
+          if(cfg&&typeof cfg.getLiveCanvas==='function'){
+            liveRegionFn=function(){ var r=cfg.getLiveCanvas(); return r&&r.canvas?r:null; };
+            /* the band's aspect is latched during a take; cfg.resetLiveRegion(on) is the page's own light reset of
+               just that latch (on=true: a Lab take starts, false: it ended) — never the full afterLive() teardown */
+            liveReset=typeof cfg.resetLiveRegion==='function' ? function(on){ cfg.resetLiveRegion(on); } : null;
+          }
+        }catch(e){}
+        return orig.apply(this,arguments);
+      };
+      se.__synLabWrapped=true;
+    }
+    try{
+      if(window.SynExport) wrap(window.SynExport);
+      else{
+        var held;
+        Object.defineProperty(window,'SynExport',{configurable:true,enumerable:true,
+          get:function(){ return held; },
+          set:function(v){ held=v; wrap(v); }});
+      }
+    }catch(e){}
+  })();
 
   /* ── frame budget: a gate over this window's requestAnimationFrame ──── */
   var budget=null;          /* null = native, 0 = paused, > 0 = fps cap */
@@ -509,6 +540,30 @@
     },
     setAudioStream:function(stream){
       if(A&&A.setAudioStream){ try{ A.setAudioStream(stream||null); }catch(e){ try{ console.warn('[SynLab] setAudioStream',e); }catch(_){} } }
+    },
+    /* SYNTECH-LAB-REGION (2026-11-28): the part of outputCanvas() that IS the picture — {x,y,w,h} in canvas pixels,
+       or null = the whole canvas (fresh=true at a take's start: the page's latched band aspect is reset and latching on; fresh='end' at its end: latch off, returns null). Also returns cw,ch = the canvas size the region was measured on. The Lab's REC SCREEN crops its take to it (an anamorphic / letterbox band must
+       leave no black bars: the export follows the picture, like Premiere's sequence format). Order: the adapter's
+       own outputRegion(fresh), else the live-export region of the page (the cfg.getLiveCanvas handed to
+       SynExport.attach, captured by the hook below). Never throws. */
+    outputRegion:function(fresh){
+      try{
+        var cv=api.outputCanvas(); if(!cv) return null;
+        var r=null;
+        if((fresh===true||fresh==='end')&&liveReset&&!(A&&typeof A.outputRegion==='function')){ try{ liveReset(fresh===true); }catch(e){} }
+        if(fresh==='end') return null;
+        if(A&&typeof A.outputRegion==='function') r=A.outputRegion();
+        else if(typeof liveRegionFn==='function') r=liveRegionFn();
+        if(!r) return null;
+        if(r.canvas&&r.canvas!==cv) return null;               /* a region of some other canvas: not ours */
+        var x=r.sx!=null?r.sx:(r.x||0), y=r.sy!=null?r.sy:(r.y||0);
+        var w=r.sw!=null?r.sw:(r.w!=null?r.w:cv.width), h=r.sh!=null?r.sh:(r.h!=null?r.h:cv.height);
+        x=Math.max(0,Math.round(x)); y=Math.max(0,Math.round(y));
+        w=Math.min(cv.width-x,Math.round(w)); h=Math.min(cv.height-y,Math.round(h));
+        if(!(w>=2&&h>=2)) return null;
+        if(x===0&&y===0&&w===cv.width&&h===cv.height) return null;
+        return {x:x,y:y,w:w,h:h,cw:cv.width,ch:cv.height};
+      }catch(e){ return null; }
     },
     /* the gate goes in (pass-through) before the adapter's outputCanvas() may wrap rAF itself */
     outputCanvas:function(){ installGate(); try{ return A&&A.outputCanvas ? A.outputCanvas()||null : null; }catch(e){ return null; } },

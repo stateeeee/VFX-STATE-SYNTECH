@@ -441,7 +441,7 @@
 }
 .syn-fxlab .fxl-seg:hover:not(:disabled)::after { animation: fxl-shimmer .5s ease-out forwards; }
 .syn-fxlab .fxl-seg:hover:not(:disabled) { color: var(--syn-fx-t4); border-color: color-mix(in srgb, var(--syn-fx-gloss) 16%, transparent); }
-.syn-fxlab .fxl-seg:disabled { opacity: .35; cursor: not-allowed; }
+.syn-fxlab .fxl-seg:disabled { opacity: 1; cursor: not-allowed; } /* disabled = same look as the off state (operator 2026-11-28) */
 .syn-fxlab .fxl-seg.on {
   background:
     radial-gradient(ellipse 100% 55% at 50% -10%, color-mix(in srgb, var(--syn-fx-gloss) 36%, transparent) 0%, color-mix(in srgb, var(--syn-fx-gloss) 16%, transparent) 40%, transparent 72%),
@@ -725,11 +725,11 @@
 }
 .syn-fxlab .fxl-xp-btns { display: flex; gap: 2px; flex: 1 1 auto; min-width: 0; }
 .syn-fxlab .fxl-xp-btn { letter-spacing: 1.5px; padding: 0 4px; font-size: 8.5px; }
-.syn-fxlab .fxl-xp-btn:disabled { opacity: 1; cursor: default; }
+.syn-fxlab .fxl-xp-btn:disabled { opacity: 1; cursor: not-allowed; }
 .syn-fxlab .fxl-xp-val {
   width: 28px; flex: 0 0 28px; text-align: right; font-size: 9px; letter-spacing: .5px; color: var(--syn-fx-t4); font-variant-numeric: tabular-nums;
 }
-.syn-fxlab .fxl-xp .fxl-tl-track:disabled { opacity: 1; cursor: default; }
+.syn-fxlab .fxl-xp .fxl-tl-track:disabled { opacity: 1; cursor: not-allowed; }
 .syn-fxlab[data-theme="day"] .fxl-xp-lbl { color: var(--syn-fx-day-t2); }
 .syn-fxlab[data-theme="day"] .fxl-xp-val { color: var(--syn-fx-day-t4); }
 

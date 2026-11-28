@@ -29,6 +29,38 @@ lighting, frame cost and the platform traps, harness playbook, open items).
 
 ## Next step
 
+**SESSIONE 2026-11-28 (sera) — EXPORT INTELLIGENTE: il formato vero della sorgente (9:16 · 4:3 · 16:9 · anamorfico),
+MAI bande nere; BOKEH / ANAMORPHIC partono senza anamorfico; comandi bloccati con la stessa opacità. FATTO.**
+Operatore: *"se importo un video verticale 9:16 l'export deve essere 9:16 … 4:3 → 4:3 … 16:9 → 16:9 … anamorfico →
+anamorfico … se uso la compressione anamorfica in Bokeh o Anamorphic (2.35, o al massimo) l'export deve essere solo
+anamorfico, senza bande nere … come Premiere … per tutti e 10 gli effetti e nell'hub … quando apro Bokeh e Anamorphic la
+compressione anamorfica deve essere disattivata … CLIP e RESET VFX CHAIN non devono essere oscurati né accesi, stessa
+opacità degli altri"*; FULLSCREEN e ANAMORPHIC EXPORT nascosti: approvato. Decisioni (AskUserQuestion): spenta **tutta** la
+sezione anamorfica; **solo l'export** cambia (anteprima com'è); regola per **tutti** gli export. Spec: **`13-EXPORT-PANEL.md` §8**.
+- **Audit (Sonnet ×4, 4 video di prova 360×640 / 480×360 / 640×360 / 640×268 con bordo rosso + quadrato ciano):** gli 8 effetti
+  non anamorfici esportavano già al formato nativo della sorgente (MP4, foto MP4, PNG; lati dispari → pari per difetto, mai
+  nero) — nessuna modifica. REC SCREEN di ANALOG / QUADTREE / TIME MACHINE registra nel formato giusto ma ad almeno l'area
+  1920×1080 (regola `SYNTECH-PREVIEW` di 12: mai sotto, ingrandisce un video piccolo).
+- **BOKEH** (blocco `SYNTECH-EXPORT` + hook `SYNTECH-UNIFORM`): default `anamLetterbox 0`, `anamBarrel 0`, `anamVignette 0`
+  (UI allineata); con LETTERBOX acceso MP4 / foto MP4 / REC SCREEN / PNG / JPEG / PDF = **solo la banda** (`bandOf`, lati
+  pari), prima l'intero canvas con le bande. Banda fissata all'inizio della presa / del render.
+- **ANAMORPHIC**: default `letterbox 0`, `barrel 0`, `vignette 0`; il preset ISCO dell'avvio tiene il grade ma non la
+  geometria; REC SCREEN e render con banda fissata all'inizio. Misure: 640×360 → 2.39 = 640×268, 2.80 = 640×228; 360×640 →
+  360×150 / 360×128; 0 righe/colonne nere.
+- **LAB**: `.fxl-seg:disabled` da opacità .35 a 1 (CLIP, RESET, SAVE, OPEN, bottoni del pannello durante un export: stesso
+  look dei comandi spenti, `cursor:not-allowed`). REC SCREEN ritaglia l'uscita alla regione dell'ultimo nodo
+  (`SynLab.outputRegion` in `syn-lab.js`, blocco `SYNTECH-LAB-REGION`; `ChainLab.tsx` `lastNodePicture`) — prima le bande
+  nere attorno alla banda anamorfica. MP4 / PNG già alla regione dell'ultimo nodo.
+- `ai-roles.ts`: la sezione anamorfica parte spenta (testo del prompt).
+- **Aperti:** nel Lab REC SCREEN di un VIDEO registra alla dimensione della tela dell'anteprima, non a quella nativa (foto e
+  webcam: native) — da decidere con l'operatore. Un ANAMORPHIC con letterbox in mezzo alla catena: in REC SCREEN le sue
+  bande passano al nodo dopo (gli export offline no). Il LETTERBOX dei due effetti comprime l'immagine nella banda (design
+  dello shader), non la ritaglia.
+- **Revisione Opus: PASS** (dopo due FAIL corretti: il Lab non chiama più `afterLive` degli effetti all'inizio di REC
+  SCREEN → `resetLiveRegion`; aspetto della presa bloccato solo durante una presa; ritaglio REC mappato nel rettangolo di
+  `OutputTap`; nodi bypassati saltati; ANAMORPHIC banda fissata al PRIMO `frame()` del render, non in `begin()`; chip ISCO
+  acceso all'avvio invece di RAW Photo).
+
 **SESSIONE 2026-11-28 — UN SOLO PANNELLO EXPORT (QUALITY 0–100 · FOTO · VIDEO) in TUTTI e 10 gli effetti + LAB, PNG
 CON TRASPARENZA VERA, MP4 DA UNA FOTO, REC SCREEN, LED SINCRONIZZATI E SFUMATI. FATTO.**
 Operatore: *"se importo una foto l'export deve essere anche png veramente con sfondo trasparente, jpeg con qualita piu alta

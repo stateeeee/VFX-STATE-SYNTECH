@@ -1049,7 +1049,7 @@ video { display:none; }
       </div>
       <div class="sec-body hidden">
         <div class="seg-row">
-          <button class="seg-btn on" id="tog-letterbox" onclick="tog('letterbox')">Letterbox</button>
+          <button class="seg-btn" id="tog-letterbox" onclick="tog('letterbox')">Letterbox</button><!-- SYNTECH-UNIFORM operator 2026-11-28: anamorphic off at open -->
           <button class="seg-btn" id="tog-breathing" onclick="tog('breathing')">Breathing</button>
         </div>
         <div class="ctrl">
@@ -1060,13 +1060,14 @@ video { display:none; }
           <label>Aspect ratio <b id="v-ratio">2.39 : 1</b></label>
           <input type="range" id="s-ratio" min="1.78" max="2.80" step="0.01" value="2.39" oninput="set('ratio',+this.value)">
         </div>
+        <!-- SYNTECH-UNIFORM operator 2026-11-28: anamorphic off at open (Barrel / Vignette default 0) -->
         <div class="ctrl">
-          <label>Barrel <b id="v-barrel">0.22</b></label>
-          <input type="range" id="s-barrel" min="0" max="1" step="0.01" value="0.22" oninput="set('barrel',+this.value)">
+          <label>Barrel <b id="v-barrel">0</b></label>
+          <input type="range" id="s-barrel" min="0" max="1" step="0.01" value="0" oninput="set('barrel',+this.value)">
         </div>
         <div class="ctrl">
-          <label>Vignette <b id="v-vignette">0.40</b></label>
-          <input type="range" id="s-vignette" min="0" max="1" step="0.01" value="0.40" oninput="set('vignette',+this.value)">
+          <label>Vignette <b id="v-vignette">0</b></label>
+          <input type="range" id="s-vignette" min="0" max="1" step="0.01" value="0" oninput="set('vignette',+this.value)">
         </div>
         <div class="ct-divider" style="margin-top:6px">Anamorphic Bokeh</div>
         <div class="ctrl">
@@ -2191,8 +2192,8 @@ document.querySelectorAll('.mm-chip-set .seg-btn').forEach(b=>{
 const P={
   temp:0.55,lift:0.045,contrast:0.30,sat:0.82,rolloff:0.55,
   halation:0.45,grain:0.00,bokeh:0.35,ca:0.25,
-  barrel:0.22,vignette:0.40,squeeze:1,
-  ratio:2.39,letterbox:1,breathing:0,desqueeze:0,
+  barrel:0,vignette:0,squeeze:1,   /* SYNTECH-UNIFORM operator 2026-11-28: anamorphic off at open (barrel was 0.22, vignette 0.40) */
+  ratio:2.39,letterbox:0,breathing:0,desqueeze:0,   /* SYNTECH-UNIFORM operator 2026-11-28: letterbox off at open (was 1) */
   flare:0,flareMaster:0,flareAmt:0.60,flareLength:0.50,flareColor:0.00,flareHeight:0.50,
   exposure:0,compare:0,lutMix:0,
   bokehMM:0,fStop:4.0,ovalFineTune:0.0,ghostGlitch:0
@@ -3210,8 +3211,11 @@ function camToggleRec(){
 })();
 
 applyPresetObject(PRESETS.isco);
+/* SYNTECH-UNIFORM operator 2026-11-28: the whole anamorphic section is OFF at open — the ISCO chip's grade stays, its lens geometry
+   (letterbox / barrel / vignette / squeeze 1.15) does not; the user switches it on (the chips still apply their own values when clicked) */
+applyPresetObject({letterbox:0,barrel:0,vignette:0,squeeze:1,breathing:0,desqueeze:0});
 document.querySelectorAll('.chip').forEach(c=>c.classList.remove('on'));
-document.querySelector('.chip').classList.add('on');
+document.querySelector('.chip[onclick^="preset("]').classList.add('on');   /* SYNTECH-UNIFORM: the first PRESET chip (ISCO), not the RAW Photo camera chip */
 
 </script>
 <!-- SYNTECH-UNIFORM-START: BOKEH chrome — section line/title sync + 16:9 video frame (operator request 2026-10-11) -->
@@ -3431,6 +3435,21 @@ document.querySelector('.chip').classList.add('on');
     if(rt){ rt.classList.toggle('on',on); if(!on) rt.textContent='00:00:00'; }
     clearInterval(recTimer);
   }
+  /* SMART EXPORT (operator 2026-11-28): every export is the picture only — _expComputeCrop() is the letterbox band (even
+     dims) or the whole canvas when Letterbox is off. REC SCREEN / live: the file's size is the take's first frame; the ratio
+     slider moving DURING the take never changes it (later frames: the current band cover-fitted, centred, to the take's
+     aspect). Offline RENDER: the crop is frozen at the start of the render the same way. */
+  var liveAR=0, liveTake=false, rndCrop=null;   /* the aspect latches only while a take is live (beforeLive / the Lab's REC SCREEN) */
+  function liveRegion(){
+    var c=_expComputeCrop();
+    if(!c) return {canvas:cv};
+    if(!liveTake) return {canvas:cv, sx:0, sy:c.sy, sw:c.ew, sh:c.eh};   /* no take: the plain current band */
+    if(!liveAR){ liveAR=c.ew/c.eh; return {canvas:cv, sx:0, sy:c.sy, sw:c.ew, sh:c.eh}; }
+    var a=c.ew/c.eh;
+    if(Math.abs(a-liveAR)<0.002) return {canvas:cv, sx:0, sy:c.sy, sw:c.ew, sh:c.eh};
+    if(a>liveAR){ var nw=Math.max(2,Math.round(c.eh*liveAR)); return {canvas:cv, sx:Math.round((c.ew-nw)/2), sy:c.sy, sw:nw, sh:c.eh}; }
+    var nh=Math.max(2,Math.round(c.ew/liveAR)); return {canvas:cv, sx:0, sy:c.sy+Math.round((c.eh-nh)/2), sw:c.ew, sh:nh};
+  }
   function hms(s){ s=Math.max(0,Math.floor(s)); return String(Math.floor(s/3600)).padStart(2,'0')+':'+String(Math.floor((s%3600)/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0'); }
   function trackFps(){
     var st=webcamStream||nikonStream||vid.srcObject, tr=st&&st.getVideoTracks?st.getVideoTracks()[0]:null;
@@ -3454,6 +3473,7 @@ document.querySelector('.chip').classList.add('on');
       window.__synExpCtl={t:0, inside:false};                  /* live loop idles from its next tick */
       vid.pause();
       fullFit(); fullW=cv.width; fullH=cv.height;
+      rndCrop=_expComputeCrop();                                 /* SMART EXPORT: the picture area, fixed for the whole render */
       prevMotionFrame=null; bkRadiusSmoothed=null; lastFl=-1; lastMo=-1;
       if(P.bokehMM>0){                                          /* the subject mask must be there for every frame */
         ensureBkSegmenter();
@@ -3480,7 +3500,7 @@ document.querySelector('.chip').classList.add('on');
       }
       ctl.t=t; ctl.inside=true;
       try{ render(); }finally{ ctl.inside=false; }
-      var c=_expComputeCrop();
+      var c=rndCrop||_expComputeCrop();
       return c?{canvas:cv, sx:0, sy:c.sy, sw:c.ew, sh:c.eh}:{canvas:cv};
     },
     afterRender:function(){
@@ -3493,14 +3513,15 @@ document.querySelector('.chip').classList.add('on');
         try{ vid.currentTime=saved.t; }catch(e){}
         if(!saved.paused){ var p=vid.play(); if(p&&p.catch) p.catch(function(){}); }
       }
-      saved=null;
+      saved=null; rndCrop=null;
     },
 
-    getLiveCanvas:function(){ var c=_expComputeCrop(); return c?{canvas:cv, sx:0, sy:c.sy, sw:c.ew, sh:c.eh}:{canvas:cv}; },
+    getLiveCanvas:function(){ return liveRegion(); },           /* SMART EXPORT: the picture band, size fixed from the take's first frame */
     getLiveAudio:function(){ return null; },                    /* live sources here are silent (webcam audio:false) */
     liveFps:trackFps,
-    beforeLive:function(){ liveFull=true; resizeCanvasToVideo(true); bkFit(cv.width,cv.height); },  /* record the full canvas resolution, not the 1280 preview */
-    afterLive:function(){ liveFull=false; resizeCanvasToVideo(); bkPrev(); }, /* SYNTECH-PREVIEW: was bkFit(BK_W,BK_H) */
+    resetLiveRegion:function(on){ liveAR=0; liveTake=!!on; },   /* the Lab's REC SCREEN start / end: only the band latch, no teardown */
+    beforeLive:function(){ liveAR=0; liveTake=true; liveFull=true; resizeCanvasToVideo(true); bkFit(cv.width,cv.height); },  /* record the full canvas resolution, not the 1280 preview */
+    afterLive:function(){ liveAR=0; liveTake=false; liveFull=false; resizeCanvasToVideo(); bkPrev(); }, /* SYNTECH-PREVIEW: was bkFit(BK_W,BK_H) */
     recUi:{
       start:function(kind){
         setRecUi(true);
@@ -3554,6 +3575,7 @@ document.querySelector('.chip').classList.add('on');
       prevMotionFrame=null; bkRadiusSmoothed=null; lastFl=-1; lastMo=-1;
       if(o.mode==='lab'){ smoothFlareX=0.5; targetFlareX=0.5; autoFlareX=0.5; autoFlareActive=0; flarePhase=0; flareJitter=0; }
       fullFit();
+      fx.crop=null;                                             /* SMART EXPORT: the picture band, fixed for the whole render at the FIRST frame() (after render() has seen the input's aspect; a ratio / letterbox cue mid-render must not resize the region) */
       if(P.bokehMM>0) return (async function(){
         ensureBkSegmenter();
         var t0=performance.now();
@@ -3583,7 +3605,8 @@ document.querySelector('.chip').classList.add('on');
       }
       ctl.t=t; ctl.inside=true;
       try{ render(); }finally{ ctl.inside=false; }
-      var c=_expComputeCrop();
+      if(!fx.crop) fx.crop=_expComputeCrop();                  /* SMART EXPORT: lazy freeze (lastValidAR now = this input's aspect) */
+      var c=fx.crop;
       return c?{canvas:cv, sx:0, sy:c.sy, sw:c.ew, sh:c.eh}:{canvas:cv};
     },
     /* ALPHA v2 matte (docs/workflow/13-EXPORT-PANEL.md §3): the photo's alpha drawn through THE SAME geometry as the last
@@ -3599,7 +3622,7 @@ document.querySelector('.chip').classList.add('on');
       for(k in NEUTRAL){ keep[k]=P[k]; P[k]=NEUTRAL[k]; }
       ctl.inside=true;
       try{ render(); }finally{ ctl.inside=false; for(k in keep) P[k]=keep[k]; }
-      var c=_expComputeCrop();
+      var c=fx.crop||_expComputeCrop();
       return c?{canvas:cv, sx:0, sy:c.sy, sw:c.ew, sh:c.eh}:{canvas:cv};
     },
     end:function(){

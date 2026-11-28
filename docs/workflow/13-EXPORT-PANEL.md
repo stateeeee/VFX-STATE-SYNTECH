@@ -147,3 +147,25 @@ Regole: modifiche agli HTML solo nei blocchi `SYNTECH-EXPORT` / hook `/* SYNTECH
 - LED / riquadro / linea: stesso colore nello stesso istante (misurato con `getComputedStyle` su shell
   e iframe), nessun salto alla riapertura di un blocco.
 - `verify-export-master` e `verify-lab-chain` senza nuove regressioni; `npm run lint` pulito; build ok.
+
+## 8. Export intelligente: il formato vero, mai bande nere (operatore, 2026-11-28 sera)
+
+*"se importo un video verticale 9:16 l'export deve essere 9:16 … 4:3 → 4:3 … 16:9 → 16:9 … anamorfico → anamorfico … se
+uso l'effetto anamorfico in Bokeh o Anamorphic l'export non deve essere più 16:9 ma anamorfico … devo avere solo il video,
+senza bande nere"* — come Premiere: la prima clip decide il formato della sequenza.
+
+- **Vale per tutti gli export** (EXPORT MP4 di un video / di una foto / webcam, REC SCREEN, PNG · JPEG · PDF), nei 10 effetti
+  e nel Lab. L'**anteprima resta com'è** (decisione dell'operatore: solo l'export).
+- **Formato = sorgente** a risoluzione nativa (lati pari per H.264: arrotondati per difetto, mai riempiti di nero), niente
+  stiramento, niente ritaglio.
+- **BOKEH / ANAMORPHIC con LETTERBOX acceso** (es. 2.39, fino al massimo 2.80): l'export è **solo la banda** (es. 1920×802),
+  mai il 16:9 con le bande. La banda è fissata all'inizio di un export / di una presa REC SCREEN (spostare RATIO durante la
+  presa cambia il look, non le dimensioni del file). Il letterbox è una compressione verticale dell'immagine nella banda
+  (design dello shader), non un ritaglio.
+- **All'apertura la sezione anamorfica è spenta** in BOKEH e ANAMORPHIC (LETTERBOX off, BARREL 0, VIGNETTE 0, SQUEEZE 1,
+  BREATHING / DESQUEEZE off): la accende l'utente. In ANAMORPHIC il preset ISCO caricato all'avvio mantiene il grade ma non
+  la geometria della lente.
+- **Lab**: l'export segue la regione dell'ultimo nodo (`SynFx.frame` → `{sx,sy,sw,sh}`); REC SCREEN ritaglia l'uscita alla
+  regione dell'ultimo nodo (`SynLab.outputRegion`, da `getLiveCanvas` dell'effetto).
+- **Comandi bloccati** (CLIP senza audio, RESET / SAVE / OPEN e i bottoni del pannello durante un export): stessa opacità e
+  colore dei comandi spenti, solo non cliccabili.

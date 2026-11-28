@@ -1346,6 +1346,23 @@ const ChainLab = forwardRef<LabHandle, ChainLabProps>(function ChainLab(
     return { nodes };
   };
 
+  /** The picture inside the LAST active node's canvas ({x,y,w,h} in its canvas pixels), or null = the whole canvas.
+   *  ANAMORPHIC / BOKEH with their letterbox on draw bars around a 2.39:1 band: the REC SCREEN take crops to the band
+   *  (SynLab.outputRegion, syn-lab.js). A stale cached page without it → null (the whole canvas, as before). */
+  const lastNodePicture = (fresh: boolean | 'end' = false): { x: number; y: number; w: number; h: number; cw?: number; ch?: number } | null => {
+    const ids = chainRef.current;
+    for (let i = ids.length - 1; i >= 0; i--) {
+      const rec = nodesRef.current.get(ids[i]);
+      if (!rec?.api) continue;
+      try {
+        // a bypassed node has no output stream: the picture is the last ACTIVE node's
+        if (!rec.out || !rec.out.getVideoTracks().length) continue;
+        return (rec.api as SynLabApi & { outputRegion?: (fresh?: boolean | 'end') => { x: number; y: number; w: number; h: number; cw?: number; ch?: number } | null }).outputRegion?.(fresh) ?? null;
+      } catch { return null; }
+    }
+    return null;
+  };
+
   /** the common start / end of every export (the Lab stays live meanwhile, as before) */
   const beginExport = (kind: ExportKind, offline: boolean, owner: XpOwner, text: string) => {
     exportingRef.current = true;
@@ -1610,8 +1627,31 @@ const ChainLab = forwardRef<LabHandle, ChainLabProps>(function ChainLab(
       const vid = k === 'video' ? inputVideoRef.current : null;
       if (vid && vid.paused) void vid.play().catch(() => {}); // a video file plays from where it is
       let stopped = false;
+      /* the take follows the LAST node's picture, not its canvas: an anamorphic / letterbox band is cropped out of
+         the OUTPUT frame (no black bars; the sequence format is the picture's, like Premiere). The node reports
+         the band in its canvas pixels; the tap holds the OUTPUT frame at (nearly) the same size. */
+      lastNodePicture(true); // a new take: the node unlatches the band's aspect of the previous one
+      const pictureRegion = (): HTMLCanvasElement | { canvas: HTMLCanvasElement; sx: number; sy: number; sw: number; sh: number } => {
+        const c = tap.region();
+        const r = lastNodePicture();
+        const vw = ov.videoWidth;
+        const vh = ov.videoHeight;
+        if (!r || !r.cw || !r.ch || !vw || !vh) return c;
+        // the region is measured on the node canvas (cw x ch); the tap draws the OUTPUT frame contain-fitted
+        // (OutputTap.draw) — map the fractions into that content rectangle, not the whole tap canvas
+        const k = Math.min(c.width / vw, c.height / vh);
+        const ox = (c.width - vw * k) / 2;
+        const oy = (c.height - vh * k) / 2;
+        const fx = (vw * k) / r.cw;
+        const fy = (vh * k) / r.ch;
+        const sx = Math.max(0, Math.round(ox + r.x * fx));
+        const sy = Math.max(0, Math.round(oy + r.y * fy));
+        const sw = Math.min(c.width - sx, Math.round(r.w * fx));
+        const sh = Math.min(c.height - sy, Math.round(r.h * fy));
+        return sw >= 2 && sh >= 2 ? { canvas: c, sx, sy, sw, sh } : c;
+      };
       const ctl = eng.recordLive({
-        getCanvas: () => tap.region(),
+        getCanvas: pictureRegion,
         fps: Math.round(budgetFps()), // same rate as the nodes' budget: no duplicated frames in the take
         audioStream: labAudioStream(),
         quality: q,
@@ -1636,6 +1676,7 @@ const ChainLab = forwardRef<LabHandle, ChainLabProps>(function ChainLab(
         }
       }).finally(() => {
         window.clearInterval(tick);
+        lastNodePicture('end'); // the take is over: the node stops latching the band's aspect
         vid?.removeEventListener('ended', stopOnEnd);
         restoreLayout();
         endExport();
