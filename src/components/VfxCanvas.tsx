@@ -1,5 +1,9 @@
 import React, { useRef, useEffect, useState } from 'react';
 import { ModuleConfig, ModuleId, SignalSource } from '../types';
+import {
+  BEAT_IMPACTS, BEAT_SECONDS, drawGraphSphere, drawHeartbeatPulse, heartbeat,
+  hubPulseDuration, ORBITS, orbitRelay, sphereMaterial, type GraphPoint,
+} from './brainGraphAppearance';
 
 interface VfxCanvasProps {
   activeModule: ModuleId | null;
@@ -33,13 +37,13 @@ interface GraphNode {
   pulseSpeed: number;
   pulsePhase: number;
   isPurple?: boolean;
+  hubIndex?: number;
+  hubAngle?: number;
 }
 
 interface GraphEdge {
   source: number; // Index of source node
   target: number; // Index of target node
-  activeColor: string;
-  inactiveColor: string;
 }
 
 /** the core's horizontal position, as a fraction of the canvas: right of centre — the hero opening is wide and the wordmark occupies its left third */
@@ -68,8 +72,9 @@ export default function VfxCanvas({
   chainRef.current = chain;
 
   // Mouse coordinates tracking + hub link-drag state (index of drag source hub)
-  const mouseRef = useRef({ x: -1000, y: -1000, pressed: false, released: false, downX: 0, downY: 0 });
-  const dragFromRef = useRef(-1);
+  const mouseRef = useRef({ x: -1000, y: -1000, pressed: false, downX: 0, downY: 0 });
+  const hitHub = useRef<(x: number, y: number) => GraphNode | undefined>(() => undefined);
+  const dragFromRef = useRef<ModuleId | null>(null);
 
   // Audio state
   const audioContextRef = useRef<AudioContext | null>(null);
@@ -147,18 +152,34 @@ export default function VfxCanvas({
     mouseRef.current.x = -1000;
     mouseRef.current.y = -1000;
     mouseRef.current.pressed = false;
-    dragFromRef.current = -1;
+    dragFromRef.current = null;
   };
 
-  const handleMouseDown = () => {
-    mouseRef.current.pressed = true;
-    mouseRef.current.downX = mouseRef.current.x;
-    mouseRef.current.downY = mouseRef.current.y;
+  const handleMouseDown = (event: React.MouseEvent<HTMLDivElement>) => {
+    if (event.button !== 0) return;
+    handleMouseMove(event);
+    const mouse = mouseRef.current;
+    mouse.pressed = true;
+    mouse.downX = mouse.x;
+    mouse.downY = mouse.y;
+    dragFromRef.current = hitHub.current(mouse.x, mouse.y)?.moduleId ?? null;
   };
 
-  const handleMouseUp = () => {
-    mouseRef.current.pressed = false;
-    mouseRef.current.released = true;
+  const handleMouseUp = (event: React.MouseEvent<HTMLDivElement>) => {
+    if (event.button !== 0) return;
+    handleMouseMove(event);
+    const mouse = mouseRef.current;
+    const from = dragFromRef.current;
+    const to = hitHub.current(mouse.x, mouse.y)?.moduleId;
+    mouse.pressed = false;
+    dragFromRef.current = null;
+    if (!from || !to) return;
+    if (from !== to) {
+      onChainLinkRef.current?.(from, to);
+    } else if (Math.hypot(mouse.x - mouse.downX, mouse.y - mouse.downY) < 6) {
+      setActiveModule(from);
+      onModuleOpenRef.current?.(from);
+    }
   };
 
   // Canvas drawing loop
@@ -206,8 +227,6 @@ export default function VfxCanvas({
     const ga = (a: number) => `rgba(${ACCENT_RGB}, ${a})`;
     const gd = (a: number) => `rgba(${ACCENT_DIM_RGB}, ${a})`;
 
-    let width = canvas.width;
-    let height = canvas.height;
     let needsInit = false;
 
     // Handle resizing using ResizeObserver
@@ -216,9 +235,7 @@ export default function VfxCanvas({
         const { width: w, height: h } = entry.contentRect;
         canvas.width = w * window.devicePixelRatio;
         canvas.height = h * window.devicePixelRatio;
-        width = canvas.width;
-        height = canvas.height;
-        ctx.scale(window.devicePixelRatio, window.devicePixelRatio);
+        ctx.setTransform(window.devicePixelRatio, 0, 0, window.devicePixelRatio, 0, 0);
         needsInit = true;
       }
     });
@@ -233,23 +250,19 @@ export default function VfxCanvas({
     const nodes: GraphNode[] = [];
     const edges: GraphEdge[] = [];
 
-    let pulses: {
-      sourceIdx: number;
-      targetIdx: number;
-      progress: number;
-      speed: number;
-      type: 'core_to_hub' | 'hub_to_sat';
-    }[] = [];
-
-    let nodeFlashIntensity = new Float32Array(800);
-    let coreSwell = 0;
+    const material = sphereMaterial(window.location.search);
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const audioBuffer = new Uint8Array(128);
+    const beats: { sourceIdx: number; targetIdx: number; start: number; duration: number; strength: number }[] = [];
+    let nodeFlashIntensity = new Float32Array(0);
+    let ringRadius = 0;
+    let elapsed = 0;
+    let previousTime = performance.now();
 
     const initializeGraph = (w: number, h: number) => {
       nodes.length = 0;
       edges.length = 0;
-      pulses = [];
-      nodeFlashIntensity.fill(0);
-      coreSwell = 0;
+      beats.length = 0;
 
       // the graph sits RIGHT of centre: the hero opening is wide, and the
       // wordmark occupies its left third
@@ -282,18 +295,8 @@ export default function VfxCanvas({
          allowed to pass under the "VFX Syntech" wordmark (drawn above this canvas, pointer-events none) — no
          gap is left for it. The radius is limited by the shorter side of the room around the core. */
       const ringR = Math.max(50, Math.min(h * 0.33, w - cx - Math.min(105, w * 0.1), cx * 0.62));
-      const HUB_HUES = ['#8b5cf6', '#7c3aed', '#a78bfa', '#6d28d9', '#c4b5fd'];
+      ringRadius = ringR;
       const angleOf = (i: number) => -Math.PI / 2 + (i / nHubs) * Math.PI * 2;
-      const hubsConfig: { glowHue: string; id: ModuleId; label: string; angle: number; color: string; glow: string }[] =
-        hubModules.map((m, i) => ({
-          glowHue: HUB_HUES[i % HUB_HUES.length],
-          id: m.id,
-          label: m.name,
-          angle: angleOf(i),
-          color: '#ffffff',
-          glow: ACCENT,
-        }));
-
       // Add central master core node representing the root index.md / Obsidian Vault main core
       const coreIdx = 0;
       nodes.push({
@@ -305,8 +308,8 @@ export default function VfxCanvas({
         vy: 0,
         targetX: cx,
         targetY: cy,
-        size: 9 * baseScale,
-        baseSize: 9 * baseScale,
+        size: 8.1 * scale,
+        baseSize: 8.1 * scale,
         color: '#ffffff',
         glow: ACCENT,
         pulseSpeed: 0.02,
@@ -314,9 +317,10 @@ export default function VfxCanvas({
       });
 
       // Create primary hubs
-      hubsConfig.forEach((hub, i) => {
-        const hx = cx + Math.cos(hub.angle) * ringR;
-        const hy = cy + Math.sin(hub.angle) * ringR;
+      hubModules.forEach((hub, i) => {
+        const angle = angleOf(i);
+        const hx = cx + Math.cos(angle) * ringR;
+        const hy = cy + Math.sin(angle) * ringR;
         const hubIdx = nodes.length;
         // satellites fan out AWAY from the core (the real outward direction from the core)
         const outAngle = Math.atan2(hy - cy, hx - cx);
@@ -324,7 +328,9 @@ export default function VfxCanvas({
         nodes.push({
           id: hub.id,
           moduleId: hub.id,
-          label: hub.label,
+          label: hub.name,
+          hubIndex: i,
+          hubAngle: angle,
           x: hx + (Math.random() - 0.5) * 50 * fit,
           y: hy + (Math.random() - 0.5) * 50 * fit,
           vx: 0,
@@ -333,8 +339,8 @@ export default function VfxCanvas({
           targetY: hy,
           size: 6.5 * scale,
           baseSize: 6.5 * scale,
-          color: hub.color,
-          glow: hub.glowHue,
+          color: ACCENT,
+          glow: ACCENT,
           pulseSpeed: 0.03 + i * 0.005,
           pulsePhase: Math.random() * Math.PI,
         });
@@ -343,8 +349,6 @@ export default function VfxCanvas({
         edges.push({
           source: coreIdx,
           target: hubIdx,
-          activeColor: ga(0.45),
-          inactiveColor: ga(0.15),
         });
 
         // Generate satellite clusters branching out from this hub
@@ -396,8 +400,6 @@ export default function VfxCanvas({
           edges.push({
             source: hubIdx,
             target: satIdx,
-            activeColor: ga(0.35),
-            inactiveColor: ga(0.08),
           });
 
           // Occasional cross-connections between sibling satellites to form organic cluster mesh
@@ -405,8 +407,6 @@ export default function VfxCanvas({
             edges.push({
               source: satIdx,
               target: satIdx - 1,
-              activeColor: ga(0.25),
-              inactiveColor: ga(0.04),
             });
           }
         }
@@ -433,19 +433,38 @@ export default function VfxCanvas({
           pulsePhase: Math.random() * Math.PI,
         });
       }
+      nodeFlashIntensity = new Float32Array(nodes.length);
     };
 
     // Trigger initial setup with reasonable defaults
     initializeGraph(600, 400);
 
     let frameCount = 0;
-    // press edge latch: a link-drag only arms when the press STARTS on a hub
-    let pressArmed = false;
+    const nearestHubIndex = (x: number, y: number) => {
+      let closest = -1;
+      let distance = 32;
+      for (const [index, node] of nodes.entries()) {
+        if (!node.moduleId) continue;
+        const delta = Math.hypot(node.x - x, node.y - y);
+        if (delta >= distance) continue;
+        closest = index;
+        distance = delta;
+      }
+      return closest;
+    };
+    hitHub.current = (x, y) => nodes[nearestHubIndex(x, y)];
 
-    const render = () => {
+    const render = (now: number) => {
       frameCount++;
+      const dt = Math.min(0.08, Math.max(0, (now - previousTime) / 1000));
+      previousTime = now;
       const w = canvas.width / window.devicePixelRatio;
       const h = canvas.height / window.devicePixelRatio;
+
+      if (w <= 0 || h <= 0) {
+        animationRef.current = requestAnimationFrame(render);
+        return;
+      }
 
       if (needsInit) {
         initializeGraph(w, h);
@@ -515,7 +534,6 @@ export default function VfxCanvas({
       }
 
       // Read real microphone data or process dynamic simulation levels
-      let audioBuffer = new Uint8Array(128);
       if (micActive && analyserRef.current) {
         analyserRef.current.getByteFrequencyData(audioBuffer);
       } else {
@@ -539,67 +557,53 @@ export default function VfxCanvas({
       // -------------------------------------------------------------
       // CORE HEARTBEAT & ENERGETIC SIGNAL PROPAGATION SYSTEM
       // -------------------------------------------------------------
-      // Dynamic organic heartbeat curve: 160 frame cycle (~2.6 seconds)
-      const beatPhase = frameCount % 160;
-      if (beatPhase < 24) {
-        // Smoothly rises to peak over 24 frames using a cosine curve (ease-in-out)
-        const t = beatPhase / 24;
-        coreSwell = 0.5 - 0.5 * Math.cos(t * Math.PI);
-      } else {
-        // Slow natural exponential relaxation back to zero
-        const t = (beatPhase - 24) / 136;
-        coreSwell = Math.exp(-t * 3.8); // very smooth decay
-      }
-
-      // Trigger a system-wide heartbeat pulse when the core reaches peak swell
-      if (beatPhase === 24) {
-        nodes.forEach((n, idx) => {
-          if (n.moduleId) { // If it's one of the primary Hubs
-            pulses.push({
-              sourceIdx: 0,
-              targetIdx: idx,
-              progress: 0,
-              speed: 0.015, // elegant, slow-drifting pulse propagation
-              type: 'core_to_hub'
-            });
+      const motion = !reducedMotion.matches;
+      const previousElapsed = elapsed;
+      if (motion) elapsed += dt;
+      const phase = elapsed % BEAT_SECONDS;
+      const coreSwell = motion ? heartbeat(phase) : 0;
+      const cycle = elapsed - phase;
+      if (motion) {
+        BEAT_IMPACTS.forEach((impact, beat) => {
+          const start = cycle + impact;
+          if (start <= previousElapsed || start > elapsed) return;
+          for (const edge of edges) {
+            if (edge.source !== 0) continue;
+            const hub = nodes[edge.target];
+            const duration = hubPulseDuration(hub.hubIndex ?? 0);
+            beats.push({ sourceIdx: 0, targetIdx: edge.target, start, duration, strength: beat === 0 ? 1 : 0.50 });
           }
         });
+      } else {
+        beats.length = 0;
       }
 
-      // Update and propagate energy pulses
-      const remainingPulses: typeof pulses = [];
-      pulses.forEach((p) => {
-        p.progress += p.speed;
-        if (p.progress >= 1.0) {
-          // Pulse reached its destination
-          if (p.type === 'core_to_hub') {
-            // High energy arrival: flash the Hub
-            nodeFlashIntensity[p.targetIdx] = 1.0;
-            // Instantly branch the energy to all its connected satellites
-            edges.forEach((e) => {
-              if (e.source === p.targetIdx) {
-                pulses.push({
-                  sourceIdx: e.source,
-                  targetIdx: e.target,
-                  progress: 0,
-                  speed: 0.035, // fast but smooth spread across sub-branches
-                  type: 'hub_to_sat'
-                });
-              }
-            });
-          } else {
-            // Pulse reached satellite sub-branch node: flash it
-            nodeFlashIntensity[p.targetIdx] = 1.0;
-          }
+      // Iteration includes new satellite pulses even if a low frame rate lands
+      // beyond the hub arrival. Completed pulses are discarded in place.
+      let liveBeats = 0;
+      for (let read = 0; read < beats.length; read++) {
+        const beat = beats[read];
+        const arrival = beat.start + beat.duration;
+        if (arrival > elapsed) {
+          beats[liveBeats++] = beat;
         } else {
-          remainingPulses.push(p);
+          nodeFlashIntensity[beat.targetIdx] = Math.max(nodeFlashIntensity[beat.targetIdx], beat.strength);
+          if (beat.sourceIdx === 0) {
+            for (const edge of edges) {
+              if (edge.source !== beat.targetIdx) continue;
+              beats.push({
+                sourceIdx: edge.source, targetIdx: edge.target,
+                start: arrival, duration: 0.31, strength: beat.strength * 0.56,
+              });
+            }
+          }
         }
-      });
-      pulses = remainingPulses;
+      }
+      beats.length = liveBeats;
 
-      // Decay all node flash intensities smoothly back to baseline (slow decay for soft glow)
+      const decay = motion ? Math.exp(-dt * 5) : 0;
       for (let i = 0; i < nodeFlashIntensity.length; i++) {
-        nodeFlashIntensity[i] *= 0.94;
+        nodeFlashIntensity[i] *= decay;
       }
 
       // -------------------------------------------------------------
@@ -620,9 +624,6 @@ export default function VfxCanvas({
       for (let i = 0; i < nodes.length; i++) {
         const node = nodes[i];
 
-        // Core drifts slightly on music frequency trigger
-        const frequencyVibe = Math.sin(frameCount * 0.08 + i * 0.5) * (amplitudeFactor * 5);
-
         // 1. Return to base target position using spring tension
         const dx = node.targetX - node.x;
         const dy = node.targetY - node.y;
@@ -634,19 +635,19 @@ export default function VfxCanvas({
         const mdx = node.x - mouseRef.current.x;
         const mdy = node.y - mouseRef.current.y;
         const mdist = Math.hypot(mdx, mdy);
-        if (mdist < 80) {
+        if (motion && mdist < 80) {
           const isHub = !!node.moduleId || node.id === 'system_core';
-          const forceMult = isHub ? 0.4 : 1.5;
+          const forceMult = isHub ? 0.62 : 1.5;
           const repelForce = (1 - mdist / 80) * forceMult;
           node.vx += (mdx / (mdist || 1)) * repelForce;
           node.vy += (mdy / (mdist || 1)) * repelForce;
-           
-           
         }
 
         // 3. Audio vibration
-        node.vx += (Math.random() - 0.5) * (amplitudeFactor * 0.8);
-        node.vy += (Math.random() - 0.5) * (amplitudeFactor * 0.8);
+        if (motion) {
+          node.vx += (Math.random() - 0.5) * (amplitudeFactor * 0.8);
+          node.vy += (Math.random() - 0.5) * (amplitudeFactor * 0.8);
+        }
 
         // Apply friction
         node.vx *= 0.88;
@@ -658,61 +659,38 @@ export default function VfxCanvas({
 
         // Pulsing dynamic node sizes
         const pVal = Math.sin(frameCount * node.pulseSpeed + node.pulsePhase) * 0.35 + 0.65;
-        node.size = node.baseSize * (1 + pVal * 0.15 + (amplitudeFactor * 0.35));
+        node.size = motion && !node.moduleId && i > 0
+          ? node.baseSize * (1 + pVal * 0.15 + amplitudeFactor * 0.35) : node.baseSize;
       }
 
       // -------------------------------------------------------------
       // HOVER INTERACTIVE NODE DETECTION
       // -------------------------------------------------------------
-      let hoveredNodeIdx = -1;
-      let minHoverDist = 32; // maximum interactive click range
-
-      for (let i = 0; i < nodes.length; i++) {
-        const node = nodes[i];
-        if (node.moduleId) { // Only click primary Module Hubs
-          const dist = Math.hypot(node.x - mouseRef.current.x, node.y - mouseRef.current.y);
-          if (dist < minHoverDist) {
-            minHoverDist = dist;
-            hoveredNodeIdx = i;
-          }
-        }
-      }
-
-      // -------------------------------------------------------------
-      // HUB LINK-DRAG STATE MACHINE (PLAN.md phase 5: linking two hub
-      // nodes on the brain graph creates the effect chain). A press on
-      // a hub arms a drag; releasing on another hub links them, while
-      // releasing in place (a plain click) opens the effect as before.
-      // -------------------------------------------------------------
-      if (mouseRef.current.pressed && !pressArmed) {
-        pressArmed = true;
-        if (hoveredNodeIdx !== -1) dragFromRef.current = hoveredNodeIdx;
-      } else if (!mouseRef.current.pressed && pressArmed && !mouseRef.current.released) {
-        pressArmed = false;
-      }
-      if (mouseRef.current.released) {
-        const fromIdx = dragFromRef.current;
-        if (fromIdx !== -1 && nodes[fromIdx]?.moduleId) {
-          const moved = Math.hypot(
-            mouseRef.current.x - mouseRef.current.downX,
-            mouseRef.current.y - mouseRef.current.downY
-          );
-          if (hoveredNodeIdx !== -1 && hoveredNodeIdx !== fromIdx && nodes[hoveredNodeIdx].moduleId) {
-            onChainLinkRef.current?.(nodes[fromIdx].moduleId!, nodes[hoveredNodeIdx].moduleId!);
-          } else if (moved < 6 && hoveredNodeIdx === fromIdx) {
-            setActiveModule(nodes[fromIdx].moduleId!);
-            onModuleOpenRef.current?.(nodes[fromIdx].moduleId!);
-          }
-        }
-        dragFromRef.current = -1;
-        mouseRef.current.released = false;
-        pressArmed = false;
-      }
-
-      const isLinkDragging = dragFromRef.current !== -1 && mouseRef.current.pressed;
+      const hoveredNodeIdx = nearestHubIndex(mouseRef.current.x, mouseRef.current.y);
+      const dragFrom = dragFromRef.current;
+      const isLinkDragging = dragFrom !== null && mouseRef.current.pressed;
       canvas.style.cursor = isLinkDragging ? 'crosshair' : hoveredNodeIdx !== -1 ? 'pointer' : 'default';
 
-      const activeHubNode = nodes.find((n) => n.moduleId === activeModule);
+      const center = nodes[0];
+      const relays = new Map<number, GraphPoint>();
+      for (const [index, node] of nodes.entries()) {
+        if (node.hubIndex === undefined || node.hubAngle === undefined) continue;
+        relays.set(index, orbitRelay(center, ringRadius, node.hubAngle, node.hubIndex));
+      }
+      // Same three Orbite trajectories as the study, with quieter back halves.
+      for (const orbit of ORBITS) {
+        ctx.lineWidth = 0.8;
+        ctx.setLineDash([2, 4]);
+        ctx.strokeStyle = ga(isDayMode ? 0.30 : 0.23);
+        ctx.beginPath();
+        ctx.ellipse(center.x, center.y, ringRadius * orbit.major, ringRadius * orbit.minor, orbit.tilt, Math.PI, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.strokeStyle = ga(isDayMode ? 0.55 : 0.42);
+        ctx.beginPath();
+        ctx.ellipse(center.x, center.y, ringRadius * orbit.major, ringRadius * orbit.minor, orbit.tilt, 0, Math.PI);
+        ctx.stroke();
+      }
 
       // -------------------------------------------------------------
       // DRAW EDGES (THE CONSTALLATION WEB FILAMENTS)
@@ -736,6 +714,8 @@ export default function VfxCanvas({
 
         ctx.beginPath();
         ctx.moveTo(srcNode.x, srcNode.y);
+        const relay = edge.source === 0 ? relays.get(edge.target) : undefined;
+        if (relay) ctx.lineTo(relay.x, relay.y);
         ctx.lineTo(tgtNode.x, tgtNode.y);
 
         if (isActiveFilament) {
@@ -754,6 +734,14 @@ export default function VfxCanvas({
         ctx.stroke();
 
         // Pulsing electric signal impulses traversing along the filaments (fade-in and fade-out smoothly, continuous flow)
+        if (relay) {
+          ctx.fillStyle = ga(0.68);
+          ctx.beginPath();
+          ctx.arc(relay.x, relay.y, 1.25, 0, Math.PI * 2);
+          ctx.fill();
+          return;
+        }
+        if (!motion) return;
         if (isActiveFilament) {
           const travelProg = (frameCount % 75) / 75;
           const px = srcNode.x + (tgtNode.x - srcNode.x) * travelProg;
@@ -780,40 +768,14 @@ export default function VfxCanvas({
       // -------------------------------------------------------------
       // DRAW TRAVELING HEARTBEAT PULSES (White center with outer halo, smooth fade transitions)
       // -------------------------------------------------------------
-      pulses.forEach((p) => {
-        const srcNode = nodes[p.sourceIdx];
-        const tgtNode = nodes[p.targetIdx];
-        if (!srcNode || !tgtNode) return;
-
-        const px = srcNode.x + (tgtNode.x - srcNode.x) * p.progress;
-        const py = srcNode.y + (tgtNode.y - srcNode.y) * p.progress;
-
-        // Smooth fade-in at start, fade-out at end to merge seamlessly
-        let pulseAlpha = 1.0;
-        if (p.progress < 0.2) {
-          pulseAlpha = p.progress / 0.2;
-        } else if (p.progress > 0.8) {
-          pulseAlpha = (1.0 - p.progress) / 0.2;
-        }
-
-        const outerAlpha = (p.type === 'core_to_hub' ? 0.75 : 0.6) * pulseAlpha;
-        const innerAlpha = pulseAlpha;
-
-        // Draw outer ring/halo circle
-        ctx.strokeStyle = p.type === 'core_to_hub' 
-          ? (isDayMode ? `rgba(139, 92, 246, ${outerAlpha})` : `rgba(255, 255, 255, ${outerAlpha})`)
-          : ga(outerAlpha);
-        ctx.lineWidth = p.type === 'core_to_hub' ? 1.0 : 0.75;
-        ctx.beginPath();
-        ctx.arc(px, py, p.type === 'core_to_hub' ? 4.5 : 3.0, 0, Math.PI * 2);
-        ctx.stroke();
-
-        // Draw solid white inner dot
-        ctx.fillStyle = isDayMode ? `rgba(139, 92, 246, ${innerAlpha})` : `rgba(255, 255, 255, ${innerAlpha})`;
-        ctx.beginPath();
-        ctx.arc(px, py, p.type === 'core_to_hub' ? 1.8 : 1.1, 0, Math.PI * 2);
-        ctx.fill();
-      });
+      for (const beat of beats) {
+        const primary = beat.sourceIdx === 0;
+        const progress = (elapsed - beat.start) / beat.duration;
+        const from = nodes[beat.sourceIdx];
+        const to = nodes[beat.targetIdx];
+        const relay = primary ? relays.get(beat.targetIdx) : undefined;
+        drawHeartbeatPulse(ctx, from, to, progress, beat.strength, ga, isDayMode, relay);
+      }
 
       // -------------------------------------------------------------
       // DRAW THE SIGNAL CHAIN (bright persistent links between chained
@@ -846,7 +808,7 @@ export default function VfxCanvas({
         ctx.closePath();
         ctx.fill();
         // flowing signal dot
-        const flow = ((frameCount + ci * 30) % 60) / 60;
+        const flow = motion ? ((frameCount + ci * 30) % 60) / 60 : 0.5;
         const fx = a.x + (b.x - a.x) * flow;
         const fy = a.y + (b.y - a.y) * flow;
         ctx.fillStyle = isDayMode ? `rgba(120, 80, 10, ${Math.sin(flow * Math.PI)})` : `rgba(255, 255, 255, ${Math.sin(flow * Math.PI)})`;
@@ -857,7 +819,7 @@ export default function VfxCanvas({
       }
 
       if (isLinkDragging) {
-        const fromNode = nodes[dragFromRef.current];
+        const fromNode = nodes.find((node) => node.moduleId === dragFrom);
         if (fromNode) {
           ctx.save();
           ctx.strokeStyle = isDayMode ? 'rgba(139, 92, 246, 0.85)' : ga(0.85);
@@ -869,7 +831,7 @@ export default function VfxCanvas({
           ctx.stroke();
           ctx.setLineDash([]);
           // snap ring on the hovered target hub
-          if (hoveredNodeIdx !== -1 && hoveredNodeIdx !== dragFromRef.current) {
+          if (hoveredNodeIdx !== -1 && nodes[hoveredNodeIdx].moduleId !== dragFrom) {
             const tgt = nodes[hoveredNodeIdx];
             ctx.strokeStyle = isDayMode ? '#7c3aed' : '#ffffff';
             ctx.lineWidth = 1.4;
@@ -893,80 +855,21 @@ export default function VfxCanvas({
         const isSatelliteOfActive = (!!activeModule && node.id.startsWith(activeModule));
         const flash = nodeFlashIntensity[i] || 0;
 
-        // Dynamic swelling factor based on heartbeats and pulse arrivals
-        let drawSize = node.size;
-        if (isSystemCore) {
-          drawSize = node.size * (1.0 + coreSwell * 0.4); // swell core up to 40%
-        } else if (isHub) {
-          drawSize = node.size * (1.0 + flash * 0.35); // swell hub up to 35% on arrival
-        }
-
+        const drawSize = node.size * (1 + (isSystemCore ? coreSwell * 0.15 : isHub ? flash * 0.13 : 0));
         ctx.save();
 
-        if (isSystemCore) {
-          // Central Core Nebula Glow with heartbeat pulse
-          const glowSize = 22 + (amplitudeFactor * 15) + (coreSwell * 18);
-          const nebGrad = ctx.createRadialGradient(node.x, node.y, 1, node.x, node.y, glowSize);
-          nebGrad.addColorStop(0, ga(0.15 + coreSwell * 0.35));
-          nebGrad.addColorStop(1, isDayMode ? 'rgba(251, 250, 247, 0)' : 'rgba(5, 5, 5, 0)');
-          ctx.fillStyle = nebGrad;
-          ctx.beginPath();
-          ctx.arc(node.x, node.y, glowSize, 0, Math.PI * 2);
-          ctx.fill();
-
-          // Outer reticle halo ring around core (styled like selected module)
-          ctx.strokeStyle = isDayMode ? '#7c3aed' : '#ffffff';
-          ctx.lineWidth = 1.0 + (coreSwell * 0.6);
-          ctx.beginPath();
-          ctx.arc(node.x, node.y, drawSize + 5 + Math.sin(frameCount * 0.08) * 1.5, 0, Math.PI * 2);
-          ctx.stroke();
-        }
-
-        if (isHub) {
-          const isHovered = hoveredNodeIdx === i;
-          // Obsidian Hub Glow with pulse arrival flash
-          const glowRad = node.size * (isSelectedActive ? 3.5 : isHovered ? 3.0 : 2.5) + (amplitudeFactor * 6) + (flash * 15);
-          const hubGrad = ctx.createRadialGradient(node.x, node.y, 1, node.x, node.y, glowRad);
-          /* WHITE IS RESERVED (operator direction, 2026-07-29): only the core and
-             the SELECTED module read white. Every other hub stays on the accent,
-             however hard it is flashing or hovered — a heartbeat arriving used to
-             turn each of them white in turn, which read as five selected modules. */
-          hubGrad.addColorStop(0, isSelectedActive
-            ? (isDayMode ? `rgba(139, 92, 246, ${0.45 + flash * 0.35})` : `rgba(255, 255, 255, ${0.45 + flash * 0.35})`)
-            : isHovered
-            ? ga(0.45)
-            : ga(0.15 + flash * 0.55)
-          );
-          hubGrad.addColorStop(1, isDayMode ? 'rgba(251, 250, 247, 0)' : 'rgba(5, 5, 5, 0)');
-          
-          ctx.fillStyle = hubGrad;
-          ctx.beginPath();
-          ctx.arc(node.x, node.y, glowRad, 0, Math.PI * 2);
-          ctx.fill();
-
-          // Outer reticle halo rings around Hubs — white only on the selected one;
-          // hover and pulse arrivals brighten the accent instead
-          ctx.strokeStyle = isSelectedActive
-            ? (isDayMode ? '#7c3aed' : '#ffffff')
-            : (isHovered || flash > 0.15) ? ga(0.7) : ga(0.25);
-          ctx.lineWidth = (isSelectedActive || isHovered) ? 0.9 : 0.45 + (flash * 0.6);
-          ctx.beginPath();
-          ctx.arc(node.x, node.y, drawSize + 4 + Math.sin(frameCount * 0.05 + i) * 1.5, 0, Math.PI * 2);
-          ctx.stroke();
-        }
-
-        if (isSystemCore) {
-          ctx.beginPath();
-          ctx.arc(node.x, node.y, drawSize, 0, Math.PI * 2);
-          ctx.fillStyle = isDayMode ? '#7c3aed' : '#ffffff'; // White/dark solid dot
-          ctx.fill();
-        } else if (isHub) {
-          ctx.beginPath();
-          ctx.arc(node.x, node.y, drawSize, 0, Math.PI * 2);
-          // the dot itself: white ONLY for the selected module (the core is drawn
-          // white in the branch above); a pulse arrival no longer whitens it
-          ctx.fillStyle = isSelectedActive ? (isDayMode ? '#6d28d9' : '#ffffff') : (node.glow || ACCENT);
-          ctx.fill();
+        if (isSystemCore || isHub) {
+          const hovered = hoveredNodeIdx === i;
+          const response = Math.min(1, flash + (hovered ? 0.55 : 0) + (isSelectedActive ? 0.22 : 0));
+          drawGraphSphere(ctx, node, drawSize, node.hubIndex ?? -1, material, isDayMode,
+            isSystemCore ? coreSwell : response);
+          if (hovered || isSelectedActive) {
+            ctx.strokeStyle = ga(hovered ? 0.8 : 0.46);
+            ctx.lineWidth = 0.8;
+            ctx.beginPath();
+            ctx.arc(node.x, node.y, drawSize + 3, 0, Math.PI * 2);
+            ctx.stroke();
+          }
         } else {
           // Satellite subnodes - Continuous smooth alpha-blended transition for energy flash (no branch popping!)
           let baseColor = node.color || (isDayMode ? 'rgba(160, 150, 135, 0.55)' : 'rgba(120, 110, 95, 0.45)');
@@ -1057,13 +960,14 @@ export default function VfxCanvas({
       animationRef.current = requestAnimationFrame(render);
     };
 
-    render();
+    animationRef.current = requestAnimationFrame(render);
 
     return () => {
       if (animationRef.current) {
         cancelAnimationFrame(animationRef.current);
       }
       resizeObserver.disconnect();
+      hitHub.current = () => undefined;
     };
   }, [activeModule, modules, signalSource, isStreaming, micActive, isDayMode]);
 
@@ -1075,7 +979,7 @@ export default function VfxCanvas({
       onMouseDown={handleMouseDown}
       onMouseUp={handleMouseUp}
     >
-      <canvas ref={canvasRef} className="absolute inset-0 w-full h-full block" />
+      <canvas ref={canvasRef} data-testid="brain-graph" className="absolute inset-0 w-full h-full block" />
 
       {micPermissionDenied && signalSource === 'MIC_AUDIO_03' && (
         <div className="absolute inset-x-4 bottom-14 flex items-center gap-2 px-3 py-2 bg-red-950/80 border border-red-900/40 text-red-200 rounded font-mono text-xs">

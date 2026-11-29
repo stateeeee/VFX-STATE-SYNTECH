@@ -1,6 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
 import OriginalGraph from '../../src/components/VfxCanvas';
 import { mountBrain } from './brain.js';
+import { sphereMaterial } from '../../src/components/brainGraphAppearance';
+
+function stillTime() {
+  return new URLSearchParams(location.search).has('brain') ? 0.27 : 2.6;
+}
 
 function GraphStudy({ variant, isDayMode, backdrop, chain, activeModule, setActiveModule, onModuleOpen, onChainLink }) {
   const canvas = useRef(null);
@@ -9,12 +14,14 @@ function GraphStudy({ variant, isDayMode, backdrop, chain, activeModule, setActi
   const wiring = useRef(null);
   wiring.current = { chain, activeModule };
   function refreshStill() {
-    if (document.location.search.includes('fermo')) model.current?.draw(2.6);
+    if (document.location.search.includes('fermo')) model.current?.draw(stillTime());
     else if (matchMedia('(prefers-reduced-motion: reduce)').matches) model.current?.draw(0);
   }
   useEffect(refreshStill, [chain, activeModule]);
   useEffect(() => {
-    const freeze = new URLSearchParams(location.search).has('fermo');
+    const query = new URLSearchParams(location.search);
+    const freeze = query.has('fermo');
+    const material = query.has('brain') ? sphereMaterial(location.search) : null;
     const surface = canvas.current;
     const mark = surface.parentElement.querySelector('[data-testid="hero-wordmark"]');
     let obstacles = [];
@@ -31,10 +38,10 @@ function GraphStudy({ variant, isDayMode, backdrop, chain, activeModule, setActi
     resize.observe(canvas.current);
     if (mark) resize.observe(mark);
     measureText();
-    model.current = mountBrain(canvas.current, variant, { day: isDayMode, animate: !freeze,
+    model.current = mountBrain(canvas.current, variant, { day: isDayMode, animate: !freeze, material,
       getObstacles: () => obstacles,
       getWiring: () => ({ ...wiring.current, drag: drag.current?.wire ?? null }), });
-    if (freeze) model.current.draw(2.6);
+    if (freeze) model.current.draw(stillTime());
     return () => {
       resize.disconnect();
       model.current.destroy();

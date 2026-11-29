@@ -3,17 +3,17 @@
    2026-10-11: "tutti gli effetti devono avere l'estetica UI identica a
    BOKEH STATE": top bar, video frame, right panel, section headers).
 
-   EVERY rule below is copied VERBATIM from public/effects/bokeh/index.html
-   (the reference look). Do not edit values here without editing them there
-   too — or better, change the look in both places at once. Each effect links
-   this file at the END of its <head>, after its own <style>, so on equal
-   selectors these rules win; the effect's own block "SYNTECH-UNIFORM" right
-   after the link only neutralises leftovers of its old chrome.
+   The shared baseline comes from public/effects/bokeh/index.html. The violet
+   LED treatment lives in syn-violet.css, which Bokeh and the Lab also load.
+   Each effect links this file at the end of its head, after its own styles.
+   The effect's local SYNTECH-UNIFORM block handles layout differences.
 
    Bokeh line ranges copied: keyframes 14–94, tokens/reset/body 99–120,
    topbar 125–175, main/canvas/frame/drop/play 180–271, panel 276–326,
    sections 331–434, info grid 485–496, smoke 763–771, bottombar/rec 777–784.
    ═══════════════════════════════════════════════════════════════════════ */
+
+@import url('./syn-violet.css');
 
 @keyframes iri-logo {
   0%   { background-position:0%   50%; }

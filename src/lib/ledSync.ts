@@ -1,10 +1,9 @@
 /* LED phase sync (operator 2026-11-28, docs/workflow/13-EXPORT-PANEL.md §4).
-   Every LED-like animation (fxl-led-c in chainLab.css, syn-led-c in
-   public/effects/shared/syn-chrome.css) has a 6 s period; this pins each one
+   The Lab and effects use a 6 s LED period. This pins each animation
    to the wall clock, so the shell and every effect iframe (Date.now() is
    shared) show the same colour at the same instant, however late the node was
    mounted. The same logic lives in public/effects/shared/syn-chrome.js. */
-const NAMES = ['fxl-led-c', 'syn-led-c'];
+const NAMES = ['fxl-led-c', 'syn-led-c', 'syn-violet-led'];
 const PERIOD = 6000;
 
 function align(a: Animation): void {

@@ -1,3 +1,8 @@
+import {
+  BEAT_IMPACTS, BEAT_SECONDS, drawGraphSphere, drawHeartbeatPulse, heartbeat,
+  hubPulseDuration, ORBITS, orbitRelay,
+} from '../../src/components/brainGraphAppearance';
+
 const TAU = 2 * Math.PI;
 const labels = [
   'ANALOG', 'ANAMORPHIC', 'BLOB REVEAL', 'BLOB TRACKER', 'BOKEH',
@@ -309,42 +314,46 @@ function drawSatellites(ctx, hubs, variant, color, day, time, front) {
   });
 }
 
-function drawOrbite(ctx, center, hubs, radius, time, color, day) {
-  const paths = [
-    { angle: -0.58, axis: 1.08, minor: 0.44, speed: 0.58 },
-    { angle: 0.49, axis: 0.91, minor: 0.53, speed: -0.43 },
-    { angle: -1.40, axis: 0.93, minor: 0.39, speed: 0.37 },
-  ];
+function drawOrbite(ctx, center, hubs, radius, time, color, day, heartbeatOn) {
+  const speeds = [0.58, -0.43, 0.37];
+  const phase = time % BEAT_SECONDS;
   const onOrbit = (orbit, angle) => {
-    const x = Math.cos(angle) * radius * orbit.axis;
+    const x = Math.cos(angle) * radius * orbit.major;
     const y = Math.sin(angle) * radius * orbit.minor;
     return {
-      x: center.x + x * Math.cos(orbit.angle) - y * Math.sin(orbit.angle),
-      y: center.y + x * Math.sin(orbit.angle) + y * Math.cos(orbit.angle),
+      x: center.x + x * Math.cos(orbit.tilt) - y * Math.sin(orbit.tilt),
+      y: center.y + x * Math.sin(orbit.tilt) + y * Math.cos(orbit.tilt),
     };
   };
   hubs.forEach((hub, i) => {
-    const relay = onOrbit(paths[i % paths.length], hub.angle + 0.24);
+    const relay = orbitRelay(center, radius, hub.angle, i);
     line(ctx, hub, relay, color(0.33));
     line(ctx, relay, center, color(0.18));
     dot(ctx, relay.x, relay.y, 1.28, color(0.80));
+    if (!heartbeatOn) return;
+    const duration = hubPulseDuration(i);
+    BEAT_IMPACTS.forEach((impact, beat) => {
+      const progress = (phase - impact) / duration;
+      drawHeartbeatPulse(ctx, center, hub, progress, beat ? 0.5 : 1, color, day, relay);
+    });
   });
-  paths.forEach((orbit, i) => {
+  ORBITS.forEach((orbit, i) => {
     ctx.setLineDash([2, 4]);
     ctx.beginPath();
-    ctx.ellipse(center.x, center.y, radius * orbit.axis, radius * orbit.minor, orbit.angle, Math.PI, TAU);
+    ctx.ellipse(center.x, center.y, radius * orbit.major, radius * orbit.minor, orbit.tilt, Math.PI, TAU);
     ctx.strokeStyle = color(0.23);
     ctx.lineWidth = 0.8;
     ctx.stroke();
     ctx.setLineDash([]);
     ctx.beginPath();
-    ctx.ellipse(center.x, center.y, radius * orbit.axis, radius * orbit.minor, orbit.angle, 0, Math.PI);
+    ctx.ellipse(center.x, center.y, radius * orbit.major, radius * orbit.minor, orbit.tilt, 0, Math.PI);
     ctx.strokeStyle = color(0.53);
     ctx.lineWidth = 0.85;
     ctx.stroke();
-    const angle = time * orbit.speed + i * 2.4;
+    if (heartbeatOn) return;
+    const angle = time * speeds[i] + i * 2.4;
     for (let tail = 7; tail >= 1; tail--) {
-      const point = onOrbit(orbit, angle - Math.sign(orbit.speed) * tail * 0.029);
+      const point = onOrbit(orbit, angle - Math.sign(speeds[i]) * tail * 0.029);
       dot(ctx, point.x, point.y, 1.25 - tail * 0.11, color(0.58 - tail * 0.063));
     }
     const point = onOrbit(orbit, angle);
@@ -396,7 +405,7 @@ function drawWiring(ctx, hubs, wiring, radius, time, color) {
   ctx.restore();
 }
 
-function drawHubs(ctx, hubs, radius, variant, color, day, activeModule) {
+function drawHubs(ctx, hubs, radius, variant, color, day, activeModule, material, time) {
   const size = clamp(radius * 0.047, 3.5, 8.5);
   [...hubs].sort((a, b) => a.depth - b.depth).forEach((hub) => {
     ctx.save();
@@ -412,7 +421,17 @@ function drawHubs(ctx, hubs, radius, variant, color, day, activeModule) {
     if (variant === 'pianeti') {
       planet(ctx, hub.x, hub.y, size, hub.index, day);
     } else if (variant === 'orbite') {
-      shadeSphere(ctx, hub.x, hub.y, size, false, day);
+      if (material) {
+        const phase = time % BEAT_SECONDS;
+        const duration = hubPulseDuration(hub.index);
+        const flash = Math.max(...BEAT_IMPACTS.map((impact, beat) => {
+          const arrival = phase - impact - duration;
+          return arrival < 0 ? 0 : Math.exp(-arrival * 5) * (beat ? 0.5 : 1);
+        }));
+        drawGraphSphere(ctx, hub, size * (1 + flash * 0.13), hub.index, material, day, flash);
+      } else {
+        shadeSphere(ctx, hub.x, hub.y, size, false, day);
+      }
     } else {
       const mark = size * (0.61 + hub.depth * 0.15);
       dot(ctx, hub.x, hub.y, mark + 2, color(0.30));
@@ -518,7 +537,7 @@ function spring(point, offset, pointer, reach, strength, steps) {
  * getWiring supplies current module IDs in chain / activeModule and CSS pixels in drag.x / drag.y.
  * getObstacles supplies label exclusion rectangles in canvas-local CSS pixels.
  */
-export function mountBrain(canvas, variant, { day = false, animate = true, getWiring, getObstacles } = {}) {
+export function mountBrain(canvas, variant, { day = false, animate = true, getWiring, getObstacles, material } = {}) {
   if (!['pianeti', 'sfera', 'orbite'].includes(variant)) throw new RangeError(`Unknown BrainGraph variant: ${variant}`);
   const ctx = canvas.getContext('2d');
   const view = canvas.ownerDocument.defaultView;
@@ -567,7 +586,7 @@ export function mountBrain(canvas, variant, { day = false, animate = true, getWi
       let hub = variant === 'sfera'
         ? projectHub(angle, latitude)
         : { x: center.x + Math.cos(angle) * radius, y: center.y + Math.sin(angle) * radius, depth: 0 };
-      if (interactive) hub = spring(hub, offsets[i], pointer, reach, 0.39, steps);
+      if (interactive) hub = spring(hub, offsets[i], pointer, reach, orbital && material ? 0.28 : 0.39, steps);
       const satellites = clusters[i].map((seedPoint, j) => {
         const direction = angle + seedPoint.angle;
         const distance = seedPoint.distance * spread;
@@ -588,7 +607,7 @@ export function mountBrain(canvas, variant, { day = false, animate = true, getWi
       return { ...hub, angle, label, index: i, satellites };
     });
     if (variant === 'pianeti') drawPianeti(ctx, center, hubs, radius, time, color, day);
-    if (variant === 'orbite') drawOrbite(ctx, center, hubs, radius, time, color, day);
+    if (orbital) drawOrbite(ctx, center, hubs, radius, time, color, day, !!material);
     if (sphere) {
       drawSphereLight(ctx, center, radius, day);
       drawSphereSpokes(ctx, center, hubs, time, color);
@@ -598,8 +617,21 @@ export function mountBrain(canvas, variant, { day = false, animate = true, getWi
     }
     const wiring = getWiring?.();
     if (wiring?.chain?.length > 1 || wiring?.drag) drawWiring(ctx, hubs, wiring, radius, time, color);
-    drawHubs(ctx, hubs, radius, variant, color, day, wiring?.activeModule);
-    core(ctx, center.x, center.y, coreRadius, day, time, variant !== 'orbite');
+    drawHubs(ctx, hubs, radius, variant, color, day, wiring?.activeModule, orbital ? material : null, time);
+    if (orbital && material) {
+      const swell = heartbeat(time % BEAT_SECONDS);
+      const size = clamp(radius * 0.047, 3.5, 8.5) * 1.25 * (1 + swell * 0.15);
+      drawGraphSphere(ctx, center, size, -1, material, day, swell);
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = day ? '#49276b' : '#f5edff';
+      ctx.font = `600 ${coreRadius * 0.28}px "Space Grotesk", sans-serif`;
+      ctx.fillText('VFX', center.x, center.y + coreRadius * .34);
+      ctx.font = `600 ${coreRadius * 0.27}px "Space Grotesk", sans-serif`;
+      ctx.fillText('Syntech', center.x, center.y + coreRadius * .65);
+    } else {
+      core(ctx, center.x, center.y, coreRadius, day, time, !orbital);
+    }
     const obstacles = getObstacles?.() ?? [];
     const boxes = drawLabels(ctx, center, hubs, radius, coreRadius, width, height, color, day, variant, obstacles);
     targets = hubs.map((hub, index) => ({
@@ -661,10 +693,12 @@ export function mountBrain(canvas, variant, { day = false, animate = true, getWi
       if (destroyed) return null;
       const labelled = targets.find(({ label }) => label && Math.abs(x - label.x) <= label.halfWidth &&
         Math.abs(y - label.y) <= label.halfHeight);
-      if (labelled) return labelled.id;
-      const nearby = targets.filter((target) => !target.occluded && Math.hypot(x - target.x, y - target.y) <= 15);
+      const heartbeatPreview = variant === 'orbite' && material;
+      if (labelled && !heartbeatPreview) return labelled.id;
+      const hitRadius = heartbeatPreview ? 26 : 15;
+      const nearby = targets.filter((target) => !target.occluded && Math.hypot(x - target.x, y - target.y) <= hitRadius);
       nearby.sort((a, b) => Math.hypot(x - a.x, y - a.y) - Math.hypot(x - b.x, y - b.y) || b.depth - a.depth);
-      return nearby[0]?.id ?? null;
+      return nearby[0]?.id ?? labelled?.id ?? null;
     },
     destroy() {
       if (destroyed) return;
