@@ -582,7 +582,7 @@ const outputAdvance = (page, ms) => page.evaluate(async (ms) => {
     const lbls = [...xp.querySelectorAll('.fxl-xp-lbl')].map((e) => e.textContent.trim().toUpperCase());
     const qq = document.querySelector('#lab-q');
     return JSON.stringify(lbls) === '["QUALITY","FOTO","VIDEO"]' && !!qq && qq.min === '0' && qq.max === '100' && !!document.querySelector('#lab-q-val')
-      && ['lab-still-png', 'lab-still-jpeg', 'lab-still-pdf', 'lab-rec-screen', 'lab-export-mp4'].every((id) => !!document.getElementById(id) && !!document.querySelector(`[data-testid="${id}"]`));
+      && ['lab-still-png', 'lab-still-jpeg', 'lab-still-pdf', 'lab-rec-video', 'lab-rec-screen', 'lab-export-mp4'].every((id) => !!document.getElementById(id) && !!document.querySelector(`[data-testid="${id}"]`));
   }), '#lab-xp rows + #lab-q + buttons');
   await page.evaluate(() => { window.__synExportLast = null; });
   const dl = browser ? page.waitForEvent('download', { timeout: 900000 }).catch(() => null) : Promise.resolve(null);
@@ -602,10 +602,13 @@ const outputAdvance = (page, ms) => page.evaluate(async (ms) => {
       const outFile = path.join(SCRATCH, 'export-master.mp4');
       await d1.saveAs(outFile);
       const o = probe(outFile);
-      const [wantW, wantH] = (last && last.width && last.height) ? [last.width, last.height] : [inSrc.w, inSrc.h];
+      /* Lab exports follow min-1920 (13-EXPORT-PANEL §9): SynExport.targetSize — long side to 1920, even, rounded DOWN; a source at / above 1920 stays native */
+      const targetSize = (w, h) => { const ev = (n) => { n = Math.max(2, Math.round(n)); return n - (n % 2); }; const lg = Math.max(w, h); if (lg >= 1920) return [ev(w), ev(h)]; return w >= h ? [1920, ev(h * 1920 / w)] : [ev(w * 1920 / h), 1920]; };
+      const [tgtW, tgtH] = targetSize(inSrc.w, inSrc.h);
+      const [wantW, wantH] = (last && last.width && last.height) ? [last.width, last.height] : [tgtW, tgtH];
       step('ffprobe: video is h264', o.v.codec_name === 'h264', `${o.v.codec_name} ${o.v.profile || ''}`);
-      step('ffprobe: width × height = the input\'s native size (this chain keeps the size)', o.w === inSrc.w && o.h === inSrc.h && wantW === inSrc.w && wantH === inSrc.h,
-        `${o.w}×${o.h} · input ${inSrc.w}×${inSrc.h} · SynExport ${wantW}×${wantH}`);
+      step('ffprobe: width × height = targetSize(input) (min 1920 on the long side, even, rounded down)', o.w === tgtW && o.h === tgtH && wantW === tgtW && wantH === tgtH,
+        `${o.w}×${o.h} · input ${inSrc.w}×${inSrc.h} → target ${tgtW}×${tgtH} · SynExport ${wantW}×${wantH}`);
       step('ffprobe: r_frame_rate = the input\'s', o.rate === inSrc.rate, `${o.rate} vs ${inSrc.rate}`);
       step('ffprobe: frame count = the input\'s (nothing dropped)', o.frames === inSrc.frames, `${o.frames} vs ${inSrc.frames}`);
       step('ffprobe: an audio stream, as the input has', !!inSrc.a && !!o.a, o.a ? `${o.a.codec_name} ${o.a.sample_rate} Hz · ${o.a.channels} ch` : 'none');

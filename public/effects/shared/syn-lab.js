@@ -89,7 +89,7 @@
   /* SYNTECH-LAB-REGION hook: remember the effect's live-export region (SynExport.attach cfg.getLiveCanvas — the
      picture band of ANAMORPHIC / BOKEH, the whole canvas elsewhere) so outputRegion() can hand it to the Lab.
      syn-export.js may load before or after this file: wrap attach() whichever comes first. */
-  var liveRegionFn=null, liveReset=null;
+  var liveRegionFn=null, liveReset=null, liveBeforeFn=null, liveAfterFn=null, liveOn=false;
   (function(){
     function wrap(se){
       if(!se||typeof se.attach!=='function'||se.__synLabWrapped) return;
@@ -101,6 +101,11 @@
             /* the band's aspect is latched during a take; cfg.resetLiveRegion(on) is the page's own light reset of
                just that latch (on=true: a Lab take starts, false: it ended) — never the full afterLive() teardown */
             liveReset=typeof cfg.resetLiveRegion==='function' ? function(on){ cfg.resetLiveRegion(on); } : null;
+          }
+          /* SYNTECH-LAB-TAKE: the page's own live-take hooks, handed to the Lab's REC VIDEO as a MATCHED PAIR (liveBegin / liveEnd) */
+          if(cfg){
+            liveBeforeFn=typeof cfg.beforeLive==='function' ? function(){ cfg.beforeLive(); } : null;
+            liveAfterFn=typeof cfg.afterLive==='function' ? function(){ cfg.afterLive(); } : null;
           }
         }catch(e){}
         return orig.apply(this,arguments);
@@ -117,6 +122,30 @@
       }
     }catch(e){}
   })();
+
+  /* SYNTECH-LAB-CROP state (see captureStream) */
+  var cropCv=null, cropG=null, cropStream=null, cropSrc=null, cropRaf=0;
+  function cropDraw(){
+    try{
+      var c=cropSrc; if(!c||!cropG||!cropCv) return;
+      var reg=api.outputRegion();
+      var sx=0, sy=0, sw=c.width, sh=c.height;
+      if(reg){ sx=reg.x; sy=reg.y; sw=reg.w; sh=reg.h; }
+      if(!(sw>=2&&sh>=2)) return;
+      if(cropCv.width!==sw||cropCv.height!==sh){ cropCv.width=sw; cropCv.height=sh; }   /* a new band size: same stream, new size */
+      cropG.drawImage(c,sx,sy,sw,sh,0,0,sw,sh);
+    }catch(e){}
+  }
+  function cropLoop(){
+    if(!cropStream||cropRaf) return;
+    cropRaf=window.requestAnimationFrame(function(){ cropRaf=0; if(!cropStream) return; cropDraw(); cropLoop(); });
+  }
+  function cropStop(){
+    if(cropRaf){ try{ window.cancelAnimationFrame(cropRaf); }catch(e){} cropRaf=0; }
+    if(cropStream){ try{ cropStream.getTracks().forEach(function(t){ t.stop(); }); }catch(e){} }
+    cropStream=null; cropSrc=null; cropG=null;
+    if(cropCv){ cropCv.width=cropCv.height=0; cropCv=null; }
+  }
 
   /* ── frame budget: a gate over this window's requestAnimationFrame ──── */
   var budget=null;          /* null = native, 0 = paused, > 0 = fps cap */
@@ -570,6 +599,26 @@
     captureStream:function(){
       var c=api.outputCanvas();
       if(!c||typeof c.captureStream!=='function') return null;
+      /* SYNTECH-LAB-CROP (2026-11-29): a node whose picture is a SUB-RECTANGLE of its canvas (ANAMORPHIC / BOKEH
+         letterbox: a 2.39:1 band between black bars) hands the NEXT node only that picture — a crop canvas redrawn
+         every frame — so no bars ever travel along the chain (REC VIDEO of two letterboxed nodes has none). The whole
+         canvas otherwise (no extra copy). */
+      var reg=api.outputRegion();
+      if(reg){
+        if(cropStream && cropSrc===c){
+          var livec=cropStream.getVideoTracks().some(function(t){ return t.readyState==='live'; });
+          if(livec){ cropDraw(); return cropStream; }
+        }
+        cropStop();
+        /* NB6: the uncropped capture is no longer handed out — stop it so no orphan canvas capture keeps reading back */
+        if(streamCache){ try{ streamCache.getTracks().forEach(function(t){ t.stop(); }); }catch(e){} streamCache=null; streamCanvas=null; }
+        try{
+          cropCv=document.createElement('canvas'); cropCv.width=reg.w; cropCv.height=reg.h; cropG=cropCv.getContext('2d');
+          cropSrc=c; cropDraw();
+          cropStream=cropCv.captureStream(); cropLoop();
+        }catch(e){ cropStop(); }
+        if(cropStream) return cropStream;
+      } else if(cropStream) cropStop();
       if(streamCache && streamCanvas===c){
         var live=streamCache.getVideoTracks().some(function(t){ return t.readyState==='live'; });
         if(live) return streamCache;
@@ -577,6 +626,22 @@
       if(streamCache){ try{ streamCache.getTracks().forEach(function(t){ t.stop(); }); }catch(e){} }
       try{ streamCache=c.captureStream(); streamCanvas=c; }catch(e){ streamCache=null; streamCanvas=null; }
       return streamCache;
+    },
+    /* true when captureStream() currently hands out the cropped picture (the stream IS the picture, no bars) */
+    cropped:function(){ return !!cropStream; },
+    /* SYNTECH-LAB-TAKE (2026-11-29): the page's live-take hooks (SynExport cfg.beforeLive / afterLive) as a matched
+       pair around a REAL Lab take (REC VIDEO): the effect renders at its export size meanwhile. liveEnd() does nothing
+       unless liveBegin() ran, so afterLive never fires for an effect that was not told to begin. */
+    liveBegin:function(){
+      if(liveOn) return false;
+      if(!liveBeforeFn) return false;
+      try{ liveBeforeFn(); liveOn=true; return true; }catch(e){ try{ console.warn('[SynLab] beforeLive',e); }catch(_){} return false; }
+    },
+    liveEnd:function(){
+      if(!liveOn) return false;
+      liveOn=false;
+      try{ if(liveAfterFn) liveAfterFn(); }catch(e){ try{ console.warn('[SynLab] afterLive',e); }catch(_){} }
+      return true;
     },
     /* true while the stream handed out by captureStream() still has a live
        video track (a compositor keeps drawing only then) */

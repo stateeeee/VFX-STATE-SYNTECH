@@ -12,6 +12,7 @@
 
 import type { MediaPart } from '../ai/contract';
 import { blobToBase64 } from '../ai/capture';
+import { exportSize } from './offline';
 
 type RvfcVideo = HTMLVideoElement & {
   requestVideoFrameCallback?: (cb: () => void) => number;
@@ -130,8 +131,10 @@ export class OutputTap {
 
   constructor(private video: HTMLVideoElement) {
     const even = (n: number) => Math.max(2, Math.round(n / 2) * 2);
-    this.width = even(video.videoWidth || 16);
-    this.height = even(video.videoHeight || 9);
+    // the take is at least 1920 on the long side (SynExport.targetSize rule); a larger OUTPUT stays native
+    const t = exportSize(even(video.videoWidth || 16), even(video.videoHeight || 9));
+    this.width = even(t.w);
+    this.height = even(t.h);
     this.canvas = document.createElement('canvas');
     this.canvas.width = this.width;
     this.canvas.height = this.height;
@@ -149,6 +152,8 @@ export class OutputTap {
     const W = this.canvas.width;
     const H = this.canvas.height;
     if (sw === W && sh === H) { g.drawImage(v, 0, 0); return; }
+    // the same picture at another size (the 1920 minimum): fill it exactly — a 1 px rounding gap would be a black line
+    if (Math.abs(sw / sh - W / H) < 0.01) { g.imageSmoothingQuality = 'high'; g.drawImage(v, 0, 0, W, H); return; }
     g.fillStyle = '#000';
     g.fillRect(0, 0, W, H);
     const k = Math.min(W / sw, H / sh);

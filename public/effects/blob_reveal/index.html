@@ -2408,6 +2408,12 @@ syncSourceUI(); // SYNTECH-SOURCE: LEDs reflect the real initial state (loop on,
       if(liveDst){ liveDst.stream.getTracks().forEach(function(t){ t.stop(); }); }
       liveDst=liveTap=null;
     },
+    /* SYNTECH-EXPORT (13-EXPORT-PANEL.md §9): REC SCREEN takes the app audio without beforeLive/afterLive — release only the audio tap */
+    releaseLiveAudio:function(){
+      if(liveTap&&liveDst){ try{ liveTap.disconnect(liveDst); }catch(e){} }
+      if(liveDst){ liveDst.stream.getTracks().forEach(function(t){ t.stop(); }); }
+      liveDst=liveTap=null;
+    },
     recUi:{
       start:function(kind){
         setRecUi(true);

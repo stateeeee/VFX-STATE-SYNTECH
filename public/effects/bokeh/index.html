@@ -919,10 +919,10 @@ body {
       <div class="sec-body hidden" id="sec-focal">
         <div id="focal-sel">
           <div class="seg-row" style="gap:2px;margin-bottom:2px">
-            <div class="seg-btn" data-mm="0"   data-r="2">0mm</div>
+            <div class="seg-btn on" data-mm="0"   data-r="0">0mm</div> <!-- SYNTECH-UNIFORM operator 2026-11-29: neutral at open -->
             <div class="seg-btn" data-mm="35"  data-r="8">35mm</div>
             <div class="seg-btn" data-mm="50"  data-r="13">50mm</div>
-            <div class="seg-btn on" data-mm="85"  data-r="18">85mm</div>
+            <div class="seg-btn" data-mm="85"  data-r="18">85mm</div>
           </div>
           <div class="seg-row" style="gap:2px">
             <div class="seg-btn" data-mm="100" data-r="22">100mm</div>
@@ -933,8 +933,8 @@ body {
         </div>
         <div class="ctrl-row" style="margin-top:6px">
           <div class="ctrl-lbl">FINE TUNE</div>
-          <div class="ctrl-track"><input type="range" class="daw-slider" id="sl-bokehRadius" min="2" max="50" step="0.5" value="18"></div>
-          <div class="ctrl-val" id="sv-bokehRadius">18.0</div>
+          <div class="ctrl-track"><input type="range" class="daw-slider" id="sl-bokehRadius" min="0" max="50" step="0.5" value="0"></div> <!-- SYNTECH-UNIFORM operator 2026-11-29: neutral at open -->
+          <div class="ctrl-val" id="sv-bokehRadius">0.0</div>
         </div>
       </div>
     </div>
@@ -1047,16 +1047,16 @@ body {
       <div class="sec-body hidden" id="sec-optics">
         <div class="knob-row">
           <div class="knob-group">
-            <div class="knob-outer"><div class="knob" data-id="bokehBloom" data-min="0" data-max="3" data-val="1.2" data-dec="2"><div class="knob-dot"></div></div></div>
-            <div class="knob-lbl">BLOOM</div><div class="knob-val" id="kv-bokehBloom">1.20</div>
+            <div class="knob-outer"><div class="knob" data-id="bokehBloom" data-min="0" data-max="3" data-val="0" data-dec="2"><div class="knob-dot"></div></div></div>
+            <div class="knob-lbl">BLOOM</div><div class="knob-val" id="kv-bokehBloom">0.00</div>
           </div>
           <div class="knob-group">
             <div class="knob-outer"><div class="knob" data-id="bokehFeather" data-min="0" data-max="1" data-val="0.42" data-dec="2"><div class="knob-dot"></div></div></div>
             <div class="knob-lbl">FEATHER</div><div class="knob-val" id="kv-bokehFeather">0.42</div>
           </div>
           <div class="knob-group">
-            <div class="knob-outer"><div class="knob" data-id="bokehVignette" data-min="0" data-max="1" data-val="0.35" data-dec="2"><div class="knob-dot"></div></div></div>
-            <div class="knob-lbl">VIGNETTE</div><div class="knob-val" id="kv-bokehVignette">0.35</div>
+            <div class="knob-outer"><div class="knob" data-id="bokehVignette" data-min="0" data-max="1" data-val="0" data-dec="2"><div class="knob-dot"></div></div></div>
+            <div class="knob-lbl">VIGNETTE</div><div class="knob-val" id="kv-bokehVignette">0.00</div>
           </div>
         </div>
       </div>
@@ -1118,7 +1118,7 @@ body {
           </div>
           <div class="preset-grid" id="preset-grid">
             <div class="preset-btn" data-preset="0"><span class="preset-num">P1</span>35mm</div>
-            <div class="preset-btn on" data-preset="1"><span class="preset-num">P2</span>85mm</div>
+            <div class="preset-btn" data-preset="1"><span class="preset-num">P2</span>85mm</div>
             <div class="preset-btn" data-preset="2"><span class="preset-num">P3</span>135mm</div>
             <div class="preset-btn" data-preset="3"><span class="preset-num">P4</span>SWIRL</div>
             <div class="preset-btn" data-preset="4"><span class="preset-num">P5</span>EXPLO</div>
@@ -1408,11 +1408,11 @@ const STATE = {
 
 /* Parameter object */
 const P = {
-  bokehRadius:  18.0,
+  bokehRadius:  0,      /* SYNTECH-UNIFORM operator 2026-11-29: neutral at open — radius 0 = no depth-of-field blur (FS_BOKEH passes the pixel through when coc<0.6); was 18 */
   bokehStyle:   0,
-  bokehBloom:   1.2,
+  bokehBloom:   0,      /* SYNTECH-UNIFORM operator 2026-11-29: neutral at open (was 1.2) */
   bokehFeather: 0.42,
-  bokehVignette:0.35,
+  bokehVignette:0,      /* SYNTECH-UNIFORM operator 2026-11-29: neutral at open (was 0.35) */
   /* ANAMORPHIC OPTICS */
   anamSqueeze:   1.0,   /* pre-effects horizontal squeeze, 1.0=off, ~2=2× */
   anamRatio:     2.39,  /* target widescreen aspect ratio, 1.78–2.80      */
@@ -1441,8 +1441,8 @@ const PARAM_RANGES = {
   distortSwirl:[0.1,3.14], distortFalloff:[0.5,10.0], distortExplosive:[0.0,1.0], distortSqueeze:[1.0,2.0],
 };
 
-const PAD = { x: 0.35, y: 0.35, xParam: 'bokehRadius', yParam: 'bokehBloom',
-              animating: false, targetX: 0.35, targetY: 0.35 };
+const PAD = { x: 0, y: 1, xParam: 'bokehRadius', yParam: 'bokehBloom',   /* SYNTECH-UNIFORM operator 2026-11-29: neutral at open — cursor bottom-left (was 0.35 / 0.35) */
+              animating: false, targetX: 0, targetY: 1 };
 
 /* =========================================
    PRESETS

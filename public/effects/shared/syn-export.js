@@ -62,8 +62,18 @@
  *   encoder accepts for W×H @ fps (maxBitrateEncoder). Never a smaller picture. The panel's value: localStorage
  *   'syntech.export.q' (storedQuality). The EXPORT panel itself is syn-panel.js, loaded by attach() (see there).
  *
- * window.SynExport = { isSupported, probeFps, render, renderSequence, recordLive, attach, encoderFor, offlineAnalyser,
- *   decodeFileAudio, snapRate, normQuality, bitrateFor, storedQuality }
+ *  D. recordScreen(opts) — REALTIME, the WHOLE SCREEN like QuickTime (2026-11-29, 13-EXPORT-PANEL.md §9): see the function.
+ *
+ * MINIMUM 1920 ON THE LONG SIDE (2026-11-29, §9) — applied INSIDE render / renderSequence / recordLive (so the Lab gets it
+ * too): an output region whose long side is < 1920 is scaled up, exact aspect (1280×720 → 1920×1080, 720×1280 → 1080×1920,
+ * 640×268 → 1920×804), even sizes (rounded down), never padded; sources ≥ 1920 stay native. The scale is done at encode
+ * (drawImage, imageSmoothingQuality 'high', then the GPU colour pass) — an effect that can draw at the target size should
+ * be asked to (SynFx.begin({width,height}) with targetSize(w,h): attach() does it for the EXPORT MP4 of a photo).
+ * SynExport.targetSize(w, h[, minLong]) → {w, h} is the rule itself (the Lab uses it too). opts.minLong (any of the three
+ * engines) overrides the 1920 (0 = off: native size only). recordScreen is NOT affected (native screen resolution).
+ *
+ * window.SynExport = { isSupported, probeFps, render, renderSequence, recordLive, recordScreen, attach, encoderFor,
+ *   offlineAnalyser, decodeFileAudio, snapRate, normQuality, bitrateFor, storedQuality, targetSize, minLong, warmup }
  *   (render / recordLive / renderSequence also accept limitedRange:false → browser RGB path)
  * window.__synExportLast = last result: success {filename, codec, audioCodec, width, height, fps, num,
  *   den, frames, bytes, seconds, …} | {stopped:true} | {error:'…'}.  window.__synExportBusy (attach).
@@ -547,6 +557,25 @@
     return null;
   }
   function even(n) { n = Math.max(2, Math.round(n)); return n - (n % 2); }
+  /* warmup(w, h, fps, quality) → Promise<bool>: runs the encoder search (the q = 100 maximum-bitrate search is cached per
+     W×H@fps) BEFORE a realtime take, so the take's first frames never wait for it. Never throws; (w, h) is the SOURCE size,
+     the 1920 minimum is applied. attach() warms 1920×1080 at 30 and 60 fps 2.5 s after the page loads (idle). */
+  function warmup(w, h, fps, quality) {
+    var t = targetSize(w, h);
+    return encoderFor(t.w, t.h, fps || 30, quality === undefined ? storedQuality() : quality).then(function () { return true; }, function () { return false; });
+  }
+  /* MINIMUM LONG SIDE (13-EXPORT-PANEL.md §9): the output size for a w×h region. Long side < minLong (default 1920) →
+     scaled up to exactly minLong keeping the aspect (the other side rounded, then both made even, rounding DOWN — never
+     padded); long side ≥ minLong → native (even). minLong 0 / false → native. */
+  var MIN_LONG = 1920;
+  function targetSize(w, h, minLong) {
+    w = Math.max(1, Number(w) || 1); h = Math.max(1, Number(h) || 1);
+    var m = minLong === undefined || minLong === null ? MIN_LONG : Number(minLong), lg = Math.max(w, h);
+    if (m > 0 && lg < m) {
+      if (w >= h) { h = h * m / w; w = m; } else { w = w * m / h; h = m; }
+    }
+    return { w: even(w), h: even(h) };
+  }
   function noEncoderError(w, h, fps) {
     return new Error('this machine has no video encoder for ' + w + '×' + h + ' at ' + (Math.round(fps * 1000) / 1000) +
       ' fps (tried H.264 High up to level 6.2, HEVC, AV1, VP9) — nothing was saved; the size is never reduced');
@@ -936,7 +965,8 @@
         if (aborted()) return (result = { stopped: true });
         if (i === 0) {
           var cw = fr.canvas.width, ch = fr.canvas.height;
-          W = even(fr.sw || cw); H = even(fr.sh || ch);
+          var T0 = targetSize(fr.sw || cw, fr.sh || ch, opts.minLong);   /* ≥ 1920 on the long side (§9) */
+          W = T0.w; H = T0.h;
           var choice = await encoderFor(W, H, num / den, quality);
           if (!choice) throw noEncoderError(W, H, num / den);
           tgt = await makeTarget(Mux, handle);
@@ -1096,7 +1126,8 @@
           if (aborted()) return (result = { stopped: true });
           if (!fr || !fr.canvas) throw new Error('frame ' + (i + 1) + ': nothing to encode (no canvas returned)');
           if (i === 0) {
-            W = even(opts.width || fr.sw || fr.canvas.width); H = even(opts.height || fr.sh || fr.canvas.height);
+            var T1 = targetSize(opts.width || fr.sw || fr.canvas.width, opts.height || fr.sh || fr.canvas.height, opts.minLong);   /* §9 */
+            W = T1.w; H = T1.h;
             /* the encoder search awaits: keep frame 0 in a copy taken NOW (a WebGL canvas may be cleared after this task) */
             var c0 = document.createElement('canvas'), sw0 = fr.sw || fr.canvas.width, sh0 = fr.sh || fr.canvas.height;
             c0.width = sw0; c0.height = sh0;
@@ -1200,7 +1231,8 @@
         if (!isSupported()) return (result = await recordWithMediaRecorder(opts, fps, filename, stopP, warnings));
         var Mux = await loadMuxer();
         var r0 = getRegion();
-        var W = even(r0.sw || r0.canvas.width), H = even(r0.sh || r0.canvas.height);
+        var T2 = targetSize(r0.sw || r0.canvas.width, r0.sh || r0.canvas.height, opts.minLong);   /* §9 */
+        var W = T2.w, H = T2.h;
         var choice = await encoderFor(W, H, fps, quality);
         if (!choice) throw noEncoderError(W, H, fps);
         /* audio: first AudioData gives rate / channels (needed before the muxer exists) */
@@ -1347,6 +1379,281 @@
     warnings.push('MediaRecorder fallback (no WebCodecs): realtime encoder, frame rate not guaranteed');
     return { filename: filename, codec: mime, audioCodec: opts.audioStream ? 'MediaRecorder' : 'none', width: c.width, height: c.height,
       fps: fps, num: fps, den: 1, frames: 0, bytes: blob.size, seconds: Math.round((performance.now() - t0) / 100) / 10, realtime: true, warnings: warnings };
+  }
+
+  /* ───────────────────────── D. REC SCREEN: the whole screen, like QuickTime ─────────────────────────
+     recordScreen({audioStream?, quality (0…100), filename, fps=60, useFilePicker, limitedRange,
+                   onState(state), onProgress(sec, info)}) → { stop(userGesture=true): Promise<result>, done: Promise<result> }
+     Call it SYNCHRONOUSLY from the click (the screen-capture request needs the user gesture); call stop() from the
+     second click (the save dialog opens inside it).
+       1. navigator.mediaDevices.getDisplayMedia({video:{cursor:'always', displaySurface:'monitor', frameRate ≤ fps}, audio:false}):
+          the browser asks which screen (unavoidable in a browser); the desktop app answers by itself with the screen the
+          window is on (desktop/main.ts, setDisplayMediaRequestHandler). The mouse cursor is in the picture. No system
+          audio, no microphone: the sound is `audioStream` (the app's own audio: TRACK / CLIP / video element — whatever
+          REC VIDEO records), kept on the video clock exactly like recordLive.
+       2. picture: MediaStreamTrackProcessor on the display track → VideoFrame → 2D canvas at the screen's NATIVE size
+          (even; NOT scaled up: the minimum-1920 rule does not apply here) → the same GPU colour pass + WebCodecs H.264 +
+          mp4-muxer as recordLive, QUALITY → bitrate as everywhere (encoderFor). The output is a CONSTANT frame rate: the
+          display track only delivers a frame when the screen changes, so every 1/fps slot without a new frame repeats the
+          previous one (a cheap clone of the already converted frame).
+       3. the file is written to a temporary file of the browser's private file system (OPFS) while recording, so a long
+          take never sits in memory; the second click (stop) opens the save dialog INSIDE that click and copies the file
+          there (no dialog possible — track ended by the browser's "stop sharing", OPFS / picker missing → <a download>).
+     onState('asking') the picker is open; ('recording') the first picture arrived → light the button; ('finishing').
+     result: {filename, codec, audioCodec, width, height, fps, num, den, frames, dropped, bytes, seconds, realtime:true,
+              screen:true, savedTo:'file'|'download', colour, warnings} | {stopped:true, cancelled:true, reason} (the picker
+              was cancelled or the permission denied: nothing recorded) | {error}.  Also window.__synExportLast. */
+  async function tempTarget(Mux) {
+    try {
+      if (navigator.storage && typeof navigator.storage.getDirectory === 'function') {
+        var root = await navigator.storage.getDirectory();
+        try {                                                   /* sweep leftovers of earlier takes (> 1 day old) */
+          for await (var ent of root.values()) {
+            if (ent.kind === 'file' && /^synrec_/.test(ent.name)) {
+              try { var ff = await ent.getFile(); if (Date.now() - ff.lastModified > 864e5) await root.removeEntry(ent.name); } catch (e) { /* */ }
+            }
+          }
+        } catch (e) { /* */ }
+        var name = 'synrec_' + Date.now() + '_' + Math.floor(Math.random() * 1e6) + '.mp4';
+        var fh = await root.getFileHandle(name, { create: true });
+        if (typeof fh.createWritable === 'function') {
+          var writable = await fh.createWritable();
+          return { writable: writable, target: new Mux.FileSystemWritableFileStreamTarget(writable, { chunkSize: 16 * 1024 * 1024 }), fastStart: false,
+            tmp: { root: root, name: name, fh: fh } };
+        }
+        await root.removeEntry(name);
+      }
+    } catch (e) { /* in memory */ }
+    return { writable: null, target: new Mux.ArrayBufferTarget(), fastStart: 'in-memory', tmp: null };
+  }
+
+  function recordScreen(opts) {
+    opts = opts || {};
+    var stopRequested = false, stopResolve = null, warnings = [], pickP = null, stopAt = 0, reader = null, areader = null;
+    var stopP = new Promise(function (r) { stopResolve = r; });
+    /* the stop instant (the take's end) is taken HERE, at the click / "stop sharing", not after the drain; the pending reads are cancelled */
+    function markStop() {
+      if (!stopAt) stopAt = performance.now();
+      stopRequested = true; stopResolve();
+      if (reader) { try { reader.cancel(); } catch (e) { /* */ } }
+      if (areader) { try { areader.cancel(); } catch (e) { /* */ } }
+    }
+    var quality = normQuality(opts.quality);
+    var filename = opts.filename || ('screen_' + Date.now() + '.mp4');
+    var onState = typeof opts.onState === 'function' ? opts.onState : function () {};
+    var onProgress = typeof opts.onProgress === 'function' ? opts.onProgress : function () {};
+    var wantFps = opts.fps > 0 ? Math.min(60, opts.fps) : 60;
+    var usePicker = opts.useFilePicker !== false && typeof window.showSaveFilePicker === 'function';
+    /* the save dialog must open inside the click that stops the take */
+    function startPicker() {
+      if (pickP || !usePicker) return;
+      try {
+        pickP = window.showSaveFilePicker({ suggestedName: filename, types: [{ description: 'MP4 video', accept: { 'video/mp4': ['.mp4'] } }] })
+          .then(function (h) { return { handle: h }; }, function (e) { return { cancelled: !!(e && e.name === 'AbortError'), err: e }; });
+      } catch (e) { pickP = null; }
+    }
+    var done = (async function () {
+      var stream = null, track = null, venc = null, aenc = null, tgt = null,
+        lastVF = null, ok = false, result = null, scratchRef = { noYuv: opts.limitedRange === false };
+      try {
+        if (!isSupported()) throw new Error('WebCodecs is not available in this browser');
+        if (!navigator.mediaDevices || typeof navigator.mediaDevices.getDisplayMedia !== 'function') throw new Error('screen capture is not available in this browser');
+        if (typeof window.MediaStreamTrackProcessor !== 'function') throw new Error('this browser cannot read the screen picture (MediaStreamTrackProcessor)');
+        onState('asking');
+        try {
+          stream = await navigator.mediaDevices.getDisplayMedia({ video: { cursor: 'always', displaySurface: 'monitor', frameRate: { ideal: wantFps, max: wantFps } }, audio: false });
+        } catch (e) {
+          if (e && (e.name === 'NotAllowedError' || e.name === 'AbortError' || e.name === 'NotFoundError' || e.name === 'SecurityError'))
+            return (result = { stopped: true, cancelled: true, reason: e.name, message: e.message || '' });
+          throw e;
+        }
+        track = stream.getVideoTracks()[0];
+        if (!track) throw new Error('the screen capture gave no video');
+        track.addEventListener('ended', markStop);      /* browser "stop sharing" → save */
+        var Mux = await loadMuxer();
+        reader = new window.MediaStreamTrackProcessor({ track: track }).readable.getReader();
+        var first = await Promise.race([reader.read(), new Promise(function (r) { setTimeout(function () { r(null); }, 6000); }), stopP.then(function () { return null; })]);
+        if (!first || !first.value) {
+          if (stopRequested) return (result = { stopped: true });
+          throw new Error('the screen sent no picture (macOS: allow Screen Recording for this app in System Settings → Privacy & Security)');
+        }
+        var t0perf = performance.now();                  /* the shared start of picture slots AND audio: the first screen frame */
+        var vf0 = first.value, W = even(vf0.displayWidth || vf0.codedWidth), H = even(vf0.displayHeight || vf0.codedHeight);
+        var st = {}; try { st = track.getSettings() || {}; } catch (e) { /* */ }
+        var fps = Math.max(10, Math.min(60, Math.round(st.frameRate > 0 ? st.frameRate : wantFps)));
+        var choice = await encoderFor(W, H, fps, quality);
+        if (!choice) throw noEncoderError(W, H, fps);
+        /* app audio: first AudioData gives rate / channels (needed before the muxer exists) */
+        var atrack = opts.audioStream && opts.audioStream.getAudioTracks && opts.audioStream.getAudioTracks()[0];
+        var apick = null, firstAD = null;
+        if (atrack && typeof window.AudioEncoder === 'function') {
+          areader = new window.MediaStreamTrackProcessor({ track: atrack }).readable.getReader();
+          var fa = await Promise.race([areader.read(), new Promise(function (r) { setTimeout(function () { r(null); }, 1500); })]);
+          if (fa && fa.value) {
+            firstAD = fa.value;
+            apick = await pickAudioCodec(firstAD.sampleRate, Math.min(2, firstAD.numberOfChannels));
+            if (!apick) { warnings.push('no audio encoder on this machine: video without audio'); firstAD.close(); firstAD = null; }
+            else if (apick.cand.mux === 'opus') warnings.push('audio Opus: may not open in Premiere/QuickTime');
+          } else warnings.push('the audio stream sent no data: video without audio');
+        } else if (atrack) warnings.push('audio capture unavailable: video without audio');
+        if (stopRequested) { vf0.close(); return (result = { stopped: true }); }
+        tgt = await tempTarget(Mux);
+        var muxOpts = { target: tgt.target, fastStart: tgt.fastStart, firstTimestampBehavior: 'strict', video: { codec: choice.cand.mux, width: W, height: H, frameRate: fps } };
+        if (apick) muxOpts.audio = { codec: apick.cand.mux, numberOfChannels: apick.config.numberOfChannels, sampleRate: apick.config.sampleRate };
+        var muxer = new Mux.Muxer(muxOpts), err = null;
+        venc = new window.VideoEncoder({ output: function (c, m) { try { muxer.addVideoChunk(c, tagColour(m, scratchRef)); } catch (e) { err = e; } }, error: function (e) { err = e; } });
+        venc.configure(choice.config);
+        var cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+        var cx = cv.getContext('2d', { alpha: false }); cx.imageSmoothingQuality = 'high';
+        var frameDur = Math.round(1e6 / fps), lastIdx = -1, lastKey = -fps, frames = 0, dropped = 0, srcFrames = 0, t0us = vf0.timestamp;
+        var start = t0perf, lastProg = 0;                /* t = 0 = the first picture; the audio clock is this (the setup time above is padded as silence) */
+        var slotTs = function (idx) { return Math.round(idx * 1e6 / fps); };
+        var pace = async function () { while (venc.encodeQueueSize > 8 && !err) await new Promise(function (r) { setTimeout(r, 2); }); };
+        var stopSlot = Infinity;
+        var repeatTo = async function (idxEnd, isFinal) {       /* slots lastIdx+1 … idxEnd-1 repeat the last picture */
+          idxEnd = Math.min(idxEnd, stopSlot);
+          if (!isFinal && idxEnd - lastIdx - 1 > fps * 2 && venc.encodeQueueSize > 8) {   /* the encoder is far behind: drop the slots, never queue seconds of repeats */
+            dropped += idxEnd - lastIdx - 1; lastIdx = idxEnd - 1; return;
+          }
+          for (var k = lastIdx + 1; k < idxEnd && lastVF && !err; k++) {
+            if (stopRequested && !isFinal) break;
+            var cl = new window.VideoFrame(lastVF, { timestamp: slotTs(k), duration: frameDur });
+            var kf = k - lastKey >= fps; if (kf) lastKey = k;       /* a repeated picture is also a keyframe once a second */
+            try { venc.encode(cl, { keyFrame: kf }); } finally { cl.close(); }
+            lastIdx = k; frames++;
+            if ((k & 15) === 0) await pace();
+          }
+        };
+        var onPicture = async function (vf) {
+          var idx = Math.max(0, Math.round((vf.timestamp - t0us) / 1e6 * fps));
+          srcFrames++;
+          if (idx <= lastIdx || idx >= stopSlot) { vf.close(); return; }  /* faster than the grid / after the stop: dropped */
+          await repeatTo(idx);
+          if (stopRequested) { vf.close(); return; }                     /* stopped while catching up: the final fill continues from lastIdx (no hole) */
+          cx.drawImage(vf, 0, 0, W, H); vf.close();
+          if (venc.encodeQueueSize > 8) { dropped++; lastIdx = idx; return; }   /* never block the screen: skip the slot */
+          var ts = slotTs(idx), fr;
+          try { fr = frameOf({ canvas: cv }, W, H, ts, frameDur, scratchRef); } catch (e) { return; }
+          var key = idx - lastKey >= fps; if (key) lastKey = idx;
+          venc.encode(fr, { keyFrame: key });
+          if (lastVF) lastVF.close();
+          lastVF = fr; lastIdx = idx; frames++;
+          var now = performance.now();
+          if (now - lastProg > 500) { lastProg = now; onProgress((now - start) / 1000, { frames: frames, dropped: dropped, width: W, height: H }); }
+        };
+        /* audio pump (same clock rule as recordLive: pad with silence when the stream lags, drop when it leads) */
+        var audioPump = null;
+        if (apick) {
+          var ach = apick.config.numberOfChannels, asr = apick.config.sampleRate, aFirst = true, written = 0;
+          aenc = new window.AudioEncoder({ output: function (c, m) { try { muxer.addAudioChunk(c, aFirst ? m : undefined); aFirst = false; } catch (e) { err = e; } }, error: function (e) { err = e; } });
+          aenc.configure(apick.config);
+          var encodePlanes = function (planes, n) {
+            var ad = new window.AudioData({ format: 'f32-planar', sampleRate: asr, numberOfFrames: n, numberOfChannels: ach, timestamp: Math.round(written * 1e6 / asr), data: planarData(planes, 0, n) });
+            aenc.encode(ad); ad.close(); written += n;
+          };
+          var take = function (ad) {
+            var n = ad.numberOfFrames, planes = [];
+            for (var c = 0; c < ach; c++) {
+              var p = new Float32Array(n);
+              try { ad.copyTo(p, { planeIndex: Math.min(c, ad.numberOfChannels - 1), format: 'f32-planar' }); } catch (e) { /* silence */ }
+              planes.push(p);
+            }
+            ad.close();
+            var due = Math.round((performance.now() - start) / 1000 * asr) - n;
+            if (due - written > asr * 0.1) { var gap = due - written, z = []; for (var k = 0; k < ach; k++) z.push(new Float32Array(gap)); encodePlanes(z, gap); }
+            if (written - due > asr * 0.25) return;
+            encodePlanes(planes, n);
+          };
+          take(firstAD); firstAD = null;
+          audioPump = (async function () {
+            while (!stopRequested) {
+              var r = await areader.read();
+              if (r.done) break;
+              if (stopRequested) { r.value.close(); break; }
+              take(r.value);
+            }
+          })();
+        }
+        /* the picture loop */
+        scratchRef.yuv = scratchRef.noYuv ? null : makeYuv(W, H);
+        await onPicture(vf0);
+        onState('recording');
+        while (!stopRequested && !err) {
+          var r = await reader.read();                       /* stop / "stop sharing" cancel the reader: this resolves {done} */
+          if (!r || r.done || !r.value) break;
+          if (stopRequested) { r.value.close(); break; }
+          await onPicture(r.value);
+        }
+        if (!stopAt) stopAt = performance.now();
+        var endSec = Math.max(0, (stopAt - start) / 1000);
+        stopSlot = Math.round(endSec * fps);
+        onState('finishing');
+        try { reader.cancel(); } catch (e) { /* */ }
+        try { track.stop(); } catch (e) { /* */ }
+        if (areader) { try { areader.cancel(); } catch (e) { /* */ } }
+        if (audioPump) { try { await audioPump; } catch (e) { /* */ } }
+        if (aenc && typeof encodePlanes === 'function') {          /* the audio ends at the stop too: pad the tail with silence */
+          var tail = Math.round(endSec * asr) - written;
+          if (tail > asr * 0.02) { var zt = []; for (var zc = 0; zc < ach; zc++) zt.push(new Float32Array(tail)); try { encodePlanes(zt, tail); } catch (e) { /* */ } }
+        }
+        if (err) throw err;
+        if (!frames) throw new Error('no picture was recorded');
+        await repeatTo(stopSlot, true);                        /* the screen was still: hold the last picture to the stop */
+        await venc.flush(); venc.close(); venc = null;
+        if (aenc) { await aenc.flush(); aenc.close(); aenc = null; }
+        if (err) throw err;
+        muxer.finalize();
+        /* deliver: temp file → the dialog opened by stop() | download */
+        var bytes = 0, savedTo = 'download';
+        var pr = pickP ? await pickP : null;
+        if (tgt.tmp) {
+          await tgt.writable.close(); tgt.writable = null;
+          var file = await tgt.tmp.fh.getFile(); bytes = file.size;
+          if (pr && pr.handle) {
+            var wr = await pr.handle.createWritable();
+            await file.stream().pipeTo(wr);
+            if (pr.handle.name) filename = pr.handle.name;
+            savedTo = 'file';
+            tgt.tmp.root.removeEntry(tgt.tmp.name).catch(function () {});
+          } else {
+            if (pr && pr.cancelled) warnings.push('save dialog cancelled: saved to the Downloads folder instead');
+            downloadBlob(file, filename);
+            var tmpRef = tgt.tmp;
+            setTimeout(function () { tmpRef.root.removeEntry(tmpRef.name).catch(function () {}); }, 30 * 60 * 1000);   /* the daily sweep (tempTarget) also removes it */
+          }
+        } else {
+          bytes = await saveTarget(tgt, null, filename);
+        }
+        result = { filename: filename, codec: choice.cand.label + ' (' + choice.cand.codec + ')', audioCodec: apick ? apick.cand.label : 'none',
+          width: W, height: H, fps: fps, num: fps, den: 1, frames: frames, dropped: dropped, bytes: bytes,
+          seconds: Math.round(endSec * 10) / 10, realtime: true, screen: true, sourceFrames: srcFrames, savedTo: savedTo,
+          colour: colourLabel(scratchRef, warnings), warnings: warnings };
+        ok = true;
+        return result;
+      } catch (e) {
+        result = { error: (e && e.message) || String(e), warnings: warnings };
+        return result;
+      } finally {
+        if (lastVF) { try { lastVF.close(); } catch (e) { /* */ } }
+        if (scratchRef.yuv) scratchRef.yuv.destroy();
+        if (venc) { try { venc.close(); } catch (e) { /* */ } }
+        if (aenc) { try { aenc.close(); } catch (e) { /* */ } }
+        if (reader) { try { reader.cancel(); } catch (e) { /* */ } }
+        if (areader) { try { areader.cancel(); } catch (e) { /* */ } }
+        if (track) { try { track.stop(); } catch (e) { /* */ } }
+        if (tgt && tgt.writable) { try { await tgt.writable.abort(); } catch (e) { /* */ } }
+        if (!ok && tgt && tgt.tmp) { tgt.tmp.root.removeEntry(tgt.tmp.name).catch(function () {}); }
+        window.__synExportLast = result;
+      }
+    })();
+    return {
+      /* userGesture:false (internal / no click) → no save dialog, <a download> */
+      stop: function (userGesture) {
+        if (!stopRequested) { if (userGesture !== false) startPicker(); markStop(); }
+        return done;
+      },
+      done: done
+    };
   }
 
   /* ───────────────────────── webcam at the camera's NATIVE resolution ─────────────────────────
@@ -1524,13 +1831,18 @@
      }) → controller {
        busy(), stop(), quality() → 0…100,
        exportMp4()   toggle — EXPORT MP4 of the panel: video file → offline render(); photo (linked SynStill config,
-                     see linkStill) → offline "animated photo" (renderSequence, SynFx 'lab' frames at the photo's native
-                     size, 30 fps, open-ended: second call = stop); live source (webcam / Lab stream) → recordLive;
-       recScreen()   toggle — REC SCREEN: ALWAYS realtime recordLive of what the effect shows, for ANY source; a video
-                     file plays from where it is (started if paused) and its own audio is recorded
-                     (HTMLMediaElement.captureStream) when cfg.getLiveAudio() gives none;
+                     see linkStill) → offline "animated photo" (renderSequence, SynFx 'lab' frames at targetSize(photo),
+                     i.e. ≥ 1920 on the long side, 30 fps, open-ended: second call = stop); live source (webcam / Lab
+                     stream) → recordLive;
+       recVideo()    toggle — REC VIDEO (was "REC SCREEN" until 2026-11-28): ALWAYS realtime recordLive of what the effect
+                     shows (only the video, region / band, no bars), for ANY source; a video file plays from where it is
+                     (started if paused) and its own audio is recorded (HTMLMediaElement.captureStream) when
+                     cfg.getLiveAudio() gives none;
+       recScreen()   toggle — REC SCREEN: the WHOLE SCREEN like QuickTime (recordScreen, native screen size, mouse visible),
+                     with the same app audio as REC VIDEO, no microphone. A video file plays from where it is. The button
+                     lights only once the screen is really being captured (picker cancelled / denied → toast, nothing lit);
        linkStill(stillCfg)   the SynStill.attach config of the same page (hasStill / getStillFile / sourceName);
-       onState(fn)   fn({owner:'mp4'|'rec'|null, text}) on every change: the running job's button + the text to show
+       onState(fn)   fn({owner:'mp4'|'video'|'screen'|null, text}) on every change: the running job's button + the text to show
                      inside it ("■ STOP 42%", "■ STOP 0:12", "WRITING…"); owner null = idle;
        source()      → {kind:'video'|'photo'|'live'|'none', video} — what the panel buttons will act on;
        notify(msg, ms)       the effect's toast
@@ -1539,12 +1851,22 @@
      Tests: window.__synExportNoPicker = true → no save dialog, <a download>. */
   function attach(cfg) {
     installNativeCamera();
+    if (isSupported() && !window.__synWarmed) { window.__synWarmed = true; setTimeout(function () {
+      warmup(1920, 1080, 30).then(function () { return warmup(1920, 1080, 60); }).then(function () {
+        /* REC SCREEN records the screen at its native size: warm that encoder search too (REC SCREEN start-up), never upscaled */
+        try {
+          var sc = window.screen, dpr = window.devicePixelRatio || 1;
+          var sw = even((sc.width || 1920) * dpr), sh = even((sc.height || 1080) * dpr), st = storedQuality();
+          if (!(sw === 1920 && sh === 1080)) return encoderFor(sw, sh, 60, st).then(function () { return encoderFor(sw, sh, 30, st); });
+        } catch (e) { /* */ }
+      }).catch(function () { /* */ });
+    }, 2500); }
     var $ = function (id) { return id ? document.getElementById(id) : null; };
     var rawToast = typeof cfg.toast === 'function' ? cfg.toast : function () {};
     /* through the panel: when the effect's toast is not visible (hidden status line) the panel shows its own */
     var toast = function (m, ms) { var P = window.SynPanel; if (P && typeof P.toastVia === 'function') P.toastVia(rawToast, m, ms); else rawToast(m, ms); };
     var ui = cfg.recUi || {};
-    var job = null;               /* {kind:'render'|'live'|'seq', owner:'mp4'|'rec', ac?, ctl?} */
+    var job = null;               /* {kind:'render'|'live'|'seq'|'screen', owner:'mp4'|'video'|'screen', ac?, ctl?, lit?} */
     var label = cfg.label || 'VFX';
     var renderBtn = $(cfg.renderBtnId), renderLabel = renderBtn ? renderBtn.textContent : 'RENDER MP4';
     var qKey = Q_OLD;
@@ -1580,7 +1902,8 @@
     function fmtT(s) { s = Math.max(0, Math.round(s)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }
     function panelOn() { return stateFns.length > 0; }
     function emit(text) {
-      var st = { owner: job ? job.owner : null, text: job ? (text || null) : null };
+      var shown = job && job.lit !== false;          /* REC SCREEN is not lit while the picker is open */
+      var st = { owner: shown ? job.owner : null, text: shown ? (text || null) : null };
       stateFns.forEach(function (fn) { try { fn(st); } catch (e) { console.error(e); } });
     }
     function qLabel(q) { return 'Q' + q; }
@@ -1592,7 +1915,8 @@
     }
     function report(r, kind) {
       if (!r) return;
-      var what = kind === 'live' ? 'REC' : kind === 'seq' ? 'EXPORT' : 'RENDER';
+      var what = kind === 'screen' ? 'REC SCREEN' : kind === 'live' ? 'REC' : kind === 'seq' ? 'EXPORT' : 'RENDER';
+      if (kind === 'screen' && r.stopped && r.cancelled) { status('Screen recording cancelled'); toast('◯ REC SCREEN cancelled or not allowed — nothing recorded', 3200); return; }
       if (r.error) { status('✕ ' + r.error); toast('⚠ ' + what + ': ' + r.error, 6000); return; }
       if (r.stopped) { status(r.cancelled ? 'Cancelled — nothing saved' : 'Stopped — nothing saved'); toast(r.cancelled ? '◯ Cancelled' : '■ Stopped — nothing saved', 2400); return; }
       var w = (r.warnings || []).filter(function (x) { return /audio|Opus|scaled|without audio|fallback/i.test(x); });
@@ -1661,12 +1985,12 @@
         return at.length ? { stream: new MediaStream(at), tracks: at } : null;
       } catch (e) { return null; }
     }
-    /* opts.screen: REC SCREEN (any source; a video file plays and gives its audio). Without it: the live REC of
-       webcam / image / Lab stream (old REC button, EXPORT MP4 of a live source). */
-    function startLive(owner, opts) {
-      opts = opts || {};
-      var q = getQ(), isVideo = !!(opts.screen && call(cfg.hasVideoFile)), own = null;
-      call(cfg.beforeLive);                         /* first, as before: some effects size their canvas / audio tap here */
+    /* the app's audio for a take: cfg.getLiveAudio(), else (video file, withVideo) the playing element's own audio.
+       Also what REC SCREEN records. → {as: MediaStream|null, own: {tracks}|null, isVideo}. Runs cfg.beforeLive first
+       (not for REC SCREEN, noBefore: that take records the whole screen and must not resize / reset the visible effect). */
+    function prepTake(withVideo, noBefore) {
+      var isVideo = !!(withVideo && call(cfg.hasVideoFile)), own = null;
+      if (!noBefore) call(cfg.beforeLive);          /* first, as before: some effects size their canvas / audio tap here */
       var as = call(cfg.getLiveAudio) || null;
       if (as && !(as.getAudioTracks && as.getAudioTracks().length)) as = null;
       if (isVideo) {
@@ -1674,18 +1998,25 @@
         if (v && v.paused) { try { var pp = v.play(); if (pp && pp.catch) pp.catch(function () {}); } catch (e) { /* */ } }
         if (!as) { own = videoAudio(); if (own) as = own.stream; }
       }
+      return { as: as, own: own, isVideo: isVideo };
+    }
+    /* opts.video: REC VIDEO (any source; a video file plays and gives its audio). Without it: the live REC of
+       webcam / image / Lab stream (old REC button, EXPORT MP4 of a live source). */
+    function startLive(owner, opts) {
+      opts = opts || {};
+      var q = getQ(), pt = prepTake(!!opts.video), isVideo = pt.isVideo, own = pt.own, as = pt.as;
       /* frame rate: a video file records at its own rate (≤ 60), a live source at its track's (liveFps) */
       var fps = isVideo ? Promise.resolve(cfg.getFile && cfg.getFile()).then(function (b) { return b ? probeFps(b, null) : null; })
         .then(function (r) { return Math.min(60, r && r.fps > 0 ? r.fps : 30); }).catch(function () { return 30; }) : (call(cfg.liveFps) || 60);
       var ctl = recordLive({
         getCanvas: cfg.getLiveCanvas, fps: fps, audioStream: as, quality: q,
-        useFilePicker: !noPicker(), filename: base(call(cfg.sourceName) || 'live') + '_' + label + '_REC.mp4',
+        useFilePicker: !noPicker(), filename: base(call(cfg.sourceName) || 'live') + '_' + label + '_REC' + (opts.video ? '_VIDEO' : '') + '.mp4',
         onProgress: function (sec, info) {
           call(ui.progress, 'live', sec);
           status('● REC ' + fmtT(sec) + ' · ' + info.width + '×' + info.height + ' · ' + info.frames + ' fr' + (info.dropped ? ' (' + info.dropped + ' dropped)' : ''));
         }
       });
-      job = { kind: 'live', owner: owner || 'rec', ctl: ctl, stopped: false };
+      job = { kind: 'live', owner: owner || 'video', ctl: ctl, stopped: false };
       setBusy(true);
       call(ui.start, 'live');
       emit('■ STOP 0:00');
@@ -1700,6 +2031,39 @@
         call(ui.stop, 'live');
         emit(null);
         report(r, 'live');
+      });
+    }
+
+    /* REC SCREEN: the whole screen (recordScreen). The click only asks for the screen; the job is "lit" once the first
+       picture is there. The app's audio is the same as REC VIDEO's. */
+    function startScreen(owner) {
+      var q = getQ(), pt = prepTake(true, true), own = pt.own, tickS = 0, t0s = 0;
+      var ctl = recordScreen({
+        audioStream: pt.as, quality: q, useFilePicker: !noPicker(),
+        filename: base(call(cfg.sourceName) || 'screen') + '_' + label + '_SCREEN.mp4',
+        onState: function (s) {
+          if (s === 'recording') {
+            if (!job) return;
+            job.lit = true; t0s = performance.now(); call(ui.start, 'live'); emit('■ STOP 0:00');
+            tickS = setInterval(function () { if (job && job.kind === 'screen' && !job.stopped) emit('■ STOP ' + fmtT((performance.now() - t0s) / 1000)); }, 500);
+          } else if (s === 'finishing' && job) { job.stopped = true; emit('WRITING…'); }
+        },
+        onProgress: function (sec, info) { status('● REC SCREEN ' + fmtT(sec) + ' · ' + info.width + '×' + info.height + ' · ' + info.frames + ' fr' + (info.dropped ? ' (' + info.dropped + ' dropped)' : '')); }
+      });
+      job = { kind: 'screen', owner: owner || 'screen', ctl: ctl, stopped: false, lit: false };
+      setBusy(true);
+      status('Choose the screen to record…');
+      ctl.done.then(function (r) {
+        clearInterval(tickS);
+        if (own) own.tracks.forEach(function (t) { try { t.stop(); } catch (e) { /* */ } });
+        /* no afterLive (beforeLive was not called): release the app-audio tap another way */
+        call(cfg.releaseLiveAudio);
+        if (pt.as && !own) { try { pt.as.getTracks().forEach(function (t) { t.stop(); }); } catch (e) { /* */ } }
+        var wasLit = job && job.lit;
+        job = null; setBusy(false);
+        if (wasLit) call(ui.stop, 'live');
+        emit(null);
+        report(r, 'screen');
       });
     }
 
@@ -1737,7 +2101,8 @@
           /* several effects refuse SynFx.begin while "an export runs" (their own guard reads __synExportBusy / this
              controller's busy()): this job IS the export that begins, so the guard is lowered for the call only */
           job.inBegin = true; window.__synExportBusy = false;
-          try { await fx.begin({ mode: 'lab', width: pic.width, height: pic.height, fps: 30 }); }
+          var tp = targetSize(pic.width, pic.height);        /* ≥ 1920 on the long side: the effect draws at the final size */
+          try { await fx.begin({ mode: 'lab', width: tp.w, height: tp.h, fps: 30 }); }
           finally { if (job) job.inBegin = false; window.__synExportBusy = true; }
           begun = true;
         },
@@ -1772,6 +2137,7 @@
     function stop() {
       if (!job) return;
       if (job.kind === 'render') { job.ac.abort(); status('Stopping…'); }
+      else if (job.kind === 'screen') { if (job.lit) { job.stopped = true; emit('WRITING…'); } job.ctl.stop(job.lit); }   /* inside the click: the save dialog */
       else if (job.kind === 'seq') { job.stopped = true; emit('WRITING…'); job.ctl.stop(); }
       else { job.stopped = true; emit('WRITING…'); job.ctl.stop(); }
     }
@@ -1794,12 +2160,16 @@
       if (stillBusy()) return;
       if (call(cfg.hasVideoFile)) { if (!isSupported()) { toast('⚠ RENDER needs WebCodecs (Chrome / Edge)', 3500); return; } startRender('mp4'); }
       else if (call(cfg.hasLiveSource) === false) toast('◯ No active source', 2000);
-      else startLive('rec');
+      else startLive('video');
     }, true);
 
-    /* ── the panel's two VIDEO buttons ── */
+    /* ── the panel's three VIDEO buttons: REC VIDEO · REC SCREEN · EXPORT MP4 ── */
+    function other(mine) {
+      var n = { mp4: 'EXPORT MP4', video: 'REC VIDEO', screen: 'REC SCREEN' };
+      toast(n[job.owner] + ' is running — stop it first', 2400);
+    }
     function exportMp4() {
-      if (job) { if (job.owner === 'mp4') stop(); else toast('REC SCREEN is running — stop it first', 2400); return; }
+      if (job) { if (job.owner === 'mp4') stop(); else other(); return; }
       if (window.__synExportBusy) { toast('another export is running — stop it or wait', 2500); return; }
       if (stillBusy() || noCodecs()) return;
       var k = source().kind;
@@ -1808,17 +2178,23 @@
       else if (k === 'live') startLive('mp4');
       else toast('◯ No active source', 2000);
     }
-    function recScreen() {
-      if (job) { if (job.owner === 'rec') stop(); else toast('EXPORT MP4 is running — stop it first', 2400); return; }
+    function recVideo() {
+      if (job) { if (job.owner === 'video') stop(); else other(); return; }
       if (window.__synExportBusy) { toast('another export is running — stop it or wait', 2500); return; }
       if (stillBusy() || noCodecs()) return;
       if (source().kind === 'none') { toast('◯ No active source', 2000); return; }
-      startLive('rec', { screen: true });
+      startLive('video', { video: true });
+    }
+    function recScreen() {
+      if (job) { if (job.owner === 'screen') stop(); else other(); return; }
+      if (window.__synExportBusy) { toast('another export is running — stop it or wait', 2500); return; }
+      if (stillBusy() || noCodecs()) return;
+      startScreen('screen');
     }
 
     var ctlApi = {
       busy: function () { return !!job && !job.inBegin; }, stop: stop, quality: getQ,
-      exportMp4: exportMp4, recScreen: recScreen, source: source,
+      exportMp4: exportMp4, recVideo: recVideo, recScreen: recScreen, source: source,
       linkStill: function (c) { stillCfg = c || null; },
       onState: function (fn) { if (typeof fn === 'function') stateFns.push(fn); },
       owner: function () { return job ? job.owner : null; },
@@ -1829,8 +2205,8 @@
     return ctlApi;
   }
 
-  window.SynExport = { isSupported: isSupported, probeFps: probeFps, render: render, renderSequence: renderSequence, recordLive: recordLive, attach: attach,
-    normQuality: normQuality, bitrateFor: bitrateFor, storedQuality: storedQuality,
+  window.SynExport = { isSupported: isSupported, probeFps: probeFps, render: render, renderSequence: renderSequence, recordLive: recordLive, recordScreen: recordScreen, attach: attach,
+    targetSize: targetSize, minLong: MIN_LONG, warmup: warmup, normQuality: normQuality, bitrateFor: bitrateFor, storedQuality: storedQuality,
     offlineAnalyser: offlineAnalyser, decodeFileAudio: decodeFileAudio, _probeAacCopy: probeAacCopy, _makeYuv: makeYuv,
     encoderFor: encoderFor, snapRate: snapRate, _seekFrame: seekFrame, _codecList: codecList };
 })();

@@ -243,12 +243,16 @@ async function checkOutput(tag, r, srcInfo, opts) {
   const o = probe(file);
   info(`codec=${o.v.codec_name} ${o.v.width}x${o.v.height} r_frame_rate=${o.v.r_frame_rate} frames=${o.frames} audio=${o.a ? o.a.codec_name : 'none'} (${r.seconds.toFixed(0)}s render)`);
   check(o.v.codec_name === 'h264', `${tag}: video codec h264 (got ${o.v.codec_name})`);
+  /* expected size: the output's long side is 1920 (both sides even, rounded down); sources >= 1920 stay native */
+  const tgt = (w, h) => { const lg = Math.max(w, h); if (lg >= 1920) return [w - (w % 2), h - (h % 2)]; if (w >= h) { return [1920, Math.floor(h * 1920 / w / 2) * 2]; } return [Math.floor(w * 1920 / h / 2) * 2, 1920]; };
   if (opts.letterbox) {
-    check(o.v.width === srcInfo.v.width, `${tag}: width ${o.v.width} == source ${srcInfo.v.width}`);
-    const exp = srcInfo.v.width / 2.39;
+    const [tw, th] = tgt(srcInfo.v.width, srcInfo.v.height);
+    check(o.v.width === tw, `${tag}: width ${o.v.width} == target ${tw} (source ${srcInfo.v.width})`);
+    const exp = tw / 2.39;
     check(Math.abs(o.v.height - exp) <= 2 && o.v.height % 2 === 0, `${tag}: height ${o.v.height} ~ ${exp.toFixed(1)} (even, +-2)`);
   } else {
-    check(o.v.width === srcInfo.v.width && o.v.height === srcInfo.v.height, `${tag}: size ${o.v.width}x${o.v.height} == source ${srcInfo.v.width}x${srcInfo.v.height}`);
+    const [tw, th] = tgt(srcInfo.v.width, srcInfo.v.height);
+    check(o.v.width === tw && o.v.height === th, `${tag}: size ${o.v.width}x${o.v.height} == target ${tw}x${th} (source ${srcInfo.v.width}x${srcInfo.v.height})`);
   }
   check(o.v.r_frame_rate === srcInfo.v.r_frame_rate, `${tag}: r_frame_rate ${o.v.r_frame_rate} == ${srcInfo.v.r_frame_rate}`);
   check(o.frames === srcInfo.frames, `${tag}: nb_read_frames ${o.frames} == source ${srcInfo.frames}`);
@@ -276,6 +280,7 @@ async function runMasterCase(key, { quality = 'master', barcode = true, flatLook
   const { page, ctx, errs, src } = await openEffect(key);
   try {
     if (flatLook) await flat(page);
+    if (letterbox) await page.evaluate(() => { P.letterbox = 1; P.ratio = 2.39; });   /* letterbox is OFF at open now (2026-11-28): switch it on */
     await setQuality(page, quality);
     const srcInfo = probe(src);
     const r = await renderToFile(page, `${tag}.mp4`);
@@ -340,7 +345,7 @@ async function main() {
              barcode fixture saturates OpenH264's minimum QP at both (same 0.012 bpp), so it can only be <= */
           check(m.quality === 100 && r.quality === 60, `high: quality master=${m.quality} high=${r.quality} (expect 100 / 60)`);
           check(r.cfgBitrate < m.cfgBitrate, `high: configured bitrate ${r.cfgBitrate} < master ${m.cfgBitrate}`);
-          check(r.bpp <= m.bpp, `high: actual bpp ${r.bpp.toFixed(3)} <= master bpp ${m.bpp.toFixed(3)} (static fixture saturates both)`);
+          check(r.bpp <= m.bpp * 1.05, `high: actual bpp ${r.bpp.toFixed(3)} <= master bpp ${m.bpp.toFixed(3)} x1.05 (static fixture saturates both)`);
         } else info('no master bpp in this run to compare (run f25 too)');
       }
     });

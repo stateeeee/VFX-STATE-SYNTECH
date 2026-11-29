@@ -11,6 +11,8 @@
  *      terminal, a URL or a browser.
  *   3. Keeps the platform out of the way: camera/mic are granted (Electron's
  *      default; macOS still asks once, with the texts in electron-builder.yml),
+ *      REC SCREEN (getDisplayMedia) is answered by the app itself with the screen
+ *      the window is on — no picker (macOS asks for Screen Recording once),
  *      external links open in the real browser, a second launch focuses the
  *      window that is already open.
  *
@@ -24,7 +26,7 @@
  * or put GEMINI_API_KEY=... in a file named ".env" in the app's data folder —
  * see docs/workflow/DESKTOP.md for the path per OS.
  */
-import { app, BrowserWindow, dialog, shell } from "electron";
+import { app, BrowserWindow, desktopCapturer, dialog, screen, session, shell, systemPreferences } from "electron";
 import path from "path";
 import net from "net";
 import dotenv from "dotenv";
@@ -61,6 +63,57 @@ async function startBackend(): Promise<number> {
   const { startServer } = await import("../server");
   const port = (await portIsFree(PORT)) ? PORT : 0;
   return startServer({ port, host: HOST, distPath: path.join(app.getAppPath(), "dist") });
+}
+
+/* REC SCREEN records the whole screen (docs/workflow/13-EXPORT-PANEL.md §9). The page calls
+   navigator.mediaDevices.getDisplayMedia(); a browser would show its own picker, the desktop app
+   answers by itself: the screen the app window is on (the primary one if that cannot be told),
+   video only — the sound of a recording is the app's own audio, never the system loopback.
+   macOS: the first capture needs the Screen Recording permission; without it the capture would be
+   a blank picture, so the person is told where to switch it on (and the request is refused). */
+function installScreenCapture() {
+  session.defaultSession.setDisplayMediaRequestHandler(
+    async (_request, callback) => {
+      try {
+        if (process.platform === "darwin") {
+          let status = systemPreferences.getMediaAccessStatus("screen");
+          if (status !== "granted") {
+            // macOS reports "denied" before the first request: asking for the sources once registers the app
+            // and shows the system prompt. Only if the access is still not there do we refuse.
+            try {
+              await desktopCapturer.getSources({ types: ["screen"], thumbnailSize: { width: 1, height: 1 } });
+            } catch {
+              /* the re-check below decides */
+            }
+            status = systemPreferences.getMediaAccessStatus("screen");
+          }
+          if (status !== "granted") {
+            callback({});
+            const box = {
+              type: "info" as const,
+              message: "REC SCREEN needs the Screen Recording permission",
+              detail:
+                "Open System Settings → Privacy & Security → Screen & System Audio Recording, switch VFX SYNTECH on, then restart the app.",
+              buttons: ["Open System Settings", "Cancel"],
+              defaultId: 0,
+              cancelId: 1,
+            };
+            const r = win ? await dialog.showMessageBox(win, box) : await dialog.showMessageBox(box);
+            if (r.response === 0)
+              shell.openExternal("x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture");
+            return;
+          }
+        }
+        const sources = await desktopCapturer.getSources({ types: ["screen"], thumbnailSize: { width: 0, height: 0 } });
+        const here = win && !win.isDestroyed() ? screen.getDisplayMatching(win.getBounds()) : screen.getPrimaryDisplay();
+        const source = sources.find((s) => s.display_id === String(here.id)) ?? sources[0];
+        callback(source ? { video: source } : {});
+      } catch {
+        callback({});
+      }
+    },
+    { useSystemPicker: false },
+  );
 }
 
 function createWindow(origin: string) {
@@ -125,6 +178,7 @@ if (!app.requestSingleInstanceLock()) {
   app.whenReady().then(async () => {
     try {
       const port = await startBackend();
+      installScreenCapture();
       createWindow(`http://${HOST}:${port}`);
     } catch (err) {
       dialog.showErrorBox("VFX SYNTECH", `The app could not start.\n\n${String(err)}`);

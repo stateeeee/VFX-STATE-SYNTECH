@@ -84,7 +84,7 @@ npm run desktop:dist   # crea lo .zip in release/ (sul Mac) o l'.exe (su Windows
 
 | File | Cosa fa |
 |---|---|
-| `desktop/main.ts` | Processo principale Electron: avvia `server.ts` dentro l'app su `127.0.0.1:47291`, apre la finestra, gestisce link esterni, istanza singola, fallback di porta |
+| `desktop/main.ts` | Processo principale Electron: avvia `server.ts` dentro l'app su `127.0.0.1:47291`, apre la finestra, gestisce link esterni, istanza singola, fallback di porta; `installScreenCapture()` concede a REC SCREEN lo schermo dove sta la finestra senza finestra di scelta (`setDisplayMediaRequestHandler`); su macOS la prima volta il sistema chiede il permesso "Registrazione schermo" (`NSScreenCaptureUsageDescription` in `electron-builder.yml`), se negato un dialogo apre Impostazioni di Sistema |
 | `server.ts` | Lo stesso server di `npm start`. Esporta `startServer({ port, host, distPath })`; si avvia da solo su :3000 **solo** se `SYNTECH_DESKTOP` non è impostata |
 | `electron-builder.yml` | Packaging: Windows `portable` x64, macOS `zip` universal con firma ad-hoc, Linux AppImage (solo test) |
 | `desktop/icon.png` | Icona 1024², generata da `tools/gen/gen-app-icon.cjs` da `desktop/icon-source.webp` (l'artwork dell'operatore) |

@@ -169,3 +169,32 @@ senza bande nere"* — come Premiere: la prima clip decide il formato della sequ
   regione dell'ultimo nodo (`SynLab.outputRegion`, da `getLiveCanvas` dell'effetto).
 - **Comandi bloccati** (CLIP senza audio, RESET / SAVE / OPEN e i bottoni del pannello durante un export): stessa opacità e
   colore dei comandi spenti, solo non cliccabili.
+
+## 9. REC VIDEO · REC SCREEN, minimo 1920, Lab a piena risoluzione, avvio neutro (operatore, 2026-11-29)
+
+- **Riga VIDEO = tre bottoni** in tutti i 10 effetti e nel Lab: **REC VIDEO · REC SCREEN · EXPORT MP4** (stesso look, spenti
+  che si accendono, avanzamento dentro, nessuna scritta).
+  - **REC VIDEO** = il vecchio REC SCREEN: registrazione in tempo reale SOLO del video (si cambiano i parametri dal vivo),
+    formato vero della sorgente / banda, nessuna banda nera, audio dell'app.
+  - **REC SCREEN** = *"registra il tuo intero schermo: se l'app è piccola si vede anche la scrivania, se è a tutto schermo
+    tutta l'app"* — come QuickTime, con il mouse visibile; **audio dell'app** (TRACK / CLIP), niente microfono. Secondo clic =
+    stop e salva MP4. App desktop: lo schermo intero dove sta la finestra, senza finestre di scelta (permesso di sistema
+    "Registrazione schermo" la prima volta su macOS); browser: la finestra di scelta del browser è obbligatoria.
+- **Minimo 1920 sul lato lungo** per TUTTI gli export (EXPORT MP4, REC VIDEO, PNG / JPEG / PDF): una sorgente più piccola esce
+  ingrandita nel suo formato (1280×720 → 1920×1080, 720×1280 → 1080×1920, banda 2.39 → 1920×804); le sorgenti già ≥1920
+  restano native. Ingrandire non aggiunge né toglie dettaglio alla sorgente (come Premiere in una sequenza 1080p); gli
+  elementi dell'effetto, dove il motore lo permette, sono disegnati alla misura finale.
+- **REC VIDEO nel Lab a piena risoluzione** (come gli effetti da soli): durante la presa i nodi disegnano alla misura
+  dell'export, non a quella dell'anteprima.
+- **Lab, letterbox in catena**: ogni nodo passa al successivo SOLO la sua immagine (la banda, senza bande nere), così anche
+  REC VIDEO non ha mai bande.
+- **Avvio neutro di BOKEH e ANAMORPHIC**: all'apertura il video si vede identico all'originale — nessun preset acceso, colore
+  e tutti gli effetti a valore neutro; li accende l'utente. La compressione anamorfica (LETTERBOX) resta com'è (decisione
+  dell'operatore: niente taglio).
+- **API (2026-11-29):** ids `syn-rec-video` · `syn-rec-screen` · `syn-export-mp4` (Lab: `lab-rec-video` · `lab-rec-screen` ·
+  `lab-export-mp4`); owner del pannello `video | screen | mp4`. `SynExport.targetSize(w,h,minLong=1920)` → `{w,h}` (applicata
+  dentro `render` / `renderSequence` / `recordLive` e `SynStill.exportStill`; `minLong:0` la spegne);
+  `SynExport.recordScreen({audioStream, quality, filename, fps=60, useFilePicker, onState, onProgress})` → `{stop, done}`
+  (getDisplayMedia, MP4 H.264 nativo dello schermo, file temporaneo OPFS, salvataggio al clic di stop);
+  `SynExport.warmup(w,h,fps,q)` (ricerca del bitrate massimo prima della presa). Lab: `SynLab.liveBegin()/liveEnd()` (coppia
+  `beforeLive`/`afterLive` dell'effetto attorno a una presa REC VIDEO), `captureStream()` ritagliato alla banda + `cropped()`.

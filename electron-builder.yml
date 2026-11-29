@@ -59,6 +59,7 @@ mac:
   extendInfo:
     NSCameraUsageDescription: VFX SYNTECH usa la webcam come sorgente video per gli effetti.
     NSMicrophoneUsageDescription: VFX SYNTECH usa il microfono per rendere gli effetti reattivi all'audio.
+    NSScreenCaptureUsageDescription: VFX SYNTECH registra lo schermo quando premi REC SCREEN.
   artifactName: VFX-SYNTECH-${version}-Mac.zip
 
 # ── Linux: only used to test the desktop build in the cloud sandbox ─────────

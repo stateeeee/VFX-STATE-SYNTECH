@@ -15,6 +15,14 @@
  *            (DeviceGray alpha) when the photo has transparency. 1 px = 1 pt (scaled down only when the
  *            long side would exceed 14400 pt; the image keeps every pixel).
  *   - Native resolution: nothing is ever downscaled; too big for the browser canvas → a clear error.
+ *   - MINIMUM 1920 on the long side (2026-11-29, docs/workflow/13-EXPORT-PANEL.md §9): a still whose long side is < 1920 is
+ *            scaled up, exact aspect, even sizes rounded down (1280×720 → 1920×1080, 720×1280 → 1080×1920, 640×268 →
+ *            1920×804); ≥ 1920 stays native. Asked of the effect first: while attach() runs a photo / video-frame still,
+ *            SynFx.begin() gets targetSize(width, height) (the effect draws at the final size); whatever still comes out
+ *            smaller is scaled in exportStill (drawImage, imageSmoothingQuality 'high') — the colour C (premultiplied over
+ *            black), the matte M and the photo's alpha are each scaled, THEN combined into straight alpha, so a PNG has no
+ *            dark fringe. SynStill.targetSize(w, h[, minLong]) is the rule (same as SynExport.targetSize); o.minLong
+ *            (exportStill) overrides the 1920, 0 = off.
  *
  * Effects compute their output from the photo flattened over BLACK. ALPHA v2 (2026-11-28, docs/workflow/13-EXPORT-PANEL.md
  * §3): A = max(M, U) — M = the effect's geometric matte (SynFx.matte, optional) or the photo's own alpha, U = the light
@@ -45,6 +53,7 @@
  *        height, hasAlpha}   PURE: C + M → straight-alpha RGBA (the Lab chains nodes with it)
  *   makeAlphaSource(img|canvas|bitmap|Uint8Array plane, w?, h?) → canvas (RGB = alpha, opaque): SynFx.matte's input
  *   jpegQuality(q0to100) → 0.05…1
+ *   targetSize(w, h, minLong = 1920) → {w, h}   the minimum-1920 rule
  *   attach(cfg) → controller {busy(), run(format), linkExport(ctl), onState(fn), owner()} — adds the PNG · JPEG · PDF
  *        row after cfg.anchorEl and hands the controller to the EXPORT panel (syn-panel.js), which takes the buttons over.
  *   Tests: window.__synExportNoPicker = true → no save dialog, <a download> (same switch as SynExport).
@@ -70,6 +79,16 @@
     });
   }
   function u32(v) { return [(v >>> 24) & 255, (v >>> 16) & 255, (v >>> 8) & 255, v & 255]; }
+  var MIN_LONG = 1920;
+  function evenDown(n) { n = Math.max(2, Math.round(n)); return n - (n % 2); }
+  /* the minimum-1920 rule (identical to SynExport.targetSize): long side < minLong → exactly minLong, aspect kept, the
+     other side rounded, both made even rounding DOWN; long side >= minLong → native (even). minLong 0 → native. */
+  function targetSize(w, h, minLong) {
+    w = Math.max(1, Number(w) || 1); h = Math.max(1, Number(h) || 1);
+    var m = minLong === undefined || minLong === null ? MIN_LONG : Number(minLong), lg = Math.max(w, h);
+    if (m > 0 && lg < m) { if (w >= h) { h = h * m / w; w = m; } else { w = w * m / h; h = m; } }
+    return { w: evenDown(w), h: evenDown(h) };
+  }
 
   var CRC_T = null;
   function crc32(parts) {
@@ -455,7 +474,11 @@
       var r = await o.render();
       if (!r || !r.canvas) return done({ error: 'nothing to export (no canvas returned)' });
       var cv = r.canvas;
-      var sx = r.sx || 0, sy = r.sy || 0, sw = r.sw || cv.width, sh = r.sh || cv.height;
+      var sx = r.sx || 0, sy = r.sy || 0, rw0 = r.sw || cv.width, rh0 = r.sh || cv.height, sw = rw0, sh = rh0;
+      /* minimum 1920 on the long side (§9): a smaller region is scaled up, exact aspect; ≥ 1920 stays exactly native */
+      var ml = o.minLong === undefined ? MIN_LONG : o.minLong;
+      if (ml > 0 && Math.max(rw0, rh0) < ml) { var tz = targetSize(rw0, rh0, ml); sw = tz.w; sh = tz.h; }
+      var fz = sw / rw0, fy = sh / rh0;                  /* region → output factors (1 when native) */
       if (sw > MAX_SIDE || sh > MAX_SIDE || sw * sh > MAX_AREA)
         return done({ error: 'image ' + sw + '×' + sh + ' is larger than this browser can handle (' + MAX_SIDE + ' px side / ' + Math.round(MAX_AREA / 1e6) + ' MP) — nothing was saved; the size is never reduced' });
       /* copy right now (same task): a WebGL canvas may lose its buffer later */
@@ -463,7 +486,8 @@
       var ox = oc.getContext('2d', { willReadFrequently: fmt !== 'jpeg' });
       if (!ox || oc.width !== sw || oc.height !== sh) return done({ error: 'could not allocate a ' + sw + '×' + sh + ' canvas' });
       ox.fillStyle = '#000'; ox.fillRect(0, 0, sw, sh);
-      ox.drawImage(cv, sx, sy, sw, sh, 0, 0, sw, sh);
+      ox.imageSmoothingEnabled = true; ox.imageSmoothingQuality = 'high';
+      ox.drawImage(cv, sx, sy, rw0, rh0, 0, 0, sw, sh);
       var blob, hasAlpha = false, alphaMode = 'none';
       if (fmt === 'jpeg') {
         var jq = typeof o.jpegQuality === 'number' ? o.jpegQuality : 1.0;
@@ -484,6 +508,7 @@
             var mc = document.createElement('canvas'); mc.width = sw; mc.height = sh;
             var mx = mc.getContext('2d', { willReadFrequently: true });
             mx.fillStyle = '#000'; mx.fillRect(0, 0, sw, sh);
+            mx.imageSmoothingEnabled = true; mx.imageSmoothingQuality = 'high';
             mx.drawImage(mr.canvas, mr.sx || 0, mr.sy || 0, mr.sw || mr.canvas.width, mr.sh || mr.canvas.height, 0, 0, sw, sh);
             mImg = mx.getImageData(0, 0, sw, sh); mc.width = 0;
             alphaMode = 'matte';
@@ -492,7 +517,8 @@
         if (srcAlpha && !mImg) {
           /* no SynFx.matte: the photo's own alpha where the photo sits in the region (the render's alphaRect, e.g.
              between letterbox bars, else the caller's alphaRect(w, h), else the whole region) */
-          var rect = r.alphaRect || (typeof o.alphaRect === 'function' ? o.alphaRect(sw, sh) : null);
+          var rect = r.alphaRect || (typeof o.alphaRect === 'function' ? o.alphaRect(rw0, rh0) : null);
+          if (rect && (fz !== 1 || fy !== 1)) rect = { x: rect.x * fz, y: rect.y * fy, w: rect.w * fz, h: rect.h * fy };
           plane = await readAlpha(bmp, sw, sh, rect || undefined);
           alphaMode = 'source';
         }
@@ -618,8 +644,17 @@
       var cap = photo ? null : captureFrame();        /* synchronous: the frame the operator is looking at */
       if (!photo && !cap) { toast('PNG / JPEG / PDF need a photo, a video or the webcam', 4000); return; }
       running = format; window.__synStillBusy = true; setBtns(true); emit('WRITING…');
-      var result = null, fx = window.SynFx, origFrame = null, last = { i: 0, t: 0 }, began = false;
+      var result = null, fx = window.SynFx, origFrame = null, origBegin = null, last = { i: 0, t: 0 }, began = false;
       var q = storedQuality();
+      /* §9: ask the effect to draw at the final size (≥ 1920 on the long side) — its begin() gets targetSize(w, h) for the
+         duration of this run (the picture is stretched to the begin size by every effect's frame(); same aspect) */
+      if (fx && typeof fx.begin === 'function') {
+        origBegin = fx.begin;
+        fx.begin = function (b) {
+          if (b && b.width > 0 && b.height > 0 && Math.max(b.width, b.height) < MIN_LONG) { var tb = targetSize(b.width, b.height); b = Object.assign({}, b, { width: tb.w, height: tb.h }); }
+          return origBegin.call(fx, b);
+        };
+      }
       try {
         var filename;
         if (photo) {
@@ -668,6 +703,7 @@
         status('✕ ' + result.error); toast('⚠ ' + format.toUpperCase() + ': ' + result.error, 6000);
       } finally {
         if (origFrame) fx.frame = origFrame;
+        if (origBegin) fx.begin = origBegin;
         if (began) { try { await fx.end(); } catch (e) { console.error(e); } }
         if (cap) cap.canvas.width = 0;
         running = null; window.__synStillBusy = false; setBtns(false);
@@ -686,7 +722,7 @@
     return ctl;
   }
 
-  window.SynStill = { encodePNG: encodePNG, encodeJPEG: encodeJPEG, encodePDF: encodePDF, readAlpha: readAlpha, compose: compose,
+  window.SynStill = { targetSize: targetSize, minLong: MIN_LONG, encodePNG: encodePNG, encodeJPEG: encodeJPEG, encodePDF: encodePDF, readAlpha: readAlpha, compose: compose,
     combineAlpha: combineAlpha, makeAlphaSource: makeAlphaSource, jpegQuality: jpegQuality,
     pickFile: pickFile, save: save, exportStill: exportStill, attach: attach };
 })();

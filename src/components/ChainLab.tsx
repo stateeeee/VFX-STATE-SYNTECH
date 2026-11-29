@@ -13,7 +13,7 @@ import { EFFECT_META } from './NodalComposition';
 import { SynLabApi, SynLabParam, labPanelSrc, readEffectSettings, synFxOf, synLabOf } from '../lab/synlab';
 import { ChainPresetV2, StoredPreset, isV2, presetChain, readPresets, writePresets } from '../lab/presets';
 import { OutputTap, recordVideoClip } from '../lab/record';
-import { OfflineChain, OfflineNode, SynExportResult, decodePhotoNative, loadSharedEngines, sourceBlob } from '../lab/offline';
+import { OfflineChain, OfflineNode, SynExportResult, decodePhotoNative, exportSize, loadSharedEngines, sourceBlob } from '../lab/offline';
 import { analyzeBeatGrid, withDuration } from '../lab/beatgrid';
 import { CUE_EPS, CueSegment, activeCueIndex, barLines, buildSegments, fmtCueTime, sanitizeGrid, stateAtIndex } from '../lab/cues';
 // the opened-effect look (top bar, framed stage, transport, the right column of blocks), scoped under .syn-fxlab
@@ -109,7 +109,7 @@ const readExportQuality = (): number => {
 const PHOTO_MP4_FPS = 30;
 type ExportKind = '' | 'video' | 'live' | 'still' | 'seq';
 /** what owns the EXPORT panel while a job runs: its button is lit and carries the progress */
-type XpOwner = '' | 'png' | 'jpeg' | 'pdf' | 'rec' | 'mp4';
+type XpOwner = '' | 'png' | 'jpeg' | 'pdf' | 'video' | 'screen' | 'mp4';
 /** a node's iframe viewport is taller than its panel and grows in steps (its wrapper clips it to the
  *  panel's height): opening a section of the effect's panel then does not resize the effect's window
  *  (PAINTING re-allocates its engine on every window resize) */
@@ -324,6 +324,11 @@ const ChainLab = forwardRef<LabHandle, ChainLabProps>(function ChainLab(
   const [exporting, setExporting] = useState(false);
   const exportingRef = useRef(false);
   const exportStopRef = useRef(false);
+  /** the job's button is lit (a take is really recording); REC SCREEN is unlit while the capture picker is open.
+   *  Stopping an unlit job is a cancel: no save dialog (SynExport stop(userGesture=false)). */
+  const exportLitRef = useRef(true);
+  /** ends the nodes' live-take sizing (liveEnd) of a take in progress — also on unmount */
+  const takeCleanupRef = useRef<(() => void) | null>(null);
   /** what the export in flight is: 'video' = offline frame by frame, 'seq' = offline animated photo, 'live' = realtime
    *  MP4, 'still' = PNG / JPEG / PDF */
   const [exportKind, setExportKind] = useState<ExportKind>('');
@@ -339,7 +344,7 @@ const ChainLab = forwardRef<LabHandle, ChainLabProps>(function ChainLab(
   const trackDurRef = useRef(0);
   /** the offline render's AbortController / the live take's controller (STOP) */
   const exportAbortRef = useRef<AbortController | null>(null);
-  const exportLiveRef = useRef<{ stop(): Promise<SynExportResult> } | null>(null);
+  const exportLiveRef = useRef<{ stop(userGesture?: boolean): Promise<SynExportResult> } | null>(null);
   /** true while an offline render runs: the cue engine stands down (the render drives the cue state itself) */
   const offlineRef = useRef(false);
   /** the Track file (AudioEngine.startFile keeps only an element), for the offline render's audio */
@@ -1026,7 +1031,7 @@ const ChainLab = forwardRef<LabHandle, ChainLabProps>(function ChainLab(
   }, [visible]);
 
   // unmount (the shell never unmounts the Lab, but StrictMode / HMR do)
-  useEffect(() => { aliveRef.current = true; return () => { aliveRef.current = false; }; }, []);
+  useEffect(() => { aliveRef.current = true; return () => { aliveRef.current = false; exportStopRef.current = true; try { takeCleanupRef.current?.(); } catch { /* */ } }; }, []);
   useEffect(() => () => {
     cancelAnimationFrame(rafRef.current);
     liveRef.current = false;
@@ -1275,9 +1280,9 @@ const ChainLab = forwardRef<LabHandle, ChainLabProps>(function ChainLab(
   }, [presetRequest?.seq]);
 
   /* ═══ EXPORT panel (docs/workflow/13-EXPORT-PANEL.md; engines: 11-EXPORT-STILLS-LAB.md §2.3) ═══
-     The same panel as the effects — QUALITY 0–100 · FOTO (PNG · JPEG · PDF) · VIDEO (REC SCREEN · EXPORT MP4) —
+     The same panel as the effects — QUALITY 0–100 · FOTO (PNG · JPEG · PDF) · VIDEO (REC VIDEO · REC SCREEN · EXPORT MP4) —
      through the shared engines (SynExport / SynStill, loaded into the shell). No text line: the running job's
-     button lights up and carries the progress ("■ STOP 42%", "■ STOP 0:12", "WRITING…"); results and errors go
+     button lights up and carries the progress ("■ 42%", "■ 0:12", "WRITING…"); results and errors go
      to the Lab's note (notify).
        FOTO  photo INPUT   the chain at the photo's NATIVE size, ALPHA v2: every node's picture + alpha travel along
                            the chain (OfflineChain.frameAlpha: M from SynFx.matte or the alphaRect, U = added light,
@@ -1357,6 +1362,8 @@ const ChainLab = forwardRef<LabHandle, ChainLabProps>(function ChainLab(
       try {
         // a bypassed node has no output stream: the picture is the last ACTIVE node's
         if (!rec.out || !rec.out.getVideoTracks().length) continue;
+        // the node hands out a crop canvas (syn-lab.js SYNTECH-LAB-CROP): its stream IS the picture, nothing to crop
+        if ((rec.api as SynLabApi & { cropped?: () => boolean }).cropped?.()) return null;
         return (rec.api as SynLabApi & { outputRegion?: (fresh?: boolean | 'end') => { x: number; y: number; w: number; h: number; cw?: number; ch?: number } | null }).outputRegion?.(fresh) ?? null;
       } catch { return null; }
     }
@@ -1368,6 +1375,7 @@ const ChainLab = forwardRef<LabHandle, ChainLabProps>(function ChainLab(
     exportingRef.current = true;
     exportStopRef.current = false;
     exportKindRef.current = kind;
+    exportLitRef.current = true;
     offlineRef.current = offline;
     setExportKind(kind);
     setExporting(true);
@@ -1408,7 +1416,7 @@ const ChainLab = forwardRef<LabHandle, ChainLabProps>(function ChainLab(
     const q = qualityRef.current;
     const ac = new AbortController();
     exportAbortRef.current = ac;
-    beginExport('video', true, 'mp4', '■ STOP 0%');
+    beginExport('video', true, 'mp4', '■ 0%');
     const prevTime = v.currentTime;
     const prevLoop = v.loop;
     const wasPlaying = !v.paused && !v.ended;
@@ -1457,10 +1465,11 @@ const ChainLab = forwardRef<LabHandle, ChainLabProps>(function ChainLab(
         chain = c;
         let audioBlob: Blob | null = trackFile;
         if (!audioBlob && mode !== 'mic') audioBlob = await filePromise;
-        await c.begin('lab', info.width, info.height, info.fps, audioBlob);
+        const tz = exportSize(info.width, info.height); // at least 1920 on the long side (13-EXPORT-PANEL §9)
+        await c.begin('lab', tz.w, tz.h, info.fps, audioBlob);
         work = document.createElement('canvas');
-        work.width = info.width;
-        work.height = info.height;
+        work.width = tz.w;
+        work.height = tz.h;
       },
       getFrame: async (i, t) => {
         const c = chain;
@@ -1479,7 +1488,7 @@ const ChainLab = forwardRef<LabHandle, ChainLabProps>(function ChainLab(
         const now = performance.now();
         if (now - lastProg < 250 && i < total) return;
         lastProg = now;
-        setXpText(`■ STOP ${Math.floor((i / total) * 100)}%`);
+        setXpText(`■ ${Math.floor((i / total) * 100)}%`);
       },
     }).then(async (r) => {
       await cleanup();
@@ -1492,6 +1501,22 @@ const ChainLab = forwardRef<LabHandle, ChainLabProps>(function ChainLab(
       await cleanup();
       notify('✗ ' + ((e as Error)?.message || String(e)));
     });
+  };
+
+  /** `c` enlarged to the export size (min 1920 on the long side, exact aspect) when it is smaller; else `c` itself */
+  const fitToExport = (c: HTMLCanvasElement): HTMLCanvasElement => {
+    const z = exportSize(c.width, c.height);
+    if (z.w === c.width && z.h === c.height) return c;
+    const o = document.createElement('canvas');
+    o.width = z.w; o.height = z.h;
+    const g = o.getContext('2d');
+    if (!g || o.width !== z.w || o.height !== z.h) return c; // cannot allocate: the native size
+    g.fillStyle = '#000';
+    g.fillRect(0, 0, z.w, z.h);
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(c, 0, 0, z.w, z.h);
+    c.width = c.height = 0;
+    return o;
   };
 
   /** photo INPUT → "animated photo" MP4, offline (SynExport.renderSequence): the photo at its native size, 30 fps.
@@ -1507,7 +1532,7 @@ const ChainLab = forwardRef<LabHandle, ChainLabProps>(function ChainLab(
     const frames = trackFile && trackDur > 0 ? Math.max(1, Math.round(trackDur * PHOTO_MP4_FPS)) : null;
     const q = qualityRef.current;
     const name = `${exportBase()}_LAB_Q${q}.mp4`;
-    beginExport('seq', true, 'mp4', frames ? '■ STOP 0%' : '■ STOP 0:00');
+    beginExport('seq', true, 'mp4', frames ? '■ 0%' : '■ 0:00');
     let chain: OfflineChain | null = null;
     let pic: HTMLCanvasElement | null = null;
     let cleaned = false;
@@ -1523,7 +1548,7 @@ const ChainLab = forwardRef<LabHandle, ChainLabProps>(function ChainLab(
     };
     /* the button's clock: wall time since the click (the engine's own progress comes in bursts) */
     const tick = window.setInterval(() => {
-      if (!frames && t0w && !exportStopRef.current) setXpText(`■ STOP ${fmtEta((performance.now() - t0w) / 1000)}`);
+      if (!frames && t0w && !exportStopRef.current) setXpText(`■ ${fmtEta((performance.now() - t0w) / 1000)}`);
     }, 500);
     const ctl = eng.renderSequence({
       fps: PHOTO_MP4_FPS,
@@ -1537,6 +1562,7 @@ const ChainLab = forwardRef<LabHandle, ChainLabProps>(function ChainLab(
         t0w = performance.now();
         const blob = await sourceBlob(src.url);
         pic = await decodePhotoNative(blob); // the ORIGINAL photo, native size, over black
+        pic = fitToExport(pic); // …enlarged to the 1920 minimum
         const c = new OfflineChain(found.nodes);
         chain = c;
         await c.begin('lab', pic.width, pic.height, PHOTO_MP4_FPS, trackFile);
@@ -1551,7 +1577,7 @@ const ChainLab = forwardRef<LabHandle, ChainLabProps>(function ChainLab(
       onProgress: (done, total, phase, info) => {
         if (phase === 'finalize') { setXpText('WRITING…'); return; }
         if (phase !== 'render' || exportStopRef.current) return;
-        if (total) setXpText(`■ STOP ${Math.floor((done / total) * 100)}%`);
+        if (total) setXpText(`■ ${Math.floor((done / total) * 100)}%`);
         else if (info.target) setXpText('WRITING…');
       },
     });
@@ -1569,16 +1595,18 @@ const ChainLab = forwardRef<LabHandle, ChainLabProps>(function ChainLab(
     });
   };
 
-  /** REALTIME MP4 of the chain OUTPUT (REC SCREEN of any source; EXPORT MP4 of a webcam). A photo / webcam is
-   *  recorded at its native size; a video plays from where it is and the take ends with it (or on click). */
-  const startLiveTake = (eng: NonNullable<Window['SynExport']>, owner: 'rec' | 'mp4') => {
+  /** REALTIME MP4 of the chain OUTPUT (REC VIDEO of any source; EXPORT MP4 of a webcam). Every node renders at the
+   *  export size for the take (the source's native, at least 1920 on the long side — SynLab.liveBegin / liveEnd, the
+   *  effects' own beforeLive / afterLive as a matched pair); a video plays from where it is and the take ends with it
+   *  (or on click). The file is the LAST node's picture (no bars: letterboxed nodes pass only their band). */
+  const startLiveTake = (eng: NonNullable<Window['SynExport']>, owner: 'video' | 'mp4') => {
     const ov = outputVideoRef.current;
     const k = kindRef.current;
     if (!ov || !outputStreamRef.current || !outputHasFrame()) { notify('✗ the chain has no output frame yet — try again in a moment'); return; }
     if (!eng.isSupported()) { notify('✗ MP4 needs WebCodecs (Chrome / Edge) — nothing was saved'); return; }
     const q = qualityRef.current;
     const name = `${exportBase()}_LAB_REC.mp4`;
-    beginExport('live', false, owner, '■ STOP 0:00');
+    beginExport('live', false, owner, '■ 0:00');
     // native source size → every node's canvas area (÷ DPR), for the whole take
     let nw = 0, nh = 0;
     if (k === 'webcam') {
@@ -1586,9 +1614,21 @@ const ChainLab = forwardRef<LabHandle, ChainLabProps>(function ChainLab(
       nw = st?.width ?? 0; nh = st?.height ?? 0;
     } else if (k === 'image') {
       nw = photoCanvasRef.current?.width ?? 0; nh = photoCanvasRef.current?.height ?? 0;
+    } else if (k === 'video') {
+      nw = inputVideoRef.current?.videoWidth ?? 0; nh = inputVideoRef.current?.videoHeight ?? 0;
     }
+    if (nw > 0 && nh > 0) { const z = exportSize(nw, nh); nw = z.w; nh = z.h; } // at least 1920 on the long side
     const dpr = Math.max(1, window.devicePixelRatio || 1);
-    const restoreLayout = () => { if (takeAreaRef.current) { takeAreaRef.current = null; applyLayouts(); } };
+    /* the nodes that were told to render at the export size (liveBegin) — each one's liveEnd runs exactly once */
+    const liveApis: SynLabApi[] = [];
+    type TakeApi = SynLabApi & { liveBegin?: () => boolean; liveEnd?: () => boolean; outputRegion?: (f?: boolean | 'end') => unknown };
+    const endLive = () => {
+      for (const a of liveApis.splice(0)) {
+        try { (a as TakeApi).liveEnd?.(); } catch { /* a torn-down frame */ }
+        try { (a as TakeApi).outputRegion?.('end'); } catch { /* */ }
+      }
+    };
+    const restoreLayout = () => { endLive(); takeCleanupRef.current = null; if (takeAreaRef.current) { takeAreaRef.current = null; applyLayouts(); } };
     /* the "Save as" dialog needs the click's user activation: ask it NOW, before the size wait below
        (after an async wait Chrome may refuse it and the take would silently record into memory) */
     type SavePicker = (o: unknown) => Promise<unknown>;
@@ -1596,6 +1636,7 @@ const ChainLab = forwardRef<LabHandle, ChainLabProps>(function ChainLab(
     const pickP: Promise<unknown> | null = !noPicker() && typeof sfp === 'function'
       ? sfp.call(window, { suggestedName: name, types: [{ description: 'MP4 video', accept: { 'video/mp4': ['.mp4'] } }] })
       : null;
+    takeCleanupRef.current = restoreLayout;
     let fileHandle: unknown = null;
     const begin = async () => {
       if (pickP) {
@@ -1609,12 +1650,51 @@ const ChainLab = forwardRef<LabHandle, ChainLabProps>(function ChainLab(
         // + margin: the effects measure their canvas area a few px short (borders), which would fit the source just under native
         takeAreaRef.current = { w: nw / dpr + TAKE_AREA_MARGIN, h: nh / dpr + TAKE_AREA_MARGIN };
         applyLayouts();
-        const t0 = performance.now();
-        const near = (a: number, b: number) => a >= b - 2 && a <= b + 2;
-        while (performance.now() - t0 < 3000 && !(near(ov.videoWidth, nw) && near(ov.videoHeight, nh))) {
-          await new Promise((r) => window.setTimeout(r, 100));
-          if (exportStopRef.current) return false; // stopped meanwhile
+      }
+      /* every active node renders at the export size now (its own beforeLive); the band latch starts fresh */
+      /* B3: in CHAIN ORDER — a node that sizes itself from its current input (painting, pointcloud, blob_reveal) must see
+         the upstream node's export-size picture, not its preview-size one: after each begin, wait for that node's OUTPUT
+         to reach its new size and hold it ~400 ms (cap 1.5 s) before the next node begins */
+      const outSig = (id: ModuleId) => {
+        const t = nodesRef.current.get(id)?.out?.getVideoTracks()[0];
+        const st = t?.getSettings?.();
+        return `${st?.width ?? 0}x${st?.height ?? 0}`;
+      };
+      const ids = chainRef.current.filter((id) => {
+        const rec = nodesRef.current.get(id);
+        return !!rec?.api && !!rec.out && rec.out.getVideoTracks().length > 0;
+      });
+      for (let i = 0; i < ids.length; i++) {
+        const id = ids[i];
+        const a = nodesRef.current.get(id)?.api as TakeApi | null | undefined;
+        if (!a) continue;
+        if (exportStopRef.current) return false;
+        const before = outSig(id);
+        try { a.outputRegion?.(true); a.liveBegin?.(); liveApis.push(a); } catch { /* */ }
+        if (i === ids.length - 1) break; // the last node: the OUTPUT wait below covers it
+        const w0 = performance.now();
+        let sg = before;
+        let held = w0;
+        while (performance.now() - w0 < 1500) {
+          await new Promise((r) => window.setTimeout(r, 80));
+          if (exportStopRef.current) return false;
+          const now = performance.now();
+          const cur = outSig(id);
+          if (cur !== sg) { sg = cur; held = now; }
+          else if (now - w0 >= 500 && now - held >= 400) break;
         }
+      }
+      /* wait until the OUTPUT picture has reached its final size (unchanged for 600 ms, at least 900 ms in) */
+      const t0 = performance.now();
+      let sig = '';
+      let since = t0;
+      while (performance.now() - t0 < 6000) {
+        await new Promise((r) => window.setTimeout(r, 100));
+        if (exportStopRef.current) return false; // stopped meanwhile
+        const now = performance.now();
+        const cur = `${ov.videoWidth}x${ov.videoHeight}`;
+        if (cur !== sig) { sig = cur; since = now; }
+        else if (now - t0 >= 900 && now - since >= 600 && ov.videoWidth > 0) break;
       }
       return !exportStopRef.current;
     };
@@ -1664,7 +1744,7 @@ const ChainLab = forwardRef<LabHandle, ChainLabProps>(function ChainLab(
       if (vid && !vid.loop) vid.addEventListener('ended', stopOnEnd, { once: true });
       /* the button's clock: wall time since the click (the encoder's own progress comes in bursts) */
       const t0 = performance.now();
-      const tick = window.setInterval(() => { if (!exportStopRef.current && !stopped) setXpText(`■ STOP ${fmtEta((performance.now() - t0) / 1000)}`); }, 500);
+      const tick = window.setInterval(() => { if (!exportStopRef.current && !stopped) setXpText(`■ ${fmtEta((performance.now() - t0) / 1000)}`); }, 500);
       void ctl.done.then((r) => {
         tap.dispose();
         if (r.error) notify('✗ ' + r.error);
@@ -1682,6 +1762,50 @@ const ChainLab = forwardRef<LabHandle, ChainLabProps>(function ChainLab(
         endExport();
       });
     };
+  };
+
+  /** REC SCREEN: the WHOLE screen (the desk too when the app is small) + the Lab's audio → MP4, in real time
+   *  (SynExport.recordScreen). Click again = stop + save. Runs synchronously inside the click: the capture picker and
+   *  the save dialog both need its user activation. */
+  const startScreenTake = (eng: NonNullable<Window['SynExport']>) => {
+    if (typeof eng.recordScreen !== 'function') { notify('✗ REC SCREEN needs the updated export engine — reload the app (Ctrl+Shift+R); nothing was saved'); return; }
+    if (!eng.isSupported()) { notify('✗ MP4 needs WebCodecs (Chrome / Edge) — nothing was saved'); return; }
+    const q = qualityRef.current;
+    const name = `${exportBase()}_SCREEN.mp4`;
+    beginExport('live', false, 'screen', '');
+    exportLitRef.current = false; // lit only once the screen is really being captured
+    let t0 = 0;
+    let tick = 0;
+    let ctl: { stop(userGesture?: boolean): Promise<SynExportResult>; done: Promise<SynExportResult> };
+    try {
+      ctl = eng.recordScreen({
+        audioStream: labAudioStream(),
+        quality: q,
+        filename: name,
+        useFilePicker: !noPicker(),
+        onState: (st: unknown) => {
+          if (st === 'recording' && !exportLitRef.current) {
+            exportLitRef.current = true;
+            t0 = performance.now();
+            setXpText('■ 0:00');
+            tick = window.setInterval(() => { if (!exportStopRef.current) setXpText(`■ ${fmtEta((performance.now() - t0) / 1000)}`); }, 500);
+          } else if (st === 'finishing' && exportLitRef.current) setXpText('WRITING…');
+        },
+      });
+    } catch (e) { notify('✗ ' + ((e as Error)?.message || String(e))); endExport(); return; }
+    exportLiveRef.current = ctl;
+    void ctl.done.then((r) => {
+      if (r.error) notify('✗ ' + r.error);
+      else if (r.stopped) notify(r.cancelled ? '✗ Export cancelled — nothing saved' : '✗ Export stopped — nothing saved');
+      else {
+        const warn = (r.warnings ?? []).filter((x) => /audio|Opus|scaled|fallback/i.test(x));
+        rememberExport(r, name);
+        notify(`✓ ${r.filename ?? name} · ${describeResult(r)}${warn.length ? ' — ' + warn.join('; ') : ''}`);
+      }
+    }).catch((e: unknown) => notify('✗ ' + ((e as Error)?.message || String(e)))).finally(() => {
+      if (tick) window.clearInterval(tick);
+      endExport();
+    });
   };
 
   /** FOTO: PNG / JPEG / PDF of the chain. Photo INPUT: native size + alpha v2 through the chain; video / webcam:
@@ -1716,17 +1840,19 @@ const ChainLab = forwardRef<LabHandle, ChainLabProps>(function ChainLab(
       let alpha: Uint8Array | null = null;
       if (k === 'image' && src) {
         const blob = await sourceBlob(src.url);
-        work = await decodePhotoNative(blob);
+        work = fitToExport(await decodePhotoNative(blob)); // native, or enlarged to the 1920 minimum
         const bmp = await createImageBitmap(blob, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
-        const bw = bmp.width;
-        const bh = bmp.height;
-        try { alpha = await still.readAlpha(bmp, bw, bh); } finally { bmp.close(); } // null = opaque photo
-        if (alpha && (bw !== work.width || bh !== work.height)) alpha = null;
+        const bw = work.width;
+        const bh = work.height;
+        try { alpha = await still.readAlpha(bmp, bw, bh); } finally { bmp.close(); } // null = opaque photo (the plane at the work size)
+        if (alpha && alpha.length !== bw * bh) alpha = null;
       } else {
         const v = k === 'video' ? inputVideoRef.current : camVideoRef.current;
-        const w = v?.videoWidth ?? 0;
-        const h = v?.videoHeight ?? 0;
-        if (!v || !w || !h || v.readyState < 2) throw new Error('the source has no frame yet');
+        const nat = { w: v?.videoWidth ?? 0, h: v?.videoHeight ?? 0 };
+        if (!v || !nat.w || !nat.h || v.readyState < 2) throw new Error('the source has no frame yet');
+        const z = exportSize(nat.w, nat.h); // at least 1920 on the long side
+        const w = z.w;
+        const h = z.h;
         work = document.createElement('canvas');
         work.width = w; work.height = h;
         const g = work.getContext('2d');
@@ -1772,8 +1898,9 @@ const ChainLab = forwardRef<LabHandle, ChainLabProps>(function ChainLab(
   const stopExport = () => {
     exportStopRef.current = true;
     exportAbortRef.current?.abort();
-    void exportLiveRef.current?.stop();
-    setXpText('WRITING…');
+    const lit = exportLitRef.current;
+    void exportLiveRef.current?.stop(lit); // an unlit job (REC SCREEN with the picker open) is a cancel: no save dialog
+    if (lit) setXpText('WRITING…');
   };
   const xpClick = (owner: XpOwner) => {
     const cur = xpRef.current.owner;
@@ -1786,10 +1913,11 @@ const ChainLab = forwardRef<LabHandle, ChainLabProps>(function ChainLab(
     }
     if (owner === 'png' || owner === 'jpeg' || owner === 'pdf') { runStill(owner); return; }
     const k = kindRef.current;
-    if (k === 'none') { notify('✗ needs a source (photo, video or webcam)'); return; }
+    if (k === 'none' && owner !== 'screen') { notify('✗ needs a source (photo, video or webcam)'); return; }
     const eng = window.SynExport;
     if (!eng) { notify('loading the export engine — click again in a moment'); void loadSharedEngines().catch((e: Error) => notify('✗ ' + e.message)); return; }
-    if (owner === 'rec') { startLiveTake(eng, 'rec'); return; }
+    if (owner === 'screen') { startScreenTake(eng); return; }
+    if (owner === 'video') { startLiveTake(eng, 'video'); return; }
     if (k === 'video') startOfflineVideo(eng);
     else if (k === 'image') startPhotoMp4(eng);
     else startLiveTake(eng, 'mp4');
@@ -3069,14 +3197,25 @@ const ChainLab = forwardRef<LabHandle, ChainLabProps>(function ChainLab(
                                   <div className="fxl-xp-btns">
                                     <button
                                       type="button"
+                                      id="lab-rec-video"
+                                      data-testid="lab-rec-video"
+                                      className={`fxl-seg fxl-xp-btn${xp.owner === 'video' ? ' on' : ''}`}
+                                      disabled={xp.owner !== '' && xp.owner !== 'video'}
+                                      onClick={() => xpClick('video')}
+                                      title="Record only the Lab's picture, in real time, at the export size (the source's, at least 1920), with its sound — move the parameters while it runs; click again to stop and save"
+                                    >
+                                      {xp.owner === 'video' ? xp.text : 'REC VIDEO'}
+                                    </button>
+                                    <button
+                                      type="button"
                                       id="lab-rec-screen"
                                       data-testid="lab-rec-screen"
-                                      className={`fxl-seg fxl-xp-btn${xp.owner === 'rec' ? ' on' : ''}`}
-                                      disabled={xp.owner !== '' && xp.owner !== 'rec'}
-                                      onClick={() => xpClick('rec')}
-                                      title="Record what the Lab shows, in real time, with its sound — move the parameters while it runs; click again to stop and save"
+                                      className={`fxl-seg fxl-xp-btn${xp.owner === 'screen' && xp.text ? ' on' : ''}`}
+                                      disabled={xp.owner !== '' && xp.owner !== 'screen'}
+                                      onClick={() => xpClick('screen')}
+                                      title="Record your whole screen (the app, and the desk if the window is small) with the Lab's sound; click again to stop and save"
                                     >
-                                      {xp.owner === 'rec' ? xp.text : 'REC SCREEN'}
+                                      {xp.owner === 'screen' && xp.text ? xp.text : 'REC SCREEN'}
                                     </button>
                                     <button
                                       type="button"

@@ -2,7 +2,7 @@
  *
  *   QUALITY  [range 0–100]  100          localStorage 'syntech.export.q' (default 100; the old 'syntech.export.quality'
  *   FOTO     PNG · JPEG · PDF            is migrated once: master → 100, high → 60)
- *   VIDEO    REC SCREEN · EXPORT MP4
+ *   VIDEO    REC VIDEO · REC SCREEN · EXPORT MP4     (2026-11-29, 13-EXPORT-PANEL.md §9: three buttons, same look and height)
  *
  * Nothing per effect: SynExport.attach() and SynStill.attach() (syn-export.js / syn-still.js) queue their controllers
  * in window.__synPanelQ and load this file on demand (resolved next to them). On load the queue is drained; the panel
@@ -11,14 +11,16 @@
  * (the effect's JS reads rec-label, rec-status, render-status, …) but is hidden (`display:none !important`), and the
  * panel is inserted as its first child. The old PNG · JPEG · PDF row of SynStill.attach is removed (its ids move here).
  *
- * Ids: syn-q, syn-q-val, syn-still-png, syn-still-jpeg, syn-still-pdf, syn-rec-screen, syn-export-mp4 (container
- * #syn-xp). Look: a scoped <style> (#syn-xp-style) built on the syn-chrome variables — the segment-button "off" look for
- * all five buttons, the lit `.on` look (and the job's progress text: "■ STOP 42%", "■ STOP 0:12", "WRITING…") on the
+ * Ids: syn-q, syn-q-val, syn-still-png, syn-still-jpeg, syn-still-pdf, syn-rec-video, syn-rec-screen, syn-export-mp4
+ * (container #syn-xp). Look: a scoped <style> (#syn-xp-style) built on the syn-chrome variables — the segment-button "off" look for
+ * all six buttons, the lit `.on` look (and the job's progress text: "■ STOP 42%", "■ STOP 0:12", "WRITING…") on the
  * button whose job runs; day theme under html[data-syn-theme="day"]. Identical in all 10 effects (id selectors, every
  * property set here, nothing inherited from the effect's own button classes).
  *
- * Actions: FOTO → stillController.run(format); EXPORT MP4 → exportController.exportMp4(); REC SCREEN →
- * exportController.recScreen() (see the two attach() headers for what each does per source).
+ * Actions: FOTO → stillController.run(format); EXPORT MP4 → exportController.exportMp4(); REC VIDEO →
+ * exportController.recVideo() (realtime, only the video); REC SCREEN → exportController.recScreen() (the whole screen,
+ * QuickTime-like) — see the two attach() headers for what each does per source. The controller's state owner is
+ * 'video' | 'screen' | 'mp4' (FOTO: 'png' | 'jpeg' | 'pdf'); a button lights only while its own job runs.
  * Messages: the controllers send results / errors to the effect's own toast through SynPanel.toastVia(raw, msg, ms):
  * when the effect's toast is not visible (it writes into the hidden old status line, or into a hidden bar) the panel
  * shows the message in its own small toast.
@@ -32,8 +34,8 @@
 
   var Q_KEY = 'syntech.export.q', Q_OLD = 'syntech.export.quality';
   var exportCtl = null, stillCtl = null, panel = null, host = null, q = readQ(), toastEl = null, toastT = 0;
-  var LABELS = { png: 'PNG', jpeg: 'JPEG', pdf: 'PDF', rec: 'REC SCREEN', mp4: 'EXPORT MP4' };
-  var IDS = { png: 'syn-still-png', jpeg: 'syn-still-jpeg', pdf: 'syn-still-pdf', rec: 'syn-rec-screen', mp4: 'syn-export-mp4' };
+  var LABELS = { png: 'PNG', jpeg: 'JPEG', pdf: 'PDF', video: 'REC VIDEO', screen: 'REC SCREEN', mp4: 'EXPORT MP4' };
+  var IDS = { png: 'syn-still-png', jpeg: 'syn-still-jpeg', pdf: 'syn-still-pdf', video: 'syn-rec-video', screen: 'syn-rec-screen', mp4: 'syn-export-mp4' };
 
   function readQ() {
     try {
@@ -73,13 +75,13 @@
     '  box-shadow:inset 0 1px 0 rgba(255,255,255,.6),inset 0 -1px 0 rgba(0,0,0,.4),0 0 10px rgba(200,168,48,.5),0 2px 6px rgba(0,0,0,.8); }',
     '#syn-xp #syn-q::-moz-range-thumb { width:9px; height:22px; border:none; cursor:ew-resize; border-radius:2px;',
     '  background:linear-gradient(180deg,#e0d0a0,#c8a830,#a07820,#5a4010); box-shadow:0 0 10px rgba(200,168,48,.5),0 2px 6px rgba(0,0,0,.8); }',
-    /* the five buttons: the segment button, off */
-    '#syn-xp .syn-xp-btn { -webkit-appearance:none; appearance:none; box-sizing:border-box; flex:1 1 0; min-width:0; height:27px; margin:0; padding:0 4px;',
+    /* the six buttons: the segment button, off */
+    '#syn-xp .syn-xp-btn { -webkit-appearance:none; appearance:none; box-sizing:border-box; flex:1 1 0; min-width:0; height:27px; margin:0; padding:0 2px;',
     '  display:flex; align-items:center; justify-content:center; white-space:nowrap; overflow:hidden; text-overflow:clip;',
     '  background:radial-gradient(ellipse 100% 55% at 50% -10%,rgba(255,255,255,.20) 0%,rgba(255,255,255,.07) 40%,transparent 72%),',
     '    linear-gradient(180deg,#181618 0%,#0c0a0c 35%,#060406 65%,#0a080a 100%);',
     '  border:1px solid rgba(255,255,255,.09); border-bottom-color:rgba(0,0,0,.65); border-radius:1px; opacity:1;',
-    '  font-family:var(--mono,"JetBrains Mono",monospace); font-size:8.5px; font-weight:400; line-height:1; letter-spacing:1.5px;',
+    '  font-family:var(--mono,"JetBrains Mono",monospace); font-size:8.5px; font-weight:400; line-height:1; letter-spacing:.8px;',
     '  color:var(--t2,#7a5518); text-transform:uppercase; text-shadow:none; cursor:pointer; position:relative; transition:all .12s; animation:none;',
     '  box-shadow:inset 0 2px 10px rgba(255,255,255,.13),inset 0 -2px 8px rgba(0,0,0,.65),0 2px 4px rgba(0,0,0,.6); }',
     '#syn-xp .syn-xp-btn::before { content:""; position:absolute; top:0; left:0; right:0; height:45%; background:linear-gradient(180deg,rgba(255,255,255,.09),rgba(255,255,255,.02)); pointer-events:none; }',
@@ -162,13 +164,15 @@
 
   /* ── button states from the two controllers ── */
   function btn(k) { return document.getElementById(IDS[k]); }
+  /* three buttons share the row: "■ STOP 0:12" → "■ 0:12", "WRITING 42%" → "■ 42%" (WRITING… stays) so even "■ 12:34" fits */
+  function short(t) { return String(t).replace(/^■ STOP /, '■ ').replace(/^WRITING (\d+%)$/, '■ $1'); }
   function paint(kinds, st) {
     kinds.forEach(function (k) {
       var b = btn(k); if (!b) return;
       var on = st.owner === k;
       b.classList.toggle('on', on);
       b.setAttribute('aria-pressed', on ? 'true' : 'false');
-      b.textContent = on && st.text ? st.text : LABELS[k];
+      b.textContent = on && st.text ? short(st.text) : LABELS[k];
     });
   }
 
@@ -179,7 +183,8 @@
     if (k === 'png' || k === 'jpeg' || k === 'pdf') b.setAttribute('data-still', k);
     b.textContent = LABELS[k];
     b.addEventListener('click', function () {
-      if (k === 'rec') { if (exportCtl) exportCtl.recScreen(); return; }
+      if (k === 'video') { if (exportCtl) exportCtl.recVideo(); return; }
+      if (k === 'screen') { if (exportCtl) exportCtl.recScreen(); return; }
       if (k === 'mp4') { if (exportCtl) exportCtl.exportMp4(); return; }
       if (stillCtl) stillCtl.run(k);
       else toast('PNG / JPEG / PDF are not available in this effect', 3000);
@@ -214,7 +219,7 @@
     var foto = document.createElement('div'); foto.className = 'syn-xp-btns';
     ['png', 'jpeg', 'pdf'].forEach(function (k) { foto.appendChild(makeBtn(k)); });
     var video = document.createElement('div'); video.className = 'syn-xp-btns';
-    ['rec', 'mp4'].forEach(function (k) { video.appendChild(makeBtn(k)); });
+    ['video', 'screen', 'mp4'].forEach(function (k) { video.appendChild(makeBtn(k)); });
     panel.appendChild(row('Quality', [range, val]));
     panel.appendChild(row('Foto', [foto]));
     panel.appendChild(row('Video', [video]));
@@ -230,7 +235,7 @@
     Q.forEach(function (it) {
       if (it.kind === 'export' && !exportCtl && it.ctl && it.ctl.renderBtn) {
         exportCtl = it.ctl;
-        exportCtl.onState(function (st) { paint(['rec', 'mp4'], st); });
+        exportCtl.onState(function (st) { paint(['video', 'screen', 'mp4'], st); });
       } else if (it.kind === 'still' && !stillCtl && it.ctl) {
         stillCtl = it.ctl;
         stillCtl.onState(function (st) { paint(['png', 'jpeg', 'pdf'], st); });

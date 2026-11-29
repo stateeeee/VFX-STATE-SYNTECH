@@ -29,6 +29,40 @@ lighting, frame cost and the platform traps, harness playbook, open items).
 
 ## Next step
 
+**SESSIONE 2026-11-29 — REC VIDEO · REC SCREEN (schermo intero come QuickTime), MINIMO 1920 per tutti gli export, REC
+VIDEO del Lab a piena risoluzione, letterbox in catena senza bande, BOKEH / ANAMORPHIC neutri all'apertura. FATTO.**
+Operatore: *"rec screen … due opzioni come QuickTime: registrare solo il video … oppure l'intero schermo del Mac, così si vede
+l'applicazione e il mouse che sposta i parametri"* → tre bottoni fissi *"REC VIDEO · REC SCREEN · EXPORT MP4"*; REC SCREEN
+*"registra il tuo intero schermo"*, audio dell'app; *"se 1280 esportato a 1280 o 1920 perde la stessa qualità preferisco
+1920"* → minimo 1920 sul lato lungo per tutto; *"nell'hub l'anteprima è più piccola? fai come gli altri"* → REC VIDEO del
+Lab a piena risoluzione; *"il secondo effetto deve sapere che c'è letterbox … niente bande in rec"*; *"in anamorphic non si
+deve accendere niente, né ISCO né correzione colore … neutro anche BOKEH"*; taglio anamorfico: *"lascia solo la
+compressione, non toccare niente"*. Spec: **`13-EXPORT-PANEL.md` §9**, `DESKTOP.md`.
+- **Motori (Sonnet):** `syn-panel.js` riga VIDEO a tre bottoni (avanzamento "■ 0:12" / "■ 42%"); `syn-export.js`
+  `targetSize`, `recordScreen`, `warmup`, min-1920 in render / renderSequence / recordLive; `syn-still.js` min-1920 con
+  alpha scalata senza aloni; `desktop/main.ts` `installScreenCapture()`; `electron-builder.yml` permesso macOS.
+  Misure: PNG dei 10 effetti da 360×640 / 480×360 / 640×268 → 1080×1920 / 1920×1440 / 1920×804; MP4 e REC VIDEO idem;
+  REC SCREEN (schermo finto headless) MP4 H.264 60 fps con l'audio della clip.
+- **Lab (Sonnet):** tre bottoni `lab-rec-video` / `lab-rec-screen` / `lab-export-mp4`; REC VIDEO con `SynLab.liveBegin/liveEnd`
+  su ogni nodo → 640×360 → 1920×1080, 1920×1080 → 1920×1080 (prima ~1100 o 402×226); `captureStream()` ritagliato alla
+  banda → bokeh(letterbox) → anamorphic(letterbox) REC VIDEO 1920×802 con 0 righe nere; min-1920 in `OutputTap`,
+  `fitToExport`, catena offline.
+- **BOKEH / ANAMORPHIC (Sonnet):** all'apertura nessun preset acceso, colore ed effetti a identità (letti dagli shader:
+  ANAMORPHIC temp 0, lift 0, contrast 0, sat 1, rolloff 0, halation / bokeh / CA 0; BOKEH raggio 0, bloom 0, vignette 0,
+  bottone "0mm" = raggio 0 e cursore da 0) → differenza media 0 / max 1 dal video originale. I preset applicano il loro look.
+- **Aperti:** REC SCREEN reale (schermo, cursore, permesso macOS, finestra di salvataggio allo stop) non provabile qui:
+  provare sull'app desktop. Con un video file EXPORT MP4 / REC VIDEO negli effetti ingrandiscono all'encoder (gli effetti
+  disegnano alla misura nativa; per disegnare a 1920 servirebbe `beforeRender`/`beforeLive` per effetto). Nel Lab i nodi a
+  monte possono restare alla misura nativa e il risultato è ingrandito da `OutputTap`. Velocità a 1920 solo su GPU vera.
+- **Revisione Opus: PASS** (dopo FAIL corretto: REC SCREEN audio in anticipo → orologio unico dal primo fotogramma; stop
+  non rispettato → `markStop`/`stopSlot`; Lab: nodi avviati in ordine di catena aspettando la nuova misura → PAINTING dopo
+  ANAMORPHIC a piena risoluzione; verify-export-master / verify-lab-chain alla misura min-1920; macOS: `getSources` prima di
+  decidere il permesso; REC SCREEN non chiama più `beforeLive`/`afterLive` — BLOB REVEAL `releaseLiveAudio`).
+  Aperti dalla revisione: provare REC SCREEN sull'app desktop su un Mac nuovo (permesso, cursore, salvataggio allo stop);
+  il file REC SCREEN comincia con il tempo di preparazione (primo fotogramma fermo + silenzio, breve su hardware vero);
+  smontare il Lab durante un REC SCREEN non lo ferma; ANALOG REC VIDEO di un 480×360 → 1920×1438; il pad XY di BOKEH parte
+  dal raggio 2.
+
 **SESSIONE 2026-11-28 (sera) — EXPORT INTELLIGENTE: il formato vero della sorgente (9:16 · 4:3 · 16:9 · anamorfico),
 MAI bande nere; BOKEH / ANAMORPHIC partono senza anamorfico; comandi bloccati con la stessa opacità. FATTO.**
 Operatore: *"se importo un video verticale 9:16 l'export deve essere 9:16 … 4:3 → 4:3 … 16:9 → 16:9 … anamorfico →

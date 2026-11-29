@@ -933,7 +933,7 @@ video { display:none; }
       </div>
       <div class="sec-body hidden">
         <div class="lrow">
-          <button class="chip on" onclick="preset('isco',this)"><span class="led"></span>ISCO</button>
+          <button class="chip" onclick="preset('isco',this)"><!-- SYNTECH-UNIFORM operator 2026-11-29: no preset lit at open --><span class="led"></span>ISCO</button>
           <button class="chip" onclick="preset('arriscope',this)"><span class="led"></span>ARRI</button>
           <button class="chip" onclick="preset('fuji',this)"><span class="led"></span>FUJI</button>
           <button class="chip" onclick="preset('kodak',this)"><span class="led"></span>KODAK</button>
@@ -2190,8 +2190,8 @@ document.querySelectorAll('.mm-chip-set .seg-btn').forEach(b=>{
 });
 
 const P={
-  temp:0.55,lift:0.045,contrast:0.30,sat:0.82,rolloff:0.55,
-  halation:0.45,grain:0.00,bokeh:0.35,ca:0.25,
+  temp:0,lift:0,contrast:0,sat:1,rolloff:0,
+  halation:0,grain:0.00,bokeh:0,ca:0,   /* SYNTECH-UNIFORM operator 2026-11-29: neutral at open — the video is shown identical to the original (was temp .55 lift .045 contrast .30 sat .82 rolloff .55 halation .45 bokeh .35 ca .25) */
   barrel:0,vignette:0,squeeze:1,   /* SYNTECH-UNIFORM operator 2026-11-28: anamorphic off at open (barrel was 0.22, vignette 0.40) */
   ratio:2.39,letterbox:0,breathing:0,desqueeze:0,   /* SYNTECH-UNIFORM operator 2026-11-28: letterbox off at open (was 1) */
   flare:0,flareMaster:0,flareAmt:0.60,flareLength:0.50,flareColor:0.00,flareHeight:0.50,
@@ -3210,12 +3210,11 @@ function camToggleRec(){
   if(navigator.mediaDevices.addEventListener)navigator.mediaDevices.addEventListener('devicechange',_enumCameras);
 })();
 
-applyPresetObject(PRESETS.isco);
-/* SYNTECH-UNIFORM operator 2026-11-28: the whole anamorphic section is OFF at open — the ISCO chip's grade stays, its lens geometry
-   (letterbox / barrel / vignette / squeeze 1.15) does not; the user switches it on (the chips still apply their own values when clicked) */
-applyPresetObject({letterbox:0,barrel:0,vignette:0,squeeze:1,breathing:0,desqueeze:0});
+/* SYNTECH-UNIFORM operator 2026-11-29: NEUTRAL at open — no preset chip lit, the grade at identity (temp 0, lift 0, contrast 0,
+   sat 1, rolloff 0, exposure 0, LUT 0) and every look at 0 (halation, bloom, grain, CA, barrel, vignette, flare, breathing), the
+   anamorphic section off: the imported video is shown exactly as it is. The chips still apply their own values when clicked. */
+applyPresetObject({temp:0,lift:0,contrast:0,sat:1,rolloff:0,halation:0,grain:0,bokeh:0,ca:0,barrel:0,vignette:0,squeeze:1,letterbox:0,breathing:0,desqueeze:0,flare:0,flareMaster:0,exposure:0,lutMix:0});
 document.querySelectorAll('.chip').forEach(c=>c.classList.remove('on'));
-document.querySelector('.chip[onclick^="preset("]').classList.add('on');   /* SYNTECH-UNIFORM: the first PRESET chip (ISCO), not the RAW Photo camera chip */
 
 </script>
 <!-- SYNTECH-UNIFORM-START: BOKEH chrome — section line/title sync + 16:9 video frame (operator request 2026-10-11) -->

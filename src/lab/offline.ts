@@ -77,6 +77,17 @@ export interface SynExportApi {
   decodeFileAudio(blob: Blob, rate?: number): Promise<{ duration: number } | null>;
   normQuality(q: unknown): number;
   storedQuality(): number;
+  /** minimum 1920 on the long side, exact aspect, even dims; a source already ≥ 1920 stays native (added 2026-11-29) */
+  targetSize?(w: number, h: number): { w: number; h: number } | { width: number; height: number } | [number, number];
+  /** REC SCREEN: the whole screen + the app's audio → MP4 (added 2026-11-29); stop() or the browser's own "stop sharing" ends it */
+  recordScreen?(opts: {
+    audioStream?: MediaStream | null;
+    quality?: number;
+    filename?: string;
+    useFilePicker?: boolean;
+    fileHandle?: unknown;
+    onState?: (state: unknown) => void;
+  }): { stop(userGesture?: boolean): Promise<SynExportResult>; done: Promise<SynExportResult> };
   recordLive(opts: {
     getCanvas: () => SynRegion | HTMLCanvasElement;
     fps?: number;
@@ -86,7 +97,7 @@ export interface SynExportApi {
     useFilePicker?: boolean;
     filename?: string;
     onProgress?: (sec: number, info: { frames: number; dropped: number; width: number; height: number }) => void;
-  }): { stop(): Promise<SynExportResult>; done: Promise<SynExportResult> };
+  }): { stop(userGesture?: boolean): Promise<SynExportResult>; done: Promise<SynExportResult> };
 }
 
 export interface SynStillResult {
@@ -130,6 +141,26 @@ declare global {
     SynExport?: SynExportApi;
     SynStill?: SynStillApi;
   }
+}
+
+/** The size an export is made at: SynExport.targetSize (min 1920 on the long side, exact aspect, even dims) when the
+ *  engine has it, else the same rule here. A source already ≥ 1920 stays native. */
+export function exportSize(w: number, h: number): { w: number; h: number } {
+  const te = typeof window !== 'undefined' ? window.SynExport : undefined;
+  if (te && typeof te.targetSize === 'function') {
+    try {
+      const r = te.targetSize(w, h) as unknown;
+      const a: { w?: number; h?: number; width?: number; height?: number } | null = Array.isArray(r) ? { w: r[0], h: r[1] } : (r as { w?: number; h?: number; width?: number; height?: number } | null);
+      const rw = Math.round(Number(a?.w ?? a?.width));
+      const rh = Math.round(Number(a?.h ?? a?.height));
+      if (rw >= 2 && rh >= 2) return { w: rw, h: rh };
+    } catch { /* fall through to the local rule */ }
+  }
+  const even = (n: number) => { const r = Math.max(2, Math.round(n)); return r - (r % 2); }; // round DOWN to even, like SynExport.targetSize
+  const long = Math.max(w, h);
+  if (!(w > 0 && h > 0) || long >= 1920) return { w, h };
+  const k = 1920 / long;
+  return { w: even(w * k), h: even(h * k) };
 }
 
 /* ── loader ── */
