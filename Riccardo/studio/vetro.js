@@ -58,6 +58,7 @@ export function installGlass(root = document) {
   const target = root.documentElement ?? root;
   const disposable = new Map();
   const maps = new Map();
+  const anchors = new Map();
   const filters = svgElement(doc, 'svg', {width: 0, height: 0, 'aria-hidden': true});
   filters.style.cssText = 'position:absolute;inset:0;pointer-events:none';
   const library = svgElement(doc, 'defs', {});
@@ -71,12 +72,18 @@ export function installGlass(root = document) {
       id: 'riccardo-node-glass', x1: '0%', y1: '0%', x2: '55%', y2: '100%',
     });
     for (const [offset, tone, opacity] of [
-      ['0%', 'hi', '.66'], ['22%', 'mid', '.38'], ['68%', 'mid', '.16'], ['100%', 'lo', '.42'],
+      ['0%', 'hi', '.72'], ['17%', 'mid', '.65'], ['45%', 'mid', '.20'], ['78%', 'mid', '.20'], ['100%', 'lo', '.5'],
     ]) {
       glass.append(svgElement(doc, 'stop', {
         offset, 'stop-color': `var(--rv-node-${tone})`, 'stop-opacity': opacity,
       }));
     }
+    const edge = svgElement(doc, 'linearGradient', {
+      id: 'riccardo-node-edge', x1: '3%', y1: '0%', x2: '78%', y2: '100%',
+    });
+    for (const [offset, color] of [
+      ['0%', '#e2dfe2'], ['18%', '#98959a'], ['57%', '#454447'], ['100%', '#878489'],
+    ]) edge.append(svgElement(doc, 'stop', {offset, 'stop-color': color}));
     const bevel = svgElement(doc, 'filter', {
       id: 'riccardo-node-bevel', x: '-10%', y: '-12%', width: '120%', height: '125%',
       'color-interpolation-filters': 'sRGB',
@@ -84,7 +91,7 @@ export function installGlass(root = document) {
     bevel.append(svgElement(doc, 'feDropShadow', {
       dx: '0', dy: '1', stdDeviation: '.65', 'flood-color': '#0b0910', 'flood-opacity': '.24',
     }));
-    defs.append(glass, bevel);
+    defs.append(glass, edge, bevel);
   }
 
   function release(entry) {
@@ -99,20 +106,18 @@ export function installGlass(root = document) {
   function place(entry) {
     const { source, lens, anchor, svg } = entry;
     const bounds = source.getBoundingClientRect();
-    // An SVG face is projected through the Nodal canvas's viewBox.
-    if (svg) {
-      const box = anchor.getBoundingClientRect();
-      Object.assign(lens.style, {
-        left: (bounds.x - box.x) + 'px', top: (bounds.y - box.y) + 'px',
-        width: bounds.width + 'px', height: bounds.height + 'px',
-      });
-    }
+    const box = anchor.getBoundingClientRect();
+    Object.assign(lens.style, {
+      left: (bounds.x - box.x - anchor.clientLeft + anchor.scrollLeft) + 'px',
+      top: (bounds.y - box.y - anchor.clientTop + anchor.scrollTop) + 'px',
+      width: bounds.width + 'px', height: bounds.height + 'px',
+    });
     const width = Math.round(lens.clientWidth), height = Math.round(lens.clientHeight);
     if (!width || !height) return;
     const radius = Math.min(width / 2, height / 2, svg
       ? source.rx.baseVal.value * bounds.width / (source.width.baseVal.value || 1)
       : parseFloat(getComputedStyle(source).borderTopLeftRadius) || 0);
-    if (svg) lens.style.borderRadius = radius + 'px';
+    lens.style.borderRadius = radius + 'px';
     const band = Math.min(6, Math.max(2.2, Math.min(width, height) * .15));
     const key = [width, height, radius.toFixed(1)].join('-');
     if (entry.key === key) return;
@@ -127,7 +132,7 @@ export function installGlass(root = document) {
         href: normalMap(doc, width, height, radius, band), width: '100%', height: '100%',
         preserveAspectRatio: 'none', result: 'normals',
       }), svgElement(doc, 'feDisplacementMap', {
-        in: 'SourceGraphic', in2: 'normals', scale: (band * 1.7).toFixed(2),
+        in: 'SourceGraphic', in2: 'normals', scale: (band * .70).toFixed(2),
         xChannelSelector: 'R', yChannelSelector: 'G',
       }));
       library.append(filter);
@@ -150,13 +155,22 @@ export function installGlass(root = document) {
 
   function attach(source, svg) {
     if (disposable.has(source)) return;
-    const anchor = svg ? source.ownerSVGElement.parentElement : source;
-    source.classList.toggle('ric-optic-host', !svg && getComputedStyle(source).position === 'static');
+    const face = svg ? source.ownerSVGElement : source;
+    const anchor = face.parentElement;
+    if (!anchors.has(anchor)) {
+      anchor.classList.toggle('ric-optic-anchor', getComputedStyle(anchor).position === 'static');
+      anchors.set(anchor, 0);
+    }
+    anchors.set(anchor, anchors.get(anchor) + 1);
+    face.classList.add('ric-optic-face');
+    if (getComputedStyle(face).position === 'static') face.classList.add('ric-optic-host');
     const lens = doc.createElement('i');
     lens.className = svg ? 'ric-lens ric-node-lens' : 'ric-lens';
     lens.setAttribute('aria-hidden', 'true');
-    anchor.append(lens);
-    const entry = { source, anchor, svg, lens, key: null };
+    // Sample the scene *before* the original foreground paints. A lens drawn
+    // over the finished control would sample and repeat its lettering and rim.
+    anchor.insertBefore(lens, face);
+    const entry = { source, anchor, face, svg, lens, key: null };
     disposable.set(source, entry);
     resized.observe(source);
     place(entry);
@@ -165,8 +179,15 @@ export function installGlass(root = document) {
     resized.unobserve(source);
     release(entry);
     entry.lens.remove();
-    source.classList.remove('ric-optic-host');
     disposable.delete(source);
+    if (![...disposable.values()].some(other => other.face === entry.face)) {
+      entry.face.classList.remove('ric-optic-host', 'ric-optic-face');
+    }
+    const count = anchors.get(entry.anchor) - 1;
+    if (!count) {
+      entry.anchor.classList.remove('ric-optic-anchor');
+      anchors.delete(entry.anchor);
+    } else anchors.set(entry.anchor, count);
   }
 
   // React can replace a status pill, a search result, or the entire SVG.
@@ -188,7 +209,10 @@ export function installGlass(root = document) {
         n.nodeType === 1 && !filters.contains(n) && !n.matches('.ric-lens, filter, linearGradient, stop, feImage, feDisplacementMap')
       )) explore = true;
     }
-    if (explore) discover();
+    if (explore) {
+      discover();
+      for (const entry of disposable.values()) place(entry);
+    }
     if (repaintNodes) {
       for (const entry of disposable.values()) if (entry.svg) place(entry);
     }
@@ -200,7 +224,7 @@ export function installGlass(root = document) {
     resized.disconnect();
     for (const [source, entry] of disposable) remove(source, entry);
     filters.remove();
-    root.querySelectorAll(`${graphDefs} > :is(#riccardo-node-glass, #riccardo-node-bevel)`)
+    root.querySelectorAll(`${graphDefs} > :is(#riccardo-node-glass, #riccardo-node-edge, #riccardo-node-bevel)`)
       .forEach(node => node.remove());
   };
 }

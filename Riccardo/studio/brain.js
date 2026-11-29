@@ -68,6 +68,46 @@ function planet(ctx, x, y, radius, index, day) {
   }
 }
 
+// Bake the lighting once. The sprite uses surface normals from a sphere, so
+// the terminator, specular lobe and bounce light follow the curvature.
+const sphereSprites = new Map();
+function shadeSphere(ctx, x, y, radius, pearl, day) {
+  const key = (pearl ? 'pearl' : 'violet') + (day ? '-day' : '-night');
+  if (!sphereSprites.has(key)) {
+    const sprite = ctx.canvas.ownerDocument.createElement('canvas');
+    const size = 96;
+    sprite.width = sprite.height = size;
+    const paint = sprite.getContext('2d');
+    const pixels = paint.createImageData(size, size);
+    const base = pearl ? [219, 215, 230] : [143, 83, 220];
+    const reflectedLight = [53, 34, 83];
+    for (let row = 0; row < size; row++) {
+      for (let col = 0; col < size; col++) {
+        const nx = (col + .5) / (size / 2) - 1;
+        const ny = (row + .5) / (size / 2) - 1;
+        const distance = Math.hypot(nx, ny);
+        const opacity = clamp((1 - distance) * size / 1.8, 0, 1);
+        if (!opacity) continue;
+        const nz = Math.sqrt(Math.max(0, 1 - distance ** 2));
+        const diffuse = Math.max(0, -.45 * nx - .50 * ny + .73 * nz);
+        const highlight = Math.max(0, -.24 * nx - .29 * ny + .924 * nz) ** 32;
+        const bounce = Math.max(0, .76 * nx + .52 * ny + .38 * nz) * (1 - nz) ** 1.4;
+        const surface = .24 + .72 * diffuse + (day ? .04 : 0);
+        const index = (row * size + col) * 4;
+        for (let channel = 0; channel < 3; channel++) {
+          pixels.data[index + channel] = base[channel] * surface
+            + reflectedLight[channel] * bounce
+            + (pearl ? 74 : 112) * highlight;
+        }
+        pixels.data[index + 3] = opacity * 255;
+      }
+    }
+    paint.putImageData(pixels, 0, 0);
+    sphereSprites.set(key, sprite);
+  }
+  ctx.drawImage(sphereSprites.get(key), x - radius, y - radius, radius * 2, radius * 2);
+}
+
 function core(ctx, x, y, radius, day, time, ring) {
   const swell = 1 + 0.055 * Math.sin(time * 2.6);
   const glow = ctx.createRadialGradient(x, y - radius * 0.39, 0, x, y - radius * 0.39, radius * 1.3);
@@ -83,15 +123,16 @@ function core(ctx, x, y, radius, day, time, ring) {
   ctx.save();
   ctx.shadowColor = day ? 'rgba(124,72,209,.75)' : 'rgba(212,185,255,.85)';
   ctx.shadowBlur = radius * 0.32;
-  dot(ctx, x, y - radius * 0.41, radius * 0.18 * swell, '#fff');
+  if (ring) dot(ctx, x, y - radius * 0.41, radius * 0.18 * swell, '#fff');
+  else shadeSphere(ctx, x, y - radius * .29, radius * .42 * swell, true, day);
   ctx.restore();
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillStyle = day ? '#49276b' : '#f5edff';
   ctx.font = `600 ${radius * 0.28}px "Space Grotesk", sans-serif`;
-  ctx.fillText('VFX', x, y + radius * 0.07);
+  ctx.fillText('VFX', x, y + radius * (ring ? .07 : .34));
   ctx.font = `600 ${radius * 0.27}px "Space Grotesk", sans-serif`;
-  ctx.fillText('Syntech', x, y + radius * 0.38);
+  ctx.fillText('Syntech', x, y + radius * (ring ? .38 : .65));
 }
 
 function drawPianeti(ctx, center, hubs, radius, time, color, day) {
@@ -370,9 +411,11 @@ function drawHubs(ctx, hubs, radius, variant, color, day, activeModule) {
     }
     if (variant === 'pianeti') {
       planet(ctx, hub.x, hub.y, size, hub.index, day);
+    } else if (variant === 'orbite') {
+      shadeSphere(ctx, hub.x, hub.y, size, false, day);
     } else {
-      const mark = size * (variant === 'sfera' ? 0.61 + hub.depth * 0.15 : 0.52);
-      dot(ctx, hub.x, hub.y, mark + 2, color(variant === 'sfera' ? 0.30 : 0.54));
+      const mark = size * (0.61 + hub.depth * 0.15);
+      dot(ctx, hub.x, hub.y, mark + 2, color(0.30));
       ctx.strokeStyle = color(0.75);
       ctx.lineWidth = 0.65;
       ctx.stroke();
@@ -503,8 +546,10 @@ export function mountBrain(canvas, variant, { day = false, animate = true, getWi
     if (canvas.height !== realHeight) canvas.height = realHeight;
     ctx.setTransform(realWidth / width, 0, 0, realHeight / height, 0, 0);
     ctx.clearRect(0, 0, width, height);
-    const center = { x: width * 0.62, y: height / 2 };
-    const radius = Math.max(50, Math.min(height * 0.33, width - center.x - Math.min(105, width * 0.1), center.x * 0.62));
+    const orbital = variant === 'orbite';
+    const center = { x: width * (orbital ? .655 : .62), y: height / 2 };
+    const verticalLimit = height * (orbital ? .352 : .33);
+    const radius = Math.max(50, Math.min(verticalLimit, width - center.x - Math.min(105, width * 0.1), center.x * .62));
     const coreRadius = clamp(radius * 0.22, 19, 37);
     const reach = clamp(radius * 0.59, 47, 97);
     const leanTarget = interactive && pointer.active ? clamp((pointer.y - center.y) / height, -0.5, 0.5) * 0.35 : 0;

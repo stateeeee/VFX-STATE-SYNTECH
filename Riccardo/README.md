@@ -4,7 +4,7 @@
 
 [![VFX Syntech, proposta notturna](anteprime/01-selezione-notte.png)](anteprime/01-selezione-notte.png)
 
-La vista principale abbina il grafo **Orbite** al titolo **Resina** e conserva la cornice originale. Il nucleo bianco e la dicitura VFX Syntech rimangono centrati. La cornice colorata che racchiudeva il nucleo è stata rimossa in questa variante. Il titolo riprende i colori del marchio nella barra superiore, con il ciclo originale di sei secondi.
+La vista principale abbina il grafo **Orbite** al titolo **Resina** e conserva la cornice originale. Orbite è leggermente più grande e spostato verso destra. I dieci effetti hanno sfere viola illuminate da un’unica direzione. La sfera centrale è bianca e la dicitura VFX Syntech è centrata sotto di essa. Il titolo riprende i colori del marchio nella barra superiore, con il ciclo originale di sei secondi.
 
 ## Confronti a grandezza intera
 
@@ -14,7 +14,7 @@ Ogni link apre un PNG da 2048 × 1190. I tre confronti di ciascuna famiglia part
 | --- | --- | --- |
 | [1 · Argento](anteprime/cornice-1-argento.png) · rilievi più incisi | [1 · Pianeti](anteprime/grafo-1-pianeti.png) · meteoriti viola e impulsi radiali | [1 · Lacca](anteprime/titolo-1-lacca.png) · riflesso stretto e ombra laterale |
 | [2 · Ambra](anteprime/cornice-2-ambra.png) · alte luci più calde | [2 · Sfera](anteprime/grafo-2-sfera.png) · rete in prospettiva che ruota sull’asse X | [2 · Resina](anteprime/titolo-2-resina.png) · superficie convessa e colori della barra |
-| [3 · Petrolio](anteprime/cornice-3-petrolio.png) · ciano più profondo | [3 · Orbite](anteprime/grafo-3-orbite.png) · tre traiettorie attorno al nucleo | [3 · Cromo](anteprime/titolo-3-cromo.png) · riflessi di studio più contrastati |
+| [3 · Petrolio](anteprime/cornice-3-petrolio.png) · ciano più profondo | [3 · Orbite](anteprime/grafo-3-orbite.png) · tre traiettorie attorno al nucleo e undici sfere illuminate | [3 · Cromo](anteprime/titolo-3-cromo.png) · riflessi di studio più contrastati |
 
 ## Provare il movimento
 

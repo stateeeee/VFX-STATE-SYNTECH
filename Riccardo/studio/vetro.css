@@ -19,9 +19,9 @@
   --rv-violet-ink: #d9c2ff;
   --rv-status-ink: #92f4ae;
   --rv-online: #12cd68;
-  --rv-node-hi: #85818a;
-  --rv-node-mid: #1e1d21;
-  --rv-node-lo: #37343b;
+  --rv-node-hi: #a9a5ac;
+  --rv-node-mid: #222124;
+  --rv-node-lo: #373538;
   --rv-node-edge: #939095;
   --rv-window: 29 28 30;
   --rv-pill-edge: #706f72;
@@ -30,6 +30,9 @@
     inset 1px 1px 1px rgb(var(--rv-hi) / .44),
     inset -1px -1px 1px rgb(var(--rv-hi) / .12);
   --rv-face: linear-gradient(153deg, rgb(var(--rv-hi) / .20), transparent 38%, rgb(var(--rv-hi) / .025) 77%, rgb(var(--rv-hi) / .10));
+  --rv-button: linear-gradient(145deg, rgb(var(--rv-hi) / .18), transparent 37%),
+    linear-gradient(0deg, rgb(var(--rv-hi) / .08), transparent 23%),
+    rgb(var(--rv-pane) / .6);
   --rv-glass:
     var(--rv-face),
     linear-gradient(rgb(var(--rv-pane) / .24), rgb(var(--rv-pane) / .18));
@@ -61,8 +64,9 @@
    is masked down to the perimeter and uses the same clockwise turn as Hydrogen. */
 [data-riccardo] .syn-cage [data-testid^="effect-card-"] {
   isolation: isolate;
-  background: var(--rv-glass);
-  box-shadow: var(--rv-rim-shadow);
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
 }
 
 /* Keep the original photographic cover above a clear glass plate. */
@@ -81,33 +85,37 @@
 
 [data-riccardo] .syn-cage [data-testid^="effect-card-"] > span {
   z-index: 1;
-  color: var(--rv-muted);
+  color: color-mix(in srgb, var(--rv-muted) 77%, #4c494b);
 }
 
 [data-riccardo] .syn-cage [data-testid^="effect-card-"]::before {
   z-index: 1;
-  box-shadow:
-    inset 0 -1px 0 rgb(var(--rv-hi) / .23),
-    inset -1px 0 0 rgb(var(--rv-hi) / .23);
-  background: radial-gradient(ellipse 83% 43% at 20% -7%, rgb(var(--rv-hi) / .18), transparent 82%);
+  background:
+    radial-gradient(ellipse 76% 24px at 17% -1px, rgb(var(--rv-hi) / .15), transparent 82%),
+    radial-gradient(ellipse 80% 45% at 7% 110%, rgb(var(--rv-hi) / .04), transparent);
 }
 
 [data-riccardo] .syn-cage.syn-day [data-testid^="effect-card-"]::before {
-  box-shadow: var(--rv-bevel);
-  background: radial-gradient(ellipse 75% 50% at 0 0, rgb(var(--rv-hi) / .8), transparent 64%);
+  background: radial-gradient(ellipse 76% 24px at 17% -1px, rgb(var(--rv-hi) / .85), transparent 82%),
+    linear-gradient(145deg, #fff9, #f5eee661);
 }
 
 [data-riccardo] .syn-cage [data-testid^="effect-card-"]::after {
   z-index: 2;
-  padding: 1.3px;
+  inset: 0;
+  padding: 1px;
   background: conic-gradient(from var(--riccardo-rim-turn),
-    rgb(var(--rv-hi) / .98), rgb(var(--rv-hi) / .8) 30deg, rgb(var(--rv-hi) / .16) 80deg,
-    transparent 122deg, transparent 302deg, rgb(var(--rv-hi) / .33) 335deg, rgb(var(--rv-hi) / .98));
+    #fbf9f6 0deg, #b4b2b0 28deg, #53514f 63deg, #232323 104deg,
+    #383737 142deg, #858483 206deg, #464646 253deg, #262627 302deg, #686766 337deg, #fbf9f6 360deg);
   mask: linear-gradient(#fff 0 0) content-box exclude, linear-gradient(#fff 0 0);
-  opacity: .90;
+  opacity: 1;
 }
 
-@media (prefers-reduced-motion: no-preference) {
+[data-riccardo] .syn-cage.syn-day [data-testid^="effect-card-"]::after {
+  background: conic-gradient(from var(--riccardo-rim-turn), #fff 0deg, #dedbd8 54deg, #ada8a3 170deg, #f6f3ef 240deg, #fff);
+}
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
   [data-riccardo] .syn-cage [data-testid^="effect-card-"]:hover::after {
     opacity: .94;
     animation: riccardo-rim-clockwise 2.4s linear infinite;
@@ -131,7 +139,7 @@
   padding: 1px 7px;
   border: 1px solid var(--rv-pill-edge);
   border-radius: 6px;
-  background: var(--rv-glass);
+  background: var(--rv-button);
   box-shadow: var(--rv-bevel), var(--rv-rim-shadow);
 }
 
@@ -185,12 +193,13 @@
 [data-riccardo] .syn-cage [data-testid="ai-active-card"],
 [data-riccardo] .syn-cage form:has([data-testid="ai-key-input"]) {
   background:
-    radial-gradient(ellipse 76% 62% at 8% -6%, rgb(165 110 237 / .29), transparent 78%),
-    radial-gradient(ellipse 82% 50% at 94% 110%, rgb(137 80 202 / .20), transparent 84%),
-    rgb(12 10 14 / .34);
-  border-color: #573479;
-  box-shadow: inset 1px 1px 1px rgb(202 158 255 / .55),
-    inset -1px -1px 1px rgb(164 107 242 / .46), var(--rv-rim-shadow);
+    radial-gradient(ellipse 76% 38% at 12% -2%, rgb(159 98 220 / .36), transparent 79%),
+    radial-gradient(ellipse 78% 30% at 93% 103%, rgb(134 72 207 / .26), transparent 83%),
+    rgb(19 10 28 / .50);
+  border-color: #604189;
+  border-top-color: #825aab;
+  border-bottom-color: #7243a5;
+  box-shadow: inset .5px .5px 1px rgb(200 150 250 / .38), 0 1px 2px #170d23;
 }
 
 [data-riccardo] .syn-cage.syn-day [data-testid="ai-active-card"],
@@ -204,8 +213,9 @@
 
 [data-riccardo] .syn-cage div:has(> [data-testid="ai-key-input"]),
 [data-riccardo] .syn-cage div:has(> [data-testid="ai-key-masked"]),
-[data-riccardo] .syn-cage [data-testid="ai-active-card"] div:has(+ [data-testid="ai-model-button"]) {
-  background: var(--rv-face), linear-gradient(rgb(var(--rv-window) / .46), rgb(var(--rv-window) / .31));
+[data-riccardo] .syn-cage [data-testid="ai-active-card"] .flex:has(> [data-testid="ai-model-button"]) > div {
+  background: radial-gradient(ellipse 83% 98% at 0 0, rgb(var(--rv-hi) / .18), transparent 79%),
+    linear-gradient(165deg, rgb(var(--rv-window) / .70), rgb(var(--rv-window) / .82));
   border-color: var(--rv-pill-edge);
   box-shadow: var(--rv-bevel), var(--rv-rim-shadow);
 }
@@ -229,7 +239,8 @@
 }
 
 [data-riccardo] .syn-cage [data-testid="ai-model-button"] {
-  background: var(--rv-face), rgb(var(--rv-window) / .46);
+  background: radial-gradient(ellipse 93% 86% at -5% 0, rgb(var(--rv-hi) / .18), transparent 86%),
+    linear-gradient(160deg, rgb(var(--rv-window) / .83), rgb(var(--rv-window) / .91));
   color: var(--rv-ink);
   box-shadow: var(--rv-bevel);
 }
@@ -252,7 +263,7 @@
 /* Nodal: only the node faces and bevels get paint. Rectangles representing
    the axis, ports, traces and interaction affordances keep their SVG styles. */
 [data-riccardo] .syn-cage [data-testid="nodal-add"] {
-  background: var(--rv-glass);
+  background: var(--rv-button);
   border-color: var(--rv-pill-edge);
   box-shadow: var(--rv-bevel), var(--rv-rim-shadow);
 }
@@ -263,7 +274,7 @@
   [data-testid^="nodal-node-"] > g > rect[rx="9"]
 ) {
   fill: url("#riccardo-node-glass");
-  stroke: var(--rv-node-edge);
+  stroke: url("#riccardo-node-edge") var(--rv-node-edge);
   filter: url("#riccardo-node-bevel");
 }
 
@@ -281,8 +292,9 @@
 [data-riccardo] .syn-cage [data-testid^="audio-meter-track"] {
   isolation: isolate;
   border: 1px solid var(--rv-pill-edge);
-  border-top-color: rgb(var(--rv-hi) / .9);
-  box-shadow: inset 1px 0 0 rgb(var(--rv-hi) / .32);
+  border-top-color: rgb(var(--rv-hi) / .87);
+  border-left-color: rgb(var(--rv-hi) / .68);
+  box-shadow: 0 0 2px rgb(var(--rv-hi) / .2);
   background:
     linear-gradient(90deg, rgb(var(--rv-hi) / .33), rgb(var(--rv-hi) / .09) 30%,
       transparent 55%, rgb(var(--rv-lo) / .30) 77%, rgb(var(--rv-hi) / .32)),
@@ -296,8 +308,9 @@
   z-index: 1;
   pointer-events: none;
   border-radius: inherit;
-  box-shadow: inset 1px 0 0 rgb(var(--rv-hi) / .49), inset -1px 0 1px rgb(var(--rv-hi) / .26);
-  background: linear-gradient(90deg, transparent 12%, rgb(var(--rv-hi) / .14) 23%, transparent 47%);
+  background:
+    linear-gradient(90deg, rgb(236 250 255 / .44), transparent 29%, transparent 68%, rgb(255 240 230 / .26)),
+    linear-gradient(0deg, rgb(var(--rv-hi) / .24), transparent 3%, transparent 95%, rgb(var(--rv-hi) / .28));
 }
 
 [data-riccardo] .syn-cage [data-testid^="audio-meter-track"][data-clip="true"] {
@@ -306,13 +319,16 @@
 
 /* A polished shoulder refracts the actual pixels already painted behind it.
    The central aperture is cut out of the lens. Its type and artwork stay sharp. */
-[data-riccardo] .ric-optic-host { position: relative; }
+[data-riccardo] :is(.ric-optic-host, .ric-optic-anchor) { position: relative; }
+[data-riccardo] .ric-optic-face { z-index: 1; }
 [data-riccardo] .ric-lens {
   display: block;
   position: absolute;
-  inset: 0;
-  z-index: 2;
-  border-radius: inherit;
+  inset: auto;
+  z-index: 0;
+  margin: 0 !important;
+  border: 0;
+  box-sizing: border-box;
   padding: var(--ric-optical-width, 4px);
   pointer-events: none;
   -webkit-backdrop-filter: var(--ric-optical-filter, none);
@@ -321,6 +337,4 @@
 }
 [data-riccardo] .ric-node-lens {
   inset: auto;
-  box-shadow: inset .7px .7px .5px rgb(var(--rv-hi) / .64),
-    inset -.8px -.8px .8px rgb(var(--rv-hi) / .18);
 }
