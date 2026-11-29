@@ -1,0 +1,11 @@
+html[data-riccardo][data-cornice="argento"] img[data-testid="cage-frame"] {
+  filter: saturate(0.74) brightness(1.03) contrast(1.09);
+}
+
+html[data-riccardo][data-cornice="ambra"] img[data-testid="cage-frame"] {
+  filter: sepia(0.15) saturate(0.94) brightness(1.13) contrast(0.98);
+}
+
+html[data-riccardo][data-cornice="petrolio"] img[data-testid="cage-frame"] {
+  filter: hue-rotate(-15deg) saturate(0.87) brightness(0.97) contrast(1.06);
+}
