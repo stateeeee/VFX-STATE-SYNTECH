@@ -1,5 +1,25 @@
 # VFX Syntech · Studio di Riccardo
 
+## Brain Graph e Violet LED
+
+Le tre schermate mostrano la stessa homepage allo stesso istante del battito. Cambiano l'opacità e l'intensità delle ombre delle undici sfere.
+
+| Opzione | Sfere degli effetti | Nucleo | Screenshot |
+| --- | ---: | ---: | --- |
+| A · Più piena | 91% | 94% | [Apri A](anteprime/brain-led/A.png) |
+| B · Intermedia | 79% | 86% | [Apri B](anteprime/brain-led/B.png) |
+| C · Più trasparente | 66% | 76% | [Apri C](anteprime/brain-led/C.png) |
+
+[Registrazione della homepage · opzione B · 5 secondi](anteprime/brain-led/brain-graph-5s.mp4)
+
+Il nucleo è circa un quarto più grande delle sfere degli effetti a riposo. A ogni doppio battito, il LED viola si accende per un istante e i segnali raggiungono i dieci effetti lungo i collegamenti di Orbite.
+
+Per provare l'interazione, avvia il server dello Studio descritto più sotto. [Apri A](http://127.0.0.1:5199/Riccardo/?brain=a) · [Apri B](http://127.0.0.1:5199/Riccardo/?brain=b) · [Apri C](http://127.0.0.1:5199/Riccardo/?brain=c)
+
+L'app nel branch si apre con B. Il parametro `?brain=a` o `?brain=c` permette di verificare anche le altre opzioni nella homepage dell'app. I due riferimenti HTML guidano il doppio bordo viola del canvas, il divisore animato e l'indicatore di apertura delle sezioni nel Lab e in tutti e dieci gli effetti.
+
+## Studio precedente
+
 [Apri la proposta completa di notte](anteprime/01-selezione-notte.png) · [Aprila di giorno](anteprime/00-giorno.png)
 
 [![VFX Syntech, proposta notturna](anteprime/01-selezione-notte.png)](anteprime/01-selezione-notte.png)
