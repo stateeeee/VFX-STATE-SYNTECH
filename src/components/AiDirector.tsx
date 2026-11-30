@@ -976,7 +976,7 @@ function RoleChat({ role, visible, turns, boxRef, composer, detail, children }: 
                 <span className="sr-only">You</span>
                 <p>{turn.prompt}</p>
               </div>
-              {turn.reply && (index !== detailedTurn || !detail || role === 'art_director') && (
+              {turn.reply && (
                 <div className="syn-gemini-message" data-failed={turn.failed || undefined}>
                   <span className="syn-gemini-speaker">{MODE_TITLE[role]}</span>
                   <p>{turn.reply}</p>
@@ -2220,7 +2220,6 @@ function AgentTab({ k, visible, surface, labRef, compSource, openEffectId, onOpe
             <div data-testid="ai-agent-result" data-stale={stale || undefined} className={k.card}>
               {stale && <span data-testid="ai-agent-stale" className={k.amber}>{STALE_LAB_TEXT}</span>}
               <div className={staleBody(stale)}>
-                <p className={k.text}>{out.result.plan.summary}</p>
                 {out.chainChange && (
                   <span data-testid="ai-agent-chain-change" className={k.sub}>
                     Chain: {chainLabel(out.chainChange.to)} (the Agent's choice, was {chainLabel(out.chainChange.from)}) · 2 requests
@@ -2494,7 +2493,6 @@ function OptimizerTab({ k, visible, surface, labRef, compSource, openEffectId, o
                     <span className={`${k.pillBase} ${verdictPill}`}>{out.result.verdict}</span>
                     <span className={k.label}>{out.checks.length - failed.length}/{out.checks.length} checks ok</span>
                   </div>
-                  <p className={k.text}>{out.result.summary}</p>
                   {failed.map((c) => (
                     <span key={c.id} className={k.amber}>{c.detail}</span>
                   ))}

@@ -1,8 +1,8 @@
 import React, { useRef, useEffect, useState } from 'react';
 import { ModuleConfig, ModuleId, SignalSource } from '../types';
 import {
-  coreBeat, drawGraphSphere, drawOrbitPulse, drawOrbitRoute, drawPlanetOrbit, GRAPH_MATERIAL,
-  graphLoopPhase, graphPose, graphTransform, orbitArrival, orbitRoute, planetAngle, planetOrbit, planetPoint, planetPointerOffset,
+  coreBeat, drawGraphSphere, drawOrbitPulse, drawPlanetOrbit, GRAPH_MATERIAL,
+  graphLoopPhase, graphTransform, orbitArrival, planetOrbit, planetPosition,
 } from './brainGraphAppearance';
 
 interface VfxCanvasProps {
@@ -38,7 +38,6 @@ interface GraphNode {
   pulsePhase: number;
   isPurple?: boolean;
   hubIndex?: number;
-  orbitalNudge?: number;
   planet?: GraphNode;
 }
 
@@ -292,7 +291,6 @@ export default function VfxCanvas({
       const ringR = Math.max(36, Math.min(h * 0.30, w * 0.24));
       ringRadius = ringR;
       // Add central master core node representing the root index.md / Obsidian Vault main core
-      const coreIdx = 0;
       nodes.push({
         id: 'system_core',
         label: 'VFX SYNTECH',
@@ -312,9 +310,8 @@ export default function VfxCanvas({
 
       // Create primary hubs
       hubModules.forEach((hub, i) => {
-        const orbit = planetOrbit(ringR, 0, i);
-        const angle = planetAngle(0, i, nHubs);
-        const { x: hx, y: hy } = planetPoint({ x: cx, y: cy }, orbit, angle);
+        const orbit = planetOrbit(ringR, i);
+        const { x: hx, y: hy } = planetPosition({ x: cx, y: cy }, orbit, 0, i, nHubs);
         const hubIdx = nodes.length;
         // satellites fan out AWAY from the core (the real outward direction from the core)
         const outAngle = Math.atan2(hy - cy, hx - cx);
@@ -336,12 +333,6 @@ export default function VfxCanvas({
           glow: ACCENT,
           pulseSpeed: 0.03 + i * 0.005,
           pulsePhase: Math.random() * Math.PI,
-        });
-
-        // Link Hub to Central Core
-        edges.push({
-          source: coreIdx,
-          target: hubIdx,
         });
 
         // Generate satellite clusters branching out from this hub
@@ -449,7 +440,8 @@ export default function VfxCanvas({
 
     const render = (now: number) => {
       frameCount++;
-      const dt = Math.min(0.08, Math.max(0, (now - previousTime) / 1000));
+      const frameSeconds = Math.max(0, (now - previousTime) / 1000);
+      const dt = Math.min(0.08, frameSeconds);
       previousTime = now;
       const w = canvas.width / window.devicePixelRatio;
       const h = canvas.height / window.devicePixelRatio;
@@ -548,40 +540,33 @@ export default function VfxCanvas({
       const amplitudeFactor = (audioBuffer[10] || 0) / 255.0; // 0.0 to 1.0
 
       const motion = !reducedMotion.matches;
-      if (motion) elapsed += dt;
+      if (motion) elapsed += frameSeconds;
       const motionTime = motion ? elapsed : 0;
       const phase = graphLoopPhase(motionTime);
       const beat = coreBeat(motionTime);
-      const pose = graphPose(motionTime, ringRadius);
       const cx = w * CORE_X;
       const cy = h / 2;
       // Use an elapsed-time envelope for the pointer, so relaxation feels the
       // same on a slow display and on a high refresh rate display.
       const blend = motion ? 1 - Math.exp(-dt * 8) : 1;
       const center = nodes[0];
-      const lanes = Array.from({ length: 3 }, (_, i) => planetOrbit(ringRadius, motionTime, i));
+      center.x = cx;
+      center.y = cy;
+      const lanes = Array.from({ length: 3 }, (_, i) => planetOrbit(ringRadius, i));
       const hubCount = Math.max(1, modules.length);
-      const routes = new Map<GraphNode, ReturnType<typeof orbitRoute>>();
       const graphColor = (alpha: number) => ga(isDayMode ? alpha * 1.25 : alpha);
       for (const node of nodes) {
+        if (node === center) continue;
         if (node.hubIndex !== undefined) {
           const orbit = lanes[node.hubIndex % lanes.length];
-          const angle = planetAngle(motionTime, node.hubIndex, hubCount);
-          const target = motion ? planetPointerOffset(center, orbit, angle, mouseRef.current) : 0;
-          node.orbitalNudge = (node.orbitalNudge ?? 0) * (1 - blend) + target * blend;
-          const phase = angle + node.orbitalNudge;
-          const point = planetPoint(center, orbit, phase);
+          const point = planetPosition(center, orbit, motionTime, node.hubIndex, hubCount);
           node.x = point.x;
           node.y = point.y;
-          routes.set(node, orbitRoute(center, orbit, phase, node.hubIndex));
           continue;
         }
         let x = node.targetX;
         let y = node.targetY;
-        if (node === center) {
-          x = cx + pose.x;
-          y = cy + pose.y;
-        } else if (node.planet) {
+        if (node.planet) {
           const planet = node.planet;
           const startAngle = Math.atan2(planet.targetY - cy, planet.targetX - cx);
           const currentAngle = Math.atan2(planet.y - center.y, planet.x - center.x);
@@ -597,14 +582,13 @@ export default function VfxCanvas({
         const distance = Math.hypot(dx, dy);
         const reach = 78;
         const field = Math.max(0, 1 - distance / reach);
-        const strength = node === center ? 9 : 26;
-        const repel = motion ? strength * field * field / Math.max(18, distance) : 0;
+        const repel = motion ? 26 * field * field / Math.max(18, distance) : 0;
         node.offsetX += (dx * repel - node.offsetX) * blend;
         node.offsetY += (dy * repel - node.offsetY) * blend;
         node.x = x + node.offsetX;
         node.y = y + node.offsetY;
         const drift = Math.sin(phase * Math.max(1, Math.round(node.pulseSpeed * 145)) + node.pulsePhase);
-        node.size = motion && !node.moduleId && node !== nodes[0]
+        node.size = motion
           ? node.baseSize * (1.10 + 0.10 * drift) : node.baseSize;
       }
 
@@ -638,14 +622,9 @@ export default function VfxCanvas({
 
         const isActiveFilament = filamentHubId === activeModule;
 
-        const route = edge.source === 0 ? routes.get(tgtNode) : undefined;
-        if (route) {
-          drawOrbitRoute(ctx, route);
-        } else {
-          ctx.beginPath();
-          ctx.moveTo(srcNode.x, srcNode.y);
-          ctx.lineTo(tgtNode.x, tgtNode.y);
-        }
+        ctx.beginPath();
+        ctx.moveTo(srcNode.x, srcNode.y);
+        ctx.lineTo(tgtNode.x, tgtNode.y);
 
         if (isActiveFilament) {
           // Glow filaments bright gold on active module selection
@@ -663,7 +642,6 @@ export default function VfxCanvas({
         ctx.stroke();
 
         // Pulsing electric signal impulses traversing along the filaments (fade-in and fade-out smoothly, continuous flow)
-        if (route) return;
         if (!motion) return;
         if (isActiveFilament) {
           const travelProg = (motionTime / 1.25) % 1;
@@ -691,8 +669,8 @@ export default function VfxCanvas({
       // -------------------------------------------------------------
       // DRAW TRAVELING HEARTBEAT PULSES (White center with outer halo, smooth fade transitions)
       // -------------------------------------------------------------
-      for (const [planet, route] of routes) {
-        drawOrbitPulse(ctx, route, motionTime, planet.hubIndex!, graphColor, isDayMode);
+      for (let index = 0; index < modules.length; index++) {
+        drawOrbitPulse(ctx, center, lanes[index % lanes.length], motionTime, index, hubCount, graphColor);
       }
 
       // -------------------------------------------------------------

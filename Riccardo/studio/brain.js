@@ -1,6 +1,6 @@
 import {
-  coreBeat, drawGraphSphere, drawOrbitPulse, drawOrbitRoute, drawPlanetOrbit, graphLoopPhase, graphPose,
-  orbitArrival, orbitRoute, ORBITS, orbitRelay, planetAngle, planetOrbit, planetPoint, planetPointerOffset,
+  coreBeat, drawGraphSphere, drawOrbitPulse, drawPlanetOrbit, graphLoopPhase,
+  orbitArrival, ORBITS, orbitRelay, planetOrbit, planetPosition,
 } from '../../src/components/brainGraphAppearance';
 
 const TAU = 2 * Math.PI;
@@ -318,12 +318,7 @@ function drawOrbite(ctx, center, hubs, radius, time, color, day, lanes) {
   if (lanes) {
     for (const orbit of lanes) drawPlanetOrbit(ctx, center, orbit, color);
     for (const hub of hubs) {
-      const route = orbitRoute(center, hub.orbit, hub.orbitalAngle, hub.index);
-      drawOrbitRoute(ctx, route);
-      ctx.strokeStyle = color(0.25);
-      ctx.lineWidth = 0.65;
-      ctx.stroke();
-      drawOrbitPulse(ctx, route, time, hub.index, color, day);
+      drawOrbitPulse(ctx, center, lanes[hub.index % lanes.length], time, hub.index, hubs.length, color);
     }
     return;
   }
@@ -556,7 +551,6 @@ export function mountBrain(canvas, variant, { day = false, animate = true, getWi
   const makeOffset = () => ({ x: 0, y: 0, vx: 0, vy: 0 });
   const sphere = variant === 'sfera' ? sphereNetwork() : null;
   const offsets = labels.map(makeOffset);
-  const orbitNudges = labels.map(() => 0);
   const satelliteOffsets = clusters.map((cluster) => cluster.map(makeOffset));
   let targets = [];
   const labelPositions = [];
@@ -583,11 +577,8 @@ export function mountBrain(canvas, variant, { day = false, animate = true, getWi
     const radius = orbital && material
       ? Math.max(36, Math.min(height * .30, width * .24))
       : Math.max(50, Math.min(verticalLimit, width - center.x - Math.min(105, width * 0.1), center.x * .62));
-    const lanes = orbital && material ? Array.from({ length: 3 }, (_, i) => planetOrbit(radius, time, i)) : null;
-    const pose = lanes ? graphPose(time, radius) : { x: 0, y: 0 };
+    const lanes = orbital && material ? Array.from({ length: 3 }, (_, i) => planetOrbit(radius, i)) : null;
     const phase = lanes ? graphLoopPhase(time) : 0;
-    center.x += pose.x;
-    center.y += pose.y;
     const coreRadius = clamp(radius * 0.22, 19, 37);
     const reach = clamp(radius * 0.59, 47, 97);
     const leanTarget = interactive && pointer.active ? clamp((pointer.y - center.y) / height, -0.5, 0.5) * 0.35 : 0;
@@ -604,16 +595,9 @@ export function mountBrain(canvas, variant, { day = false, animate = true, getWi
         Math.sin(phi),
       );
       const orbit = lanes?.[i % lanes.length];
-      let orbitalAngle;
       let hub;
       if (orbit) {
-        const initialPhase = planetAngle(time, i, labels.length);
-        if (interactive) {
-          const target = pointer.active ? planetPointerOffset(center, orbit, initialPhase, pointer) : 0;
-          orbitNudges[i] += (target - orbitNudges[i]) * (1 - Math.exp(-steps * 0.11));
-        }
-        orbitalAngle = initialPhase + (interactive ? orbitNudges[i] : 0);
-        hub = { ...planetPoint(center, orbit, orbitalAngle), depth: 0 };
+        hub = { ...planetPosition(center, orbit, time, i, labels.length), depth: 0 };
         angle = Math.atan2(hub.y - center.y, hub.x - center.x);
       } else {
         hub = variant === 'sfera' ? projectHub(angle, latitude)
@@ -639,7 +623,7 @@ export function mountBrain(canvas, variant, { day = false, animate = true, getWi
         const depthScale = variant === 'sfera' ? 0.84 + point.depth * 0.28 : 1;
         return { ...point, size: seedPoint.size * spread * depthScale, parent: seedPoint.parent, phase: i * 4 + j };
       });
-      return { ...hub, angle, label, index: i, satellites, orbit, orbitalAngle };
+      return { ...hub, angle, label, index: i, satellites };
     });
     if (variant === 'pianeti') drawPianeti(ctx, center, hubs, radius, time, color, day);
     if (orbital) drawOrbite(ctx, center, hubs, radius, time, color, day, lanes);

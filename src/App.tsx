@@ -30,7 +30,7 @@ import AudioMeter, { capturedSource, engineSource, heroSource, type MeterSource 
 import type { AudioEngine } from './engine/AudioEngine';
 import { gelMaterialTile } from './lib/gelTexture';
 import { Panel, PanelGroup, PanelResizeHandle } from 'react-resizable-panels';
-import { HOLES, DAY_BACKDROPS, VIDEO_BOX, CAGE_BED, CAGE_SURFACE, cageBox, cagePlane } from './cage/cage';
+import { HOLES, DAY_BACKDROPS, METER_BACKDROP, VIDEO_BOX, CAGE_BED, CAGE_SURFACE, cageBox, cagePlane } from './cage/cage';
 import { GEMINI_MODEL_DEFAULT, MODULE_IDS, type AiErrorKind, type GeminiChoice, type KeyResponse, type LabHandle, type StatusResponse } from './ai/contract';
 import { AiError, aiGet, forgetChoice, forgetKey, getStoredChoice, getStoredKey, isHostRefusal, storeKey, validateKey } from './ai/client';
 
@@ -887,6 +887,8 @@ export default function App() {
       {isDayMode && DAY_BACKDROPS.map((b, i) => (
         <div key={i} aria-hidden data-testid="cage-backdrop" style={{ ...cagePlane(b, 1), background: CAGE_SURFACE }} />
       ))}
+
+      <div aria-hidden className="audio-meter-backdrop" style={cagePlane(METER_BACKDROP, 1)} />
 
       {/* The bottom-right corner: the raw-video reference, the permanent A/B
           against the processed hero. One plane behind the cage — the cage itself

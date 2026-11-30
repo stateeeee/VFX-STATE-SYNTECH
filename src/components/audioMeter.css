@@ -1,24 +1,19 @@
-.audio-meter-well {
-  position: relative;
-  isolation: isolate;
+/* The mask is feathered inwards from the meter opening in cage.webp. */
+.audio-meter-backdrop {
+  background: radial-gradient(ellipse at 48% 53%, #292631 4%, #17161e 64%, #100f15);
+  mask: url('/assets/meter-opening-mask.png') center / 100% 100% no-repeat;
 }
 
-.audio-meter-well::before {
-  content: '';
-  position: absolute;
-  inset: -4% -62%;
-  z-index: -1;
-  background: radial-gradient(ellipse at center, rgb(35 35 35 / 58%) 10%, transparent 69%);
-  pointer-events: none;
+.syn-day .audio-meter-backdrop {
+  background: radial-gradient(ellipse at 48% 53%, #e7e3ea, #bbb6c3 70%, #96909d);
 }
 
 .audio-meter-track {
   isolation: isolate;
-  opacity: .97;
-  border: 1px solid rgb(184 184 184 / 43%);
-  background: linear-gradient(90deg, #141414, #3a3a3a 36%, #2c2c2c 70%, #111);
-  box-shadow: inset 1px 0 rgb(227 227 227 / 20%), inset -1px 0 rgb(9 9 9 / 62%),
-    0 3px 8px rgb(0 0 0 / 72%);
+  border: 1px solid rgb(184 184 184 / 25%);
+  background: linear-gradient(90deg, #16161a, #3a393e 39%, #302f34 71%, #151519);
+  box-shadow: inset 1px 0 rgb(227 227 227 / 11%), inset -1px 0 rgb(9 9 9 / 52%),
+    0 2px 5px rgb(0 0 0 / 30%);
 }
 
 .audio-meter-fill {
@@ -37,16 +32,11 @@
 }
 
 .audio-meter-track[data-hot='true'] {
-  opacity: 1;
   box-shadow: 0 0 8px rgb(186 186 186 / 22%), inset 0 0 3px rgb(0 0 0 / 75%);
 }
 
 .audio-meter-track[data-clip='true'] {
   border-color: rgb(239 68 68 / 62%);
-}
-
-.syn-day .audio-meter-well::before {
-  background: radial-gradient(ellipse at center, rgb(68 68 68 / 24%), transparent 69%);
 }
 
 .syn-day .audio-meter-track {

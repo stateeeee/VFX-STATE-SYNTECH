@@ -73,7 +73,9 @@ export function cagePlane(r: Hole, zIndex: number): CSSProperties {
 }
 
 /** The openings that host a panel: by day each one gets its own ivory backdrop. */
-export const DAY_BACKDROPS: Hole[] = Object.values(HOLES.boxes);
+const { meter, ...dayPanels } = HOLES.boxes;
+export const DAY_BACKDROPS: Hole[] = Object.values(dayPanels);
+export const METER_BACKDROP: Hole = meter;
 
 /** The bottom-right corner opening — the raw-video reference. Lit whole by day. */
 export const VIDEO_BOX: Hole = HOLES.videoBoxes[0];

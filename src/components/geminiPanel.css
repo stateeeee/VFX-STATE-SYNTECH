@@ -11,9 +11,13 @@
 
 .syn-gemini-panel {
   --gemini-bg: #04020a;
-  --gemini-glass: radial-gradient(ellipse at 50% 0%, #1b1727, transparent 75%), #0d0a15;
+  --gemini-incoming: #301d4c;
+  --gemini-incoming-ink: #f2eaff;
+  --gemini-incoming-accent: #d1b5ff;
+  --gemini-outgoing: #c3a8f5;
+  --gemini-outgoing-ink: #25133c;
+  --gemini-outgoing-edge: #7244b2;
   --gemini-edge: #4c435c;
-  --gemini-ink: #e6e6ec;
   --gemini-muted: #b0a8bc;
   --gemini-accent: #b79cff;
   --gemini-active-edge: #a98bef;
@@ -21,9 +25,7 @@
 
 .syn-gemini-panel[data-theme="day"] {
   --gemini-bg: #fbfaf7;
-  --gemini-glass: linear-gradient(#fff, #f6f2fb);
   --gemini-edge: #cec4dc;
-  --gemini-ink: #2b2334;
   --gemini-muted: #645b70;
   --gemini-accent: #5b21b6;
   --gemini-active-edge: #8b61d3;
@@ -71,15 +73,15 @@
   border: 1px solid var(--gemini-edge);
   border-left: 2px solid var(--gemini-active-edge);
   border-radius: 3px 9px 9px 9px;
-  background: var(--gemini-glass);
-  color: var(--gemini-ink);
+  background: var(--gemini-incoming);
+  color: var(--gemini-incoming-ink);
   font-size: 10px;
   line-height: 1.45;
   overflow-wrap: anywhere;
 }
 .syn-gemini-message p { margin: 2px 0 0; white-space: pre-wrap; }
 .syn-gemini-speaker {
-  color: var(--gemini-accent);
+  color: var(--gemini-incoming-accent);
   font-size: 8px;
   font-weight: 700;
   letter-spacing: .11em;
@@ -89,10 +91,12 @@
   align-self: flex-end;
   max-width: 84%;
   padding: 7px 10px 7px 9px;
-  border-left: 1px solid var(--gemini-edge);
-  border-right: 2px solid var(--gemini-active-edge);
+  border-color: var(--gemini-outgoing-edge);
+  border-left-width: 1px;
+  border-right: 2px solid var(--gemini-outgoing-edge);
   border-radius: 9px 3px 9px 9px;
-  background: var(--gemini-glass);
+  background: var(--gemini-outgoing);
+  color: var(--gemini-outgoing-ink);
 }
 .syn-gemini-message-user p { margin: 0; }
 .syn-gemini-message[data-failed="true"] { border-left-color: #df676c; }

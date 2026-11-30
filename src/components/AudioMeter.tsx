@@ -294,7 +294,7 @@ export default function AudioMeter({ isDayMode, source }: AudioMeterProps) {
       data-live={live ? 'true' : 'false'}
     >
       {/* the pair of columns — centred in the opening, filling the space that is left */}
-      <div className="audio-meter-well flex-1 min-h-0 flex items-stretch justify-center gap-[5px]">
+      <div className="flex-1 min-h-0 flex items-stretch justify-center gap-[5px]">
         {([0, 1] as const).map((ch) => {
           const fillPx = Math.round(reading.level[ch] * trackPx);
           const holdPx = Math.round(reading.hold[ch] * trackPx);
