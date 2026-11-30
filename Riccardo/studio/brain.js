@@ -1,6 +1,6 @@
 import {
-  BEAT_IMPACTS, BEAT_SECONDS, drawGraphSphere, drawHeartbeatPulse, heartbeat,
-  hubPulseDuration, ORBITS, orbitRelay,
+  coreBeat, drawGraphSphere, drawOrbitPulse, drawOrbitRoute, graphPose,
+  orbitArrival, orbitRoute, ORBITS, orbitRelay,
 } from '../../src/components/brainGraphAppearance';
 
 const TAU = 2 * Math.PI;
@@ -314,9 +314,8 @@ function drawSatellites(ctx, hubs, variant, color, day, time, front) {
   });
 }
 
-function drawOrbite(ctx, center, hubs, radius, time, color, day, heartbeatOn) {
+function drawOrbite(ctx, center, hubs, radius, time, color, day, material, roll) {
   const speeds = [0.58, -0.43, 0.37];
-  const phase = time % BEAT_SECONDS;
   const onOrbit = (orbit, angle) => {
     const x = Math.cos(angle) * radius * orbit.major;
     const y = Math.sin(angle) * radius * orbit.minor;
@@ -326,31 +325,34 @@ function drawOrbite(ctx, center, hubs, radius, time, color, day, heartbeatOn) {
     };
   };
   hubs.forEach((hub, i) => {
-    const relay = orbitRelay(center, radius, hub.angle, i);
-    line(ctx, hub, relay, color(0.33));
-    line(ctx, relay, center, color(0.18));
-    dot(ctx, relay.x, relay.y, 1.28, color(0.80));
-    if (!heartbeatOn) return;
-    const duration = hubPulseDuration(i);
-    BEAT_IMPACTS.forEach((impact, beat) => {
-      const progress = (phase - impact) / duration;
-      drawHeartbeatPulse(ctx, center, hub, progress, beat ? 0.5 : 1, color, day, relay);
-    });
+    if (material) {
+      const route = orbitRoute(center, hub, radius, hub.angle - roll, i, roll);
+      drawOrbitRoute(ctx, route);
+      ctx.strokeStyle = color(0.25);
+      ctx.lineWidth = 0.65;
+      ctx.stroke();
+      drawOrbitPulse(ctx, route, time, i, color, day);
+    } else {
+      const relay = orbitRelay(center, radius, hub.angle, i);
+      line(ctx, hub, relay, color(0.33));
+      line(ctx, relay, center, color(0.18));
+      dot(ctx, relay.x, relay.y, 1.28, color(0.80));
+    }
   });
   ORBITS.forEach((orbit, i) => {
     ctx.setLineDash([2, 4]);
     ctx.beginPath();
-    ctx.ellipse(center.x, center.y, radius * orbit.major, radius * orbit.minor, orbit.tilt, Math.PI, TAU);
+    ctx.ellipse(center.x, center.y, radius * orbit.major, radius * orbit.minor, orbit.tilt + roll, Math.PI, TAU);
     ctx.strokeStyle = color(0.23);
     ctx.lineWidth = 0.8;
     ctx.stroke();
     ctx.setLineDash([]);
     ctx.beginPath();
-    ctx.ellipse(center.x, center.y, radius * orbit.major, radius * orbit.minor, orbit.tilt, 0, Math.PI);
+    ctx.ellipse(center.x, center.y, radius * orbit.major, radius * orbit.minor, orbit.tilt + roll, 0, Math.PI);
     ctx.strokeStyle = color(0.53);
     ctx.lineWidth = 0.85;
     ctx.stroke();
-    if (heartbeatOn) return;
+    if (material) return;
     const angle = time * speeds[i] + i * 2.4;
     for (let tail = 7; tail >= 1; tail--) {
       const point = onOrbit(orbit, angle - Math.sign(speeds[i]) * tail * 0.029);
@@ -422,12 +424,7 @@ function drawHubs(ctx, hubs, radius, variant, color, day, activeModule, material
       planet(ctx, hub.x, hub.y, size, hub.index, day);
     } else if (variant === 'orbite') {
       if (material) {
-        const phase = time % BEAT_SECONDS;
-        const duration = hubPulseDuration(hub.index);
-        const flash = Math.max(...BEAT_IMPACTS.map((impact, beat) => {
-          const arrival = phase - impact - duration;
-          return arrival < 0 ? 0 : Math.exp(-arrival * 5) * (beat ? 0.5 : 1);
-        }));
+        const flash = orbitArrival(time, hub.index);
         drawGraphSphere(ctx, hub, size * (1 + flash * 0.13), hub.index, material, day, flash);
       } else {
         shadeSphere(ctx, hub.x, hub.y, size, false, day);
@@ -451,7 +448,7 @@ function drawHubs(ctx, hubs, radius, variant, color, day, activeModule, material
   });
 }
 
-function drawLabels(ctx, center, hubs, radius, coreRadius, width, height, color, day, variant, obstacles) {
+function drawLabels(ctx, center, hubs, radius, coreRadius, width, height, color, day, variant, obstacles, previousPositions) {
   const fontSize = clamp(radius * 0.074, 8.5, 11.5);
   ctx.font = `600 ${fontSize}px "JetBrains Mono", monospace`;
   ctx.textAlign = 'center';
@@ -475,8 +472,12 @@ function drawLabels(ctx, center, hubs, radius, coreRadius, width, height, color,
       return !hubs.some((node) => node !== hub && Math.abs(x - node.x) < halfWidth + 6 &&
         Math.abs(y - node.y) < halfHeight + 6);
     };
-    let position;
+    const prior = previousPositions?.[hub.index];
+    let position = prior && fits(hub.x + prior.dx, hub.y + prior.dy)
+      ? { x: hub.x + prior.dx, y: hub.y + prior.dy, halfWidth, halfHeight, callout: prior.callout }
+      : undefined;
     for (const distance of [12, 22, 34, 49, 65, 84]) {
+      if (position) break;
       for (const offset of offsets) {
         const dx = Math.cos(direction + offset);
         const dy = Math.sin(direction + offset);
@@ -499,6 +500,9 @@ function drawLabels(ctx, center, hubs, radius, coreRadius, width, height, color,
         }
       }
     }
+    if (previousPositions) previousPositions[hub.index] = position
+      ? { dx: position.x - hub.x, dy: position.y - hub.y, callout: position.callout }
+      : null;
     taken.push(position ?? null);
     if (!position) return;
     const { x, y, callout } = position;
@@ -524,11 +528,15 @@ function spring(point, offset, pointer, reach, strength, steps) {
   const dy = point.y - pointer.y;
   const distance = Math.max(1, Math.hypot(dx, dy));
   const repel = pointer.active ? Math.max(0, 1 - distance / reach) * reach * strength : 0;
-  const friction = Math.pow(0.79, steps);
-  offset.vx = (offset.vx + (dx / distance * repel - offset.x) * 0.12 * steps) * friction;
-  offset.vy = (offset.vy + (dy / distance * repel - offset.y) * 0.12 * steps) * friction;
-  offset.x += offset.vx * steps;
-  offset.y += offset.vy * steps;
+  const iterations = Math.ceil(steps);
+  const dt = steps / iterations;
+  const friction = Math.pow(0.79, dt);
+  for (let i = 0; i < iterations; i++) {
+    offset.vx = (offset.vx + (dx / distance * repel - offset.x) * 0.12 * dt) * friction;
+    offset.vy = (offset.vy + (dy / distance * repel - offset.y) * 0.12 * dt) * friction;
+    offset.x += offset.vx * dt;
+    offset.y += offset.vy * dt;
+  }
   return { ...point, x: point.x + offset.x, y: point.y + offset.y };
 }
 
@@ -548,6 +556,7 @@ export function mountBrain(canvas, variant, { day = false, animate = true, getWi
   const offsets = labels.map(makeOffset);
   const satelliteOffsets = clusters.map((cluster) => cluster.map(makeOffset));
   let targets = [];
+  const labelPositions = [];
   let lean = 0;
   const color = (alpha) => day ? `rgba(97,48,156,${alpha})` : `rgba(180,136,248,${alpha})`;
   const start = view.performance.now();
@@ -569,6 +578,9 @@ export function mountBrain(canvas, variant, { day = false, animate = true, getWi
     const center = { x: width * (orbital ? .655 : .62), y: height / 2 };
     const verticalLimit = height * (orbital ? .352 : .33);
     const radius = Math.max(50, Math.min(verticalLimit, width - center.x - Math.min(105, width * 0.1), center.x * .62));
+    const pose = orbital && material ? graphPose(time, radius) : { x: 0, y: 0, roll: 0 };
+    center.x += pose.x;
+    center.y += pose.y;
     const coreRadius = clamp(radius * 0.22, 19, 37);
     const reach = clamp(radius * 0.59, 47, 97);
     const leanTarget = interactive && pointer.active ? clamp((pointer.y - center.y) / height, -0.5, 0.5) * 0.35 : 0;
@@ -576,7 +588,7 @@ export function mountBrain(canvas, variant, { day = false, animate = true, getWi
     const project = sphereProjection(center, radius, time, interactive ? lean : 0);
     const spread = clamp(radius / 128, 0.54, 1.18);
     const hubs = labels.map((label, i) => {
-      const angle = -Math.PI / 2 + i * TAU / labels.length;
+      const angle = -Math.PI / 2 + i * TAU / labels.length + pose.roll;
       const latitude = 0.56 * Math.sin(angle * 3 + 0.62);
       const projectHub = (theta, phi) => project(
         Math.cos(theta) * Math.cos(phi),
@@ -607,7 +619,7 @@ export function mountBrain(canvas, variant, { day = false, animate = true, getWi
       return { ...hub, angle, label, index: i, satellites };
     });
     if (variant === 'pianeti') drawPianeti(ctx, center, hubs, radius, time, color, day);
-    if (orbital) drawOrbite(ctx, center, hubs, radius, time, color, day, !!material);
+    if (orbital) drawOrbite(ctx, center, hubs, radius, time, color, day, material, pose.roll);
     if (sphere) {
       drawSphereLight(ctx, center, radius, day);
       drawSphereSpokes(ctx, center, hubs, time, color);
@@ -619,9 +631,9 @@ export function mountBrain(canvas, variant, { day = false, animate = true, getWi
     if (wiring?.chain?.length > 1 || wiring?.drag) drawWiring(ctx, hubs, wiring, radius, time, color);
     drawHubs(ctx, hubs, radius, variant, color, day, wiring?.activeModule, orbital ? material : null, time);
     if (orbital && material) {
-      const swell = heartbeat(time % BEAT_SECONDS);
-      const size = clamp(radius * 0.047, 3.5, 8.5) * 1.25 * (1 + swell * 0.15);
-      drawGraphSphere(ctx, center, size, -1, material, day, swell);
+      const beat = coreBeat(time);
+      const size = clamp(radius * 0.047, 3.5, 8.5) * 1.25 * beat.scale;
+      drawGraphSphere(ctx, center, size, -1, material, day, beat.light);
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillStyle = day ? '#49276b' : '#f5edff';
@@ -633,7 +645,7 @@ export function mountBrain(canvas, variant, { day = false, animate = true, getWi
       core(ctx, center.x, center.y, coreRadius, day, time, !orbital);
     }
     const obstacles = getObstacles?.() ?? [];
-    const boxes = drawLabels(ctx, center, hubs, radius, coreRadius, width, height, color, day, variant, obstacles);
+    const boxes = drawLabels(ctx, center, hubs, radius, coreRadius, width, height, color, day, variant, obstacles, orbital && material ? labelPositions : null);
     targets = hubs.map((hub, index) => ({
       id: ids[index], x: hub.x, y: hub.y, depth: hub.depth, label: boxes[index],
       occluded: Math.hypot(hub.x - center.x, hub.y - center.y) < coreRadius,

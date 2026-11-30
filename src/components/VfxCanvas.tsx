@@ -1,8 +1,8 @@
 import React, { useRef, useEffect, useState } from 'react';
 import { ModuleConfig, ModuleId, SignalSource } from '../types';
 import {
-  BEAT_IMPACTS, BEAT_SECONDS, drawGraphSphere, drawHeartbeatPulse, heartbeat,
-  hubPulseDuration, ORBITS, orbitRelay, sphereMaterial, type GraphPoint,
+  coreBeat, drawGraphSphere, drawOrbitPulse, drawOrbitRoute, GRAPH_MATERIAL,
+  graphPose, graphTransform, ORBITS, orbitArrival, orbitRoute,
 } from './brainGraphAppearance';
 
 interface VfxCanvasProps {
@@ -26,8 +26,8 @@ interface GraphNode {
   label?: string;
   x: number;
   y: number;
-  vx: number;
-  vy: number;
+  offsetX: number;
+  offsetY: number;
   targetX: number;
   targetY: number;
   size: number;
@@ -250,11 +250,8 @@ export default function VfxCanvas({
     const nodes: GraphNode[] = [];
     const edges: GraphEdge[] = [];
 
-    const material = sphereMaterial(window.location.search);
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
     const audioBuffer = new Uint8Array(128);
-    const beats: { sourceIdx: number; targetIdx: number; start: number; duration: number; strength: number }[] = [];
-    let nodeFlashIntensity = new Float32Array(0);
     let ringRadius = 0;
     let elapsed = 0;
     let previousTime = performance.now();
@@ -262,7 +259,6 @@ export default function VfxCanvas({
     const initializeGraph = (w: number, h: number) => {
       nodes.length = 0;
       edges.length = 0;
-      beats.length = 0;
 
       // the graph sits RIGHT of centre: the hero opening is wide, and the
       // wordmark occupies its left third
@@ -304,8 +300,8 @@ export default function VfxCanvas({
         label: 'VFX SYNTECH',
         x: cx,
         y: cy,
-        vx: 0,
-        vy: 0,
+        offsetX: 0,
+        offsetY: 0,
         targetX: cx,
         targetY: cy,
         size: 8.1 * scale,
@@ -331,10 +327,10 @@ export default function VfxCanvas({
           label: hub.name,
           hubIndex: i,
           hubAngle: angle,
-          x: hx + (Math.random() - 0.5) * 50 * fit,
-          y: hy + (Math.random() - 0.5) * 50 * fit,
-          vx: 0,
-          vy: 0,
+          x: hx,
+          y: hy,
+          offsetX: 0,
+          offsetY: 0,
           targetX: hx,
           targetY: hy,
           size: 6.5 * scale,
@@ -381,10 +377,10 @@ export default function VfxCanvas({
 
           nodes.push({
             id: `${hub.id}_sat_${s}`,
-            x: sx + (Math.random() - 0.5) * 20,
-            y: sy + (Math.random() - 0.5) * 20,
-            vx: 0,
-            vy: 0,
+            x: sx,
+            y: sy,
+            offsetX: 0,
+            offsetY: 0,
             targetX: sx,
             targetY: sy,
             size: sizeVal,
@@ -421,8 +417,8 @@ export default function VfxCanvas({
           id: `rogue_${r}`,
           x: rx,
           y: ry,
-          vx: 0,
-          vy: 0,
+          offsetX: 0,
+          offsetY: 0,
           targetX: rx,
           targetY: ry,
           size: (1.2 + Math.random() * 1.5) * baseScale,
@@ -433,7 +429,6 @@ export default function VfxCanvas({
           pulsePhase: Math.random() * Math.PI,
         });
       }
-      nodeFlashIntensity = new Float32Array(nodes.length);
     };
 
     // Trigger initial setup with reasonable defaults
@@ -554,113 +549,36 @@ export default function VfxCanvas({
       // Music amplitude impact factor
       const amplitudeFactor = (audioBuffer[10] || 0) / 255.0; // 0.0 to 1.0
 
-      // -------------------------------------------------------------
-      // CORE HEARTBEAT & ENERGETIC SIGNAL PROPAGATION SYSTEM
-      // -------------------------------------------------------------
       const motion = !reducedMotion.matches;
-      const previousElapsed = elapsed;
       if (motion) elapsed += dt;
-      const phase = elapsed % BEAT_SECONDS;
-      const coreSwell = motion ? heartbeat(phase) : 0;
-      const cycle = elapsed - phase;
-      if (motion) {
-        BEAT_IMPACTS.forEach((impact, beat) => {
-          const start = cycle + impact;
-          if (start <= previousElapsed || start > elapsed) return;
-          for (const edge of edges) {
-            if (edge.source !== 0) continue;
-            const hub = nodes[edge.target];
-            const duration = hubPulseDuration(hub.hubIndex ?? 0);
-            beats.push({ sourceIdx: 0, targetIdx: edge.target, start, duration, strength: beat === 0 ? 1 : 0.50 });
-          }
-        });
-      } else {
-        beats.length = 0;
-      }
-
-      // Iteration includes new satellite pulses even if a low frame rate lands
-      // beyond the hub arrival. Completed pulses are discarded in place.
-      let liveBeats = 0;
-      for (let read = 0; read < beats.length; read++) {
-        const beat = beats[read];
-        const arrival = beat.start + beat.duration;
-        if (arrival > elapsed) {
-          beats[liveBeats++] = beat;
-        } else {
-          nodeFlashIntensity[beat.targetIdx] = Math.max(nodeFlashIntensity[beat.targetIdx], beat.strength);
-          if (beat.sourceIdx === 0) {
-            for (const edge of edges) {
-              if (edge.source !== beat.targetIdx) continue;
-              beats.push({
-                sourceIdx: edge.source, targetIdx: edge.target,
-                start: arrival, duration: 0.31, strength: beat.strength * 0.56,
-              });
-            }
-          }
-        }
-      }
-      beats.length = liveBeats;
-
-      const decay = motion ? Math.exp(-dt * 5) : 0;
-      for (let i = 0; i < nodeFlashIntensity.length; i++) {
-        nodeFlashIntensity[i] *= decay;
-      }
-
-      // -------------------------------------------------------------
-      // PHYSICAL FORCE-DIRECTED SPRING PHYSICS LOOP
-      // -------------------------------------------------------------
-      // the graph sits RIGHT of centre: the hero opening is wide, and the
-      // wordmark occupies its left third
+      const motionTime = motion ? elapsed : 0;
+      const beat = coreBeat(motionTime);
+      const pose = graphPose(motionTime, ringRadius);
       const cx = w * CORE_X;
       const cy = h / 2;
-
-      // Update positions of central nodes
-      if (nodes.length > 0) {
-        nodes[0].targetX = cx;
-        nodes[0].targetY = cy;
-      }
-
-      // Gentle force directed spring loop
-      for (let i = 0; i < nodes.length; i++) {
-        const node = nodes[i];
-
-        // 1. Return to base target position using spring tension
-        const dx = node.targetX - node.x;
-        const dy = node.targetY - node.y;
-        node.vx += dx * 0.012;
-        node.vy += dy * 0.012;
-
-        // 2. Interactive mouse push / repeller field.
-        //    Hubs are click targets: they must not flee entirely, so we apply a weaker force to them.
-        const mdx = node.x - mouseRef.current.x;
-        const mdy = node.y - mouseRef.current.y;
-        const mdist = Math.hypot(mdx, mdy);
-        if (motion && mdist < 80) {
-          const isHub = !!node.moduleId || node.id === 'system_core';
-          const forceMult = isHub ? 0.62 : 1.5;
-          const repelForce = (1 - mdist / 80) * forceMult;
-          node.vx += (mdx / (mdist || 1)) * repelForce;
-          node.vy += (mdy / (mdist || 1)) * repelForce;
-        }
-
-        // 3. Audio vibration
-        if (motion) {
-          node.vx += (Math.random() - 0.5) * (amplitudeFactor * 0.8);
-          node.vy += (Math.random() - 0.5) * (amplitudeFactor * 0.8);
-        }
-
-        // Apply friction
-        node.vx *= 0.88;
-        node.vy *= 0.88;
-
-        // Step coordinates
-        node.x += node.vx;
-        node.y += node.vy;
-
-        // Pulsing dynamic node sizes
-        const pVal = Math.sin(frameCount * node.pulseSpeed + node.pulsePhase) * 0.35 + 0.65;
-        node.size = motion && !node.moduleId && i > 0
-          ? node.baseSize * (1 + pVal * 0.15 + amplitudeFactor * 0.35) : node.baseSize;
+      // Use an elapsed-time envelope for the pointer, so relaxation feels the
+      // same on a slow display and on a high refresh rate display.
+      const blend = motion ? 1 - Math.exp(-dt * 8) : 1;
+      for (const node of nodes) {
+        const backdrop = node.id.startsWith('rogue_');
+        const floating = backdrop ? { x: node.targetX - cx, y: node.targetY - cy }
+          : graphTransform({ x: node.targetX - cx, y: node.targetY - cy }, pose);
+        const x = cx + floating.x + (backdrop ? 0 : pose.x);
+        const y = cy + floating.y + (backdrop ? 0 : pose.y);
+        const dx = x - mouseRef.current.x;
+        const dy = y - mouseRef.current.y;
+        const distance = Math.hypot(dx, dy);
+        const reach = 78;
+        const field = Math.max(0, 1 - distance / reach);
+        const strength = node.moduleId || node.id === 'system_core' ? 19 : 32;
+        const repel = motion ? strength * field * field / Math.max(18, distance) : 0;
+        node.offsetX += (dx * repel - node.offsetX) * blend;
+        node.offsetY += (dy * repel - node.offsetY) * blend;
+        node.x = x + node.offsetX;
+        node.y = y + node.offsetY;
+        const drift = Math.sin(motionTime * node.pulseSpeed * 60 + node.pulsePhase);
+        node.size = motion && !node.moduleId && node !== nodes[0]
+          ? node.baseSize * (1.10 + 0.10 * drift) : node.baseSize;
       }
 
       // -------------------------------------------------------------
@@ -672,10 +590,10 @@ export default function VfxCanvas({
       canvas.style.cursor = isLinkDragging ? 'crosshair' : hoveredNodeIdx !== -1 ? 'pointer' : 'default';
 
       const center = nodes[0];
-      const relays = new Map<number, GraphPoint>();
+      const routes = new Map<number, ReturnType<typeof orbitRoute>>();
       for (const [index, node] of nodes.entries()) {
         if (node.hubIndex === undefined || node.hubAngle === undefined) continue;
-        relays.set(index, orbitRelay(center, ringRadius, node.hubAngle, node.hubIndex));
+        routes.set(index, orbitRoute(center, node, ringRadius, node.hubAngle, node.hubIndex, pose.roll));
       }
       // Same three Orbite trajectories as the study, with quieter back halves.
       for (const orbit of ORBITS) {
@@ -683,12 +601,12 @@ export default function VfxCanvas({
         ctx.setLineDash([2, 4]);
         ctx.strokeStyle = ga(isDayMode ? 0.30 : 0.23);
         ctx.beginPath();
-        ctx.ellipse(center.x, center.y, ringRadius * orbit.major, ringRadius * orbit.minor, orbit.tilt, Math.PI, Math.PI * 2);
+        ctx.ellipse(center.x, center.y, ringRadius * orbit.major, ringRadius * orbit.minor, orbit.tilt + pose.roll, Math.PI, Math.PI * 2);
         ctx.stroke();
         ctx.setLineDash([]);
         ctx.strokeStyle = ga(isDayMode ? 0.55 : 0.42);
         ctx.beginPath();
-        ctx.ellipse(center.x, center.y, ringRadius * orbit.major, ringRadius * orbit.minor, orbit.tilt, 0, Math.PI);
+        ctx.ellipse(center.x, center.y, ringRadius * orbit.major, ringRadius * orbit.minor, orbit.tilt + pose.roll, 0, Math.PI);
         ctx.stroke();
       }
 
@@ -712,11 +630,14 @@ export default function VfxCanvas({
 
         const isActiveFilament = filamentHubId === activeModule;
 
-        ctx.beginPath();
-        ctx.moveTo(srcNode.x, srcNode.y);
-        const relay = edge.source === 0 ? relays.get(edge.target) : undefined;
-        if (relay) ctx.lineTo(relay.x, relay.y);
-        ctx.lineTo(tgtNode.x, tgtNode.y);
+        const route = edge.source === 0 ? routes.get(edge.target) : undefined;
+        if (route) {
+          drawOrbitRoute(ctx, route);
+        } else {
+          ctx.beginPath();
+          ctx.moveTo(srcNode.x, srcNode.y);
+          ctx.lineTo(tgtNode.x, tgtNode.y);
+        }
 
         if (isActiveFilament) {
           // Glow filaments bright gold on active module selection
@@ -734,16 +655,10 @@ export default function VfxCanvas({
         ctx.stroke();
 
         // Pulsing electric signal impulses traversing along the filaments (fade-in and fade-out smoothly, continuous flow)
-        if (relay) {
-          ctx.fillStyle = ga(0.68);
-          ctx.beginPath();
-          ctx.arc(relay.x, relay.y, 1.25, 0, Math.PI * 2);
-          ctx.fill();
-          return;
-        }
+        if (route) return;
         if (!motion) return;
         if (isActiveFilament) {
-          const travelProg = (frameCount % 75) / 75;
+          const travelProg = (motionTime / 1.25) % 1;
           const px = srcNode.x + (tgtNode.x - srcNode.x) * travelProg;
           const py = srcNode.y + (tgtNode.y - srcNode.y) * travelProg;
           const alpha = Math.sin(travelProg * Math.PI); // Smooth organic sine envelope (0 -> 1 -> 0)
@@ -754,7 +669,7 @@ export default function VfxCanvas({
         } else if (filamentHubId) {
           // Desynchronize the ambient signals using a unique offset for each edge index
           const edgeOffset = (edge.source * 17 + edge.target * 31) % 110;
-          const travelProg = ((frameCount + edgeOffset) % 110) / 110;
+          const travelProg = ((motionTime * 60 + edgeOffset) % 110) / 110;
           const px = srcNode.x + (tgtNode.x - srcNode.x) * travelProg;
           const py = srcNode.y + (tgtNode.y - srcNode.y) * travelProg;
           const alpha = Math.sin(travelProg * Math.PI) * 0.5; // Smooth subtle glow
@@ -768,13 +683,8 @@ export default function VfxCanvas({
       // -------------------------------------------------------------
       // DRAW TRAVELING HEARTBEAT PULSES (White center with outer halo, smooth fade transitions)
       // -------------------------------------------------------------
-      for (const beat of beats) {
-        const primary = beat.sourceIdx === 0;
-        const progress = (elapsed - beat.start) / beat.duration;
-        const from = nodes[beat.sourceIdx];
-        const to = nodes[beat.targetIdx];
-        const relay = primary ? relays.get(beat.targetIdx) : undefined;
-        drawHeartbeatPulse(ctx, from, to, progress, beat.strength, ga, isDayMode, relay);
+      for (const [index, route] of routes) {
+        drawOrbitPulse(ctx, route, motionTime, nodes[index].hubIndex!, ga, isDayMode);
       }
 
       // -------------------------------------------------------------
@@ -808,7 +718,7 @@ export default function VfxCanvas({
         ctx.closePath();
         ctx.fill();
         // flowing signal dot
-        const flow = motion ? ((frameCount + ci * 30) % 60) / 60 : 0.5;
+        const flow = motion ? (motionTime + ci * 0.5) % 1 : 0.5;
         const fx = a.x + (b.x - a.x) * flow;
         const fy = a.y + (b.y - a.y) * flow;
         ctx.fillStyle = isDayMode ? `rgba(120, 80, 10, ${Math.sin(flow * Math.PI)})` : `rgba(255, 255, 255, ${Math.sin(flow * Math.PI)})`;
@@ -853,16 +763,16 @@ export default function VfxCanvas({
         
         // Highlight active cluster satellites
         const isSatelliteOfActive = (!!activeModule && node.id.startsWith(activeModule));
-        const flash = nodeFlashIntensity[i] || 0;
+        const flash = isHub ? orbitArrival(motionTime, node.hubIndex ?? 0) : 0;
 
-        const drawSize = node.size * (1 + (isSystemCore ? coreSwell * 0.15 : isHub ? flash * 0.13 : 0));
+        const drawSize = node.size * (isSystemCore ? beat.scale : 1 + flash * 0.13);
         ctx.save();
 
         if (isSystemCore || isHub) {
           const hovered = hoveredNodeIdx === i;
           const response = Math.min(1, flash + (hovered ? 0.55 : 0) + (isSelectedActive ? 0.22 : 0));
-          drawGraphSphere(ctx, node, drawSize, node.hubIndex ?? -1, material, isDayMode,
-            isSystemCore ? coreSwell : response);
+          drawGraphSphere(ctx, node, drawSize, node.hubIndex ?? -1, GRAPH_MATERIAL, isDayMode,
+            isSystemCore ? beat.light : response);
           if (hovered || isSelectedActive) {
             ctx.strokeStyle = ga(hovered ? 0.8 : 0.46);
             ctx.lineWidth = 0.8;
@@ -880,33 +790,10 @@ export default function VfxCanvas({
             baseColor = node.color || '#8b5cf6';
           }
           
-          if (flash > 0.005) {
-            // 1. Soft outer energy glow aura (grows and fades continuously with flash)
-            const glowSize = drawSize + flash * 5.0;
-            ctx.beginPath();
-            ctx.arc(node.x, node.y, glowSize, 0, Math.PI * 2);
-            ctx.fillStyle = node.isPurple ? `rgba(139, 92, 246, ${flash * 0.65})` : ga(flash * 0.65);
-            ctx.fill();
-
-            // 2. Draw standard base color dot
-            ctx.beginPath();
-            ctx.arc(node.x, node.y, drawSize, 0, Math.PI * 2);
-            ctx.fillStyle = baseColor;
-            ctx.fill();
-
-            // 3. Energetic core overlay — on the accent, not white (white is the
-            //    core's and the selected module's alone)
-            ctx.beginPath();
-            ctx.arc(node.x, node.y, drawSize, 0, Math.PI * 2);
-            ctx.fillStyle = ga(flash);
-            ctx.fill();
-          } else {
-            // Draw standard base color dot
-            ctx.beginPath();
-            ctx.arc(node.x, node.y, drawSize, 0, Math.PI * 2);
-            ctx.fillStyle = baseColor;
-            ctx.fill();
-          }
+          ctx.beginPath();
+          ctx.arc(node.x, node.y, drawSize, 0, Math.PI * 2);
+          ctx.fillStyle = baseColor;
+          ctx.fill();
         }
 
         // -------------------------------------------------------------

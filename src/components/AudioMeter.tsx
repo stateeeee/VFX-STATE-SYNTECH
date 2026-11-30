@@ -1,3 +1,4 @@
+import './audioMeter.css';
 import React, { useEffect, useRef, useState } from 'react';
 
 /* Stereo playback level meter for the left sidebar, read like a DAW / Premiere
@@ -293,7 +294,7 @@ export default function AudioMeter({ isDayMode, source }: AudioMeterProps) {
       data-live={live ? 'true' : 'false'}
     >
       {/* the pair of columns — centred in the opening, filling the space that is left */}
-      <div className="flex-1 min-h-0 flex items-stretch justify-center gap-[5px]">
+      <div className="audio-meter-well flex-1 min-h-0 flex items-stretch justify-center gap-[5px]">
         {([0, 1] as const).map((ch) => {
           const fillPx = Math.round(reading.level[ch] * trackPx);
           const holdPx = Math.round(reading.hold[ch] * trackPx);
@@ -302,9 +303,8 @@ export default function AudioMeter({ isDayMode, source }: AudioMeterProps) {
             <div
               key={ch}
               ref={ch === 0 ? trackRef : undefined}
-              className={`relative w-2.5 h-full rounded-full overflow-hidden border ${
-                isDayMode ? 'border-neutral-300 bg-neutral-200' : 'border-ink-700/60 bg-white/[0.06]'
-              } ${hot || clip ? 'shadow-[0_0_10px_rgba(239,68,68,0.45)]' : ''}`}
+              className="audio-meter-track relative w-2.5 h-full rounded-full overflow-hidden"
+              data-hot={hot || clip ? 'true' : 'false'}
               data-testid={ch === 0 ? 'audio-meter-track' : 'audio-meter-track-r'}
               data-clip={clip ? 'true' : 'false'}
               title={live ? `Peak level, ${ch === 0 ? 'left' : 'right'} — red at the top = clipping` : 'Load a video to see its level'}
@@ -321,7 +321,7 @@ export default function AudioMeter({ isDayMode, source }: AudioMeterProps) {
               {/* the level: each zone keeps its place on the scale, so the colour
                   says how loud it is — green, then amber, red near full scale */}
               <div
-                className="absolute left-0 right-0 bottom-0"
+                className="audio-meter-fill absolute left-0 right-0 bottom-0"
                 data-testid={ch === 0 ? 'audio-meter-fill' : 'audio-meter-fill-r'}
                 style={{
                   height: fillPx,

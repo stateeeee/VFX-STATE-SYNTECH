@@ -21,7 +21,9 @@ function select(family, value) {
   if (variants[family].includes(value)) data[family] = value;
   else delete data[family];
 }
-const selected = query.has('confronto') ? {} : { grafo: 'orbite', titolo: 'resina' };
+const priorStudy = query.get('studio') === 'precedente';
+const selected = query.has('confronto') ? {} : { grafo: 'orbite', titolo: priorStudy ? 'resina' : undefined };
+if (!priorStudy && !query.has('confronto')) document.documentElement.dataset.brainMotion = 'true';
 Object.keys(variants).forEach(family => select(family, query.get(family) ?? selected[family]));
 
 // Sample composition and demo credential live only on the separate review origin.

@@ -50,7 +50,7 @@ async function run() {
       window.requestAnimationFrame = callback => raf(t => { if (!window.captureLocked) callback(t); });
     });
     for (const day of [true, false]) {
-      await page.goto(origin + '/Riccardo/?fermo' + (day ? '&tema=giorno' : '&confronto'), {waitUntil: 'networkidle'});
+      await page.goto(origin + '/Riccardo/?fermo&studio=precedente' + (day ? '&tema=giorno' : '&confronto'), {waitUntil: 'networkidle'});
       await page.getByTestId('ai-active-card').waitFor();
       await page.locator('[data-testid="state-pet"] canvas').waitFor();
       await page.getByTestId('nodal-node-analog').waitFor();

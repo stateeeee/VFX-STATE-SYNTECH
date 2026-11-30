@@ -288,35 +288,6 @@
   fill: var(--rv-muted);
 }
 
-/* The tube highlights are independent of the live fill, peak and clip. */
-[data-riccardo] .syn-cage [data-testid^="audio-meter-track"] {
-  isolation: isolate;
-  border: 1px solid var(--rv-pill-edge);
-  border-top-color: rgb(var(--rv-hi) / .87);
-  border-left-color: rgb(var(--rv-hi) / .68);
-  box-shadow: 0 0 2px rgb(var(--rv-hi) / .2);
-  background:
-    linear-gradient(90deg, rgb(var(--rv-hi) / .33), rgb(var(--rv-hi) / .09) 30%,
-      transparent 55%, rgb(var(--rv-lo) / .30) 77%, rgb(var(--rv-hi) / .32)),
-    rgb(var(--rv-pane) / .62);
-}
-
-[data-riccardo] .syn-cage [data-testid^="audio-meter-track"]::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: 1;
-  pointer-events: none;
-  border-radius: inherit;
-  background:
-    linear-gradient(90deg, rgb(236 250 255 / .44), transparent 29%, transparent 68%, rgb(255 240 230 / .26)),
-    linear-gradient(0deg, rgb(var(--rv-hi) / .24), transparent 3%, transparent 95%, rgb(var(--rv-hi) / .28));
-}
-
-[data-riccardo] .syn-cage [data-testid^="audio-meter-track"][data-clip="true"] {
-  border-color: rgb(239 68 68 / .7);
-}
-
 /* A polished shoulder refracts the actual pixels already painted behind it.
    The central aperture is cut out of the lens. Its type and artwork stay sharp. */
 [data-riccardo] :is(.ric-optic-host, .ric-optic-anchor) { position: relative; }

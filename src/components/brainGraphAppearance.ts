@@ -21,74 +21,162 @@ export function orbitRelay(center: GraphPoint, radius: number, hubAngle: number,
   };
 }
 
-/** Distance-based sampling keeps the same speed on both segments of a signal route. */
-function pointOnRoute(start: GraphPoint, end: GraphPoint, progress: number, relay?: GraphPoint): GraphPoint {
-  let from = start;
-  let to = end;
-  if (relay) {
-    const first = Math.hypot(relay.x - start.x, relay.y - start.y);
-    const second = Math.hypot(end.x - relay.x, end.y - relay.y);
-    const distance = (first + second) * progress;
-    if (distance <= first) {
-      to = relay;
-      progress = distance / (first || 1);
-    } else {
-      from = relay;
-      progress = (distance - first) / (second || 1);
-    }
-  }
+export const GRAPH_MATERIAL = { sphere: 0.79, core: 0.86, shadow: 0.62 };
+
+export function graphPose(time: number, radius: number) {
   return {
-    x: from.x + (to.x - from.x) * progress,
-    y: from.y + (to.y - from.y) * progress,
+    x: radius * 0.035 * Math.sin(time * 0.61),
+    y: radius * 0.041 * Math.sin(time * 0.82),
+    roll: 0.11 * Math.sin(time * 0.78) + 0.04 * Math.sin(time * 0.33),
   };
 }
 
-export const BEAT_SECONDS = 2.05;
-export const BEAT_IMPACTS = [0.16, 0.40];
+export function graphTransform(point: GraphPoint, pose: ReturnType<typeof graphPose>): GraphPoint {
+  const cos = Math.cos(pose.roll);
+  const sin = Math.sin(pose.roll);
+  return { x: point.x * cos - point.y * sin, y: point.x * sin + point.y * cos };
+}
 
-export function heartbeat(phase: number) {
-  const lobe = (peak: number, rise: number, fall: number) => {
-    const offset = phase - peak;
-    const distance = Math.abs(offset) / (offset < 0 ? rise : fall);
-    return distance < 1 ? (1 + Math.cos(distance * Math.PI)) / 2 : 0;
+interface OrbitRoute {
+  points: GraphPoint[];
+  distances: number[];
+  length: number;
+}
+
+export function orbitRoute(
+  center: GraphPoint, hub: GraphPoint, radius: number, hubAngle: number, index: number, roll: number,
+): OrbitRoute {
+  const orbit = ORBITS[index % ORBITS.length];
+  const tilt = orbit.tilt + roll;
+  const cos = Math.cos(tilt);
+  const sin = Math.sin(tilt);
+  const major = radius * orbit.major;
+  const minor = radius * orbit.minor;
+  const end = hubAngle + 0.24;
+  const direction = index % 2 === 0 ? 1 : -1;
+  const start = end - direction * (0.83 + (index % 3) * 0.18);
+  const ellipse = (angle: number) => {
+    const x = major * Math.cos(angle);
+    const y = minor * Math.sin(angle);
+    return { x: center.x + x * cos - y * sin, y: center.y + x * sin + y * cos };
   };
-  return lobe(BEAT_IMPACTS[0], 0.11, 0.19) + 0.53 * lobe(BEAT_IMPACTS[1], 0.07, 0.24);
-}
-
-export function hubPulseDuration(index: number) {
-  return 0.70 + (index % 5) * 0.045;
-}
-
-export function drawHeartbeatPulse(
-  ctx: CanvasRenderingContext2D, from: GraphPoint, to: GraphPoint, progress: number,
-  strength: number, color: (alpha: number) => string, day: boolean, relay?: GraphPoint,
-) {
-  if (progress <= 0 || progress >= 1) return;
-  const alpha = Math.min(1, progress * 10, (1 - progress) * 8) * strength;
-  for (let trail = relay ? 3 : 0; trail >= 0; trail--) {
-    const point = pointOnRoute(from, to, Math.max(0, progress - trail * 0.026), relay);
-    const radius = (relay ? 2.45 : 1.3) - trail * 0.34;
-    ctx.fillStyle = color(alpha * (trail === 0 ? 0.55 : 0.16 + (3 - trail) * 0.12));
-    ctx.beginPath();
-    ctx.arc(point.x, point.y, radius + (trail === 0 ? 2 : 0), 0, TAU);
-    ctx.fill();
-    if (trail !== 0) continue;
-    ctx.fillStyle = day ? `rgba(109, 52, 200, ${alpha})` : `rgba(235, 213, 255, ${alpha})`;
-    ctx.beginPath();
-    ctx.arc(point.x, point.y, radius, 0, TAU);
-    ctx.fill();
+  const tangent = (angle: number) => {
+    const x = -major * Math.sin(angle);
+    const y = minor * Math.cos(angle);
+    const length = Math.hypot(x, y) || 1;
+    return { x: (x * cos - y * sin) * direction / length, y: (x * sin + y * cos) * direction / length };
+  };
+  const shift = (point: GraphPoint, vector: GraphPoint, distance: number) => ({
+    x: point.x + vector.x * distance, y: point.y + vector.y * distance,
+  });
+  const first = ellipse(start);
+  const last = ellipse(end);
+  const points = [center];
+  const cubic = (a: GraphPoint, b: GraphPoint, c: GraphPoint, d: GraphPoint) => {
+    for (let step = 1; step <= 12; step++) {
+      const t = step / 12;
+      const u = 1 - t;
+      points.push({
+        x: u ** 3 * a.x + 3 * u * u * t * b.x + 3 * u * t * t * c.x + t ** 3 * d.x,
+        y: u ** 3 * a.y + 3 * u * u * t * b.y + 3 * u * t * t * c.y + t ** 3 * d.y,
+      });
+    }
+  };
+  const firstTangent = tangent(start);
+  const lastTangent = tangent(end);
+  const arm = radius * 0.24;
+  cubic(center, shift(center, firstTangent, arm * 0.30), shift(first, firstTangent, -arm), first);
+  for (let step = 1; step <= 20; step++) {
+    points.push(ellipse(start + (end - start) * step / 20));
   }
+  const exit = { x: hub.x - center.x, y: hub.y - center.y };
+  cubic(last, shift(last, lastTangent, arm), shift(hub, exit, -0.13), hub);
+  const distances = [0];
+  let length = 0;
+  for (let i = 1; i < points.length; i++) {
+    length += Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y);
+    distances.push(length);
+  }
+  return { points, distances, length };
 }
 
-const materials = {
-  a: { sphere: 0.91, core: 0.94, shadow: 0.72 },
-  b: { sphere: 0.79, core: 0.86, shadow: 0.62 },
-  c: { sphere: 0.66, core: 0.76, shadow: 0.50 },
+export function drawOrbitRoute(ctx: CanvasRenderingContext2D, route: OrbitRoute) {
+  const [start, ...points] = route.points;
+  ctx.beginPath();
+  ctx.moveTo(start.x, start.y);
+  for (const point of points) ctx.lineTo(point.x, point.y);
+}
+
+function routePoint(route: OrbitRoute, progress: number): GraphPoint {
+  const distance = route.length * progress;
+  let low = 0;
+  let high = route.distances.length - 1;
+  while (high - low > 1) {
+    const middle = (low + high) >>> 1;
+    if (route.distances[middle] < distance) low = middle;
+    else high = middle;
+  }
+  const from = route.points[low];
+  const to = route.points[high];
+  const t = (distance - route.distances[low]) / (route.distances[high] - route.distances[low] || 1);
+  return { x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t };
+}
+
+const CYCLE = 3.8;
+const RELEASE = 0.75;
+const smooth = (value: number) => {
+  const t = Math.max(0, Math.min(1, value));
+  return t * t * (3 - 2 * t);
 };
 
-export function sphereMaterial(search: string) {
-  const option = new URLSearchParams(search).get('brain');
-  return option === 'a' ? materials.a : option === 'c' ? materials.c : materials.b;
+export function coreBeat(time: number) {
+  const phase = time % CYCLE;
+  const contraction = phase < 0.53
+    ? smooth((phase - 0.22) / 0.31)
+    : 1 - smooth((phase - 0.53) / 0.22);
+  const expansion = phase < 0.91
+    ? smooth((phase - 0.54) / 0.37)
+    : 1 - smooth((phase - 0.91) / 0.69);
+  const light = phase < 0.89
+    ? smooth((phase - 0.58) / 0.31)
+    : 1 - smooth((phase - 0.89) / 0.94);
+  return { scale: 1 - 0.21 * contraction + 0.23 * expansion, light };
+}
+
+function routeTiming(index: number) {
+  return { start: RELEASE + (index % 5) * 0.045, duration: 1.30 + (index % 3) * 0.21 };
+}
+
+export function orbitArrival(time: number, index: number) {
+  const { start, duration } = routeTiming(index);
+  const age = time % CYCLE - start - duration;
+  return smooth(age / 0.13) * (1 - smooth((age - 0.13) / 0.47));
+}
+
+export function drawOrbitPulse(
+  ctx: CanvasRenderingContext2D, route: OrbitRoute, time: number, index: number,
+  color: (alpha: number) => string, day: boolean,
+) {
+  const { start, duration } = routeTiming(index);
+  const phase = time % CYCLE;
+  for (let pearl = 1; pearl >= 0; pearl--) {
+    const progress = (phase - start - pearl * 0.13) / duration;
+    if (progress <= 0 || progress >= 1) continue;
+    const alpha = smooth(progress / 0.08) * (1 - smooth((progress - 0.88) / 0.12)) * (pearl ? 0.46 : 0.96);
+    const point = routePoint(route, progress);
+    const size = pearl ? 1.22 : 1.86;
+    const glow = ctx.createRadialGradient(point.x, point.y, 0, point.x, point.y, size * 3.1);
+    glow.addColorStop(0, color(alpha * 0.63));
+    glow.addColorStop(1, color(0));
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(point.x, point.y, size * 3.1, 0, TAU);
+    ctx.fill();
+    ctx.fillStyle = day ? `rgba(111, 64, 197, ${alpha})` : `rgba(235, 217, 255, ${alpha})`;
+    ctx.beginPath();
+    ctx.arc(point.x, point.y, size, 0, TAU);
+    ctx.fill();
+  }
 }
 
 const violets = [
@@ -136,7 +224,7 @@ function sphereSprite(document: Document, shade: number) {
 
 export function drawGraphSphere(
   ctx: CanvasRenderingContext2D, point: GraphPoint, radius: number, shade: number,
-  material: ReturnType<typeof sphereMaterial>, day: boolean, light: number,
+  material: typeof GRAPH_MATERIAL, day: boolean, light: number,
 ) {
   const shadowRadius = radius * 1.85;
   ctx.save();
@@ -157,23 +245,15 @@ export function drawGraphSphere(
   ctx.restore();
 
   if (shade >= 0 || light <= 0.01) return;
-  const violet = day ? '112, 51, 225' : '168, 101, 255';
-  const inner = radius + 2;
-  const outer = inner + radius * 1.55;
-  const glow = ctx.createRadialGradient(point.x, point.y, inner, point.x, point.y, outer);
-  glow.addColorStop(0, `rgba(${violet}, ${light * 0.78})`);
-  glow.addColorStop(0.2, `rgba(${violet}, ${light * 0.34})`);
+  const violet = day ? '128, 71, 224' : '178, 114, 255';
+  const outer = radius * 3.10;
+  const glow = ctx.createRadialGradient(point.x, point.y, 0, point.x, point.y, outer);
+  glow.addColorStop(0, `rgba(${violet}, ${light * 0.39})`);
+  glow.addColorStop(0.32, `rgba(${violet}, ${light * 0.34})`);
+  glow.addColorStop(0.54, `rgba(${violet}, ${light * 0.18})`);
   glow.addColorStop(1, `rgba(${violet}, 0)`);
-  ctx.save();
   ctx.fillStyle = glow;
   ctx.beginPath();
   ctx.arc(point.x, point.y, outer, 0, TAU);
-  ctx.arc(point.x, point.y, inner, 0, TAU);
-  ctx.fill('evenodd');
-  ctx.strokeStyle = `rgba(${day ? violet : '209, 166, 255'}, ${light * 0.98})`;
-  ctx.lineWidth = 0.9 + light * 0.55;
-  ctx.beginPath();
-  ctx.arc(point.x, point.y, inner, 0, TAU);
-  ctx.stroke();
-  ctx.restore();
+  ctx.fill();
 }

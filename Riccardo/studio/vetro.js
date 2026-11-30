@@ -11,7 +11,7 @@ const surfaces = [
   'div:has(> div > [data-testid="nodal-add"]) + div > span',
   '[data-testid="ai-active-card"]', 'form:has([data-testid="ai-key-input"])',
   'div:has(> [data-testid="ai-key-input"])', 'div:has(> [data-testid="ai-key-masked"])',
-  '[data-testid="ai-model-button"]', '[data-testid^="audio-meter-track"]',
+  '[data-testid="ai-model-button"]',
 ].join(',');
 
 function svgElement(doc, name, attrs) {

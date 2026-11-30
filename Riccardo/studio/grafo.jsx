@@ -1,10 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import OriginalGraph from '../../src/components/VfxCanvas';
 import { mountBrain } from './brain.js';
-import { sphereMaterial } from '../../src/components/brainGraphAppearance';
+import { GRAPH_MATERIAL } from '../../src/components/brainGraphAppearance';
 
 function stillTime() {
-  return new URLSearchParams(location.search).has('brain') ? 0.27 : 2.6;
+  return document.documentElement.dataset.brainMotion ? 1.14 : 2.6;
 }
 
 function GraphStudy({ variant, isDayMode, backdrop, chain, activeModule, setActiveModule, onModuleOpen, onChainLink }) {
@@ -21,7 +21,7 @@ function GraphStudy({ variant, isDayMode, backdrop, chain, activeModule, setActi
   useEffect(() => {
     const query = new URLSearchParams(location.search);
     const freeze = query.has('fermo');
-    const material = query.has('brain') ? sphereMaterial(location.search) : null;
+    const material = document.documentElement.dataset.brainMotion ? GRAPH_MATERIAL : null;
     const surface = canvas.current;
     const mark = surface.parentElement.querySelector('[data-testid="hero-wordmark"]');
     let obstacles = [];

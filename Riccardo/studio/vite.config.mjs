@@ -5,10 +5,10 @@ import { GEMINI_MODEL_DEFAULT, KNOWN_MODELS } from '../../src/ai/contract.ts';
 
 const previewGraph = fileURLToPath(new URL('./grafo.jsx', import.meta.url));
 const model = GEMINI_MODEL_DEFAULT;
-const hydrogen = {
-  ...KNOWN_MODELS.find(row => row.id === model), description: '', inputTokenLimit: null,
-  known: true, locked: false, listed: false,
-};
+const models = KNOWN_MODELS.map(row => ({
+  ...row, description: row.note, inputTokenLimit: null,
+  known: true, locked: row.free === 'no', listed: false,
+}));
 
 export default mergeConfig(base(), {
   server: { host: '127.0.0.1', port: 5199, strictPort: true },
@@ -34,7 +34,7 @@ export default mergeConfig(base(), {
             ? { active: true, model, source: 'browser' }
             : { active: false, error: 'invalid_key', message: 'Visual review fixture' }));
         }
-        if (req.url === '/models') return res.end(JSON.stringify({ models: [hydrogen], recommended: model, source: 'catalog' }));
+        if (req.url === '/models') return res.end(JSON.stringify({ models, recommended: model, source: 'catalog' }));
         res.statusCode = 503;
         res.end(JSON.stringify({ error: 'server_error', message: 'Visual review only' }));
       });

@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import type { ModuleId } from '../types';
 import GeminiMark from './GeminiMark';
+import './geminiPanel.css';
 import { EFFECT_META } from './NodalComposition';
 import { buildSegments, fmtCueTime } from '../lab/cues';
 import {
@@ -821,7 +822,7 @@ export default function AiDirector(props: AiDirectorProps) {
   };
 
   return (
-    <div className={`flex-1 flex flex-col h-full w-full overflow-hidden ${panelInk}`}>
+    <div className={`syn-gemini-panel flex-1 flex flex-col h-full w-full overflow-hidden ${panelInk}`} data-theme={isDayMode ? 'day' : 'night'}>
       {/* Header */}
       <div className={`px-4 py-3 border-b flex items-center justify-between shrink-0 ${isDayMode ? 'border-[#8b5cf6]/30 bg-white' : 'border-[#8b5cf6]/40 bg-ink-900'}`}>
         <div className="flex items-center gap-2.5">
@@ -1294,7 +1295,7 @@ function ActiveCard({ k, isDay, model, warning, source, onForgetKey, onChoice }:
                   data-locked={locked ? 'true' : undefined}
                   title={locked ? LOCK_TIP : r.note || r.description || undefined}
                   onClick={() => { if (!locked) save({ model: r.id, effort: r.defaultEffort }); }}
-                  className={`shrink-0 flex items-center gap-2 px-2 py-0.5 rounded-md text-left transition-colors ${locked ? 'opacity-45 cursor-not-allowed' : `cursor-pointer ${sel ? 'bg-[#8b5cf6]/15' : isDay ? 'hover:bg-neutral-100' : 'hover:bg-white/5'}`}`}
+                  className={`syn-gemini-model-choice shrink-0 flex items-center gap-2 px-2 py-0.5 rounded-md text-left transition-colors ${locked ? 'opacity-45 cursor-not-allowed' : `cursor-pointer ${sel ? 'bg-[#8b5cf6]/15' : isDay ? 'hover:bg-neutral-100' : 'hover:bg-white/5'}`}`}
                 >
                   <span className={`w-2.5 h-2.5 rounded-full shrink-0 border ${sel ? 'bg-[#8b5cf6] border-[#8b5cf6]' : 'border-[#8b5cf6]'}`} />
                   <span className={`flex-1 min-w-0 truncate font-mono text-[10px] ${sel ? 'text-[#8b5cf6] font-bold' : isDay ? 'text-neutral-800' : 'text-neutral-200'}`}>{r.name}</span>
@@ -1516,7 +1517,7 @@ function ArtDirectorTab({ k, visible, surface, labRef, compSource, graphChain, o
         {/* the action row first: in the smallest opening it must be on screen */}
         <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); void run(); }}>
                     <IntentField k={k} testid="ai-ad-intent" value={intent} onChange={setIntent} placeholder="Direction (optional)" disabled={b.busy} visible={visible} />
-          <button type="submit" data-testid="ai-ad-run" disabled={b.busy || !hasSource} className={k.primary}>
+          <button type="submit" data-testid="ai-ad-run" disabled={b.busy || !hasSource} className={`${k.primary} syn-gemini-role-action`}>
             Analyze
           </button>
         </form>
@@ -2090,7 +2091,7 @@ function AgentTab({ k, visible, surface, labRef, compSource, openEffectId, onOpe
           {/* the action row first: in the smallest opening it must be on screen */}
           <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); void run(); }}>
                         <IntentField k={k} testid="ai-agent-intent" value={intent} onChange={setIntent} placeholder="What should it do? (optional)" disabled={b.busy} visible={visible} />
-            <button type="submit" data-testid="ai-agent-run" disabled={b.busy || !inLab || exporting} className={k.primary}>
+            <button type="submit" data-testid="ai-agent-run" disabled={b.busy || !inLab || exporting} className={`${k.primary} syn-gemini-role-action`}>
               Run
             </button>
           </form>
@@ -2381,7 +2382,7 @@ function OptimizerTab({ k, visible, surface, labRef, compSource, openEffectId, o
               the Agent's row: an optional request, then the button */}
           <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); void run(); }}>
                         <IntentField k={k} testid="ai-opt-intent" value={intent} onChange={setIntent} placeholder="What should it check? (optional)" disabled={b.busy} visible={visible} />
-            <button type="submit" data-testid="ai-opt-run" disabled={b.busy || !inLab || exporting} className={k.primary}>
+            <button type="submit" data-testid="ai-opt-run" disabled={b.busy || !inLab || exporting} className={`${k.primary} syn-gemini-role-action`}>
               <Cpu className="w-3.5 h-3.5" /> Check output
             </button>
           </form>

@@ -2,21 +2,20 @@
 
 ## Brain Graph e Violet LED
 
-Le tre schermate mostrano la stessa homepage allo stesso istante del battito. Cambiano l'opacità e l'intensità delle ombre delle undici sfere.
+La homepage usa la resa **B**. La scritta VFX Syntech riprende il ciclo originale di sei secondi dell'app. Il Brain Graph fluttua lentamente, il nucleo si contrae prima di espandersi con un alone viola sfumato e i segnali arrivano agli effetti seguendo gli archi. Il meter audio è sfumato ai lati.
 
-| Opzione | Sfere degli effetti | Nucleo | Screenshot |
-| --- | ---: | ---: | --- |
-| A · Più piena | 91% | 94% | [Apri A](anteprime/brain-led/A.png) |
-| B · Intermedia | 79% | 86% | [Apri B](anteprime/brain-led/B.png) |
-| C · Più trasparente | 66% | 76% | [Apri C](anteprime/brain-led/C.png) |
+[Guarda la registrazione della homepage · 5 secondi](anteprime/brain-led/brain-graph-5s.mp4) · [Apri lo Studio interattivo](http://127.0.0.1:5199/Riccardo/)
 
-[Registrazione della homepage · opzione B · 5 secondi](anteprime/brain-led/brain-graph-5s.mp4)
+| Sezione | Screenshot |
+| --- | --- |
+| Homepage | [Brain Graph B](anteprime/brain-led/B.png) |
+| Audio | [Meter stereo con sorgente audio](anteprime/brain-led/meter-audio.png) |
+| Lab | [Anamorphic con Source e controlli aperti](anteprime/brain-led/lab-anamorphic.png) |
+| Effetti | [Analog dalla colonna destra](anteprime/brain-led/analog-dal-pannello-destro.png) · [Parametri CRT aperti](anteprime/brain-led/analog-parametri-crt.png) |
+| Gemini | [Selezione del modello](anteprime/brain-led/gemini-modelli.png) · [Modello scelto](anteprime/brain-led/gemini-modello-scelto.png) |
+| Ruoli Gemini | [Art Director](anteprime/brain-led/gemini-art-director.png) · [Agent](anteprime/brain-led/gemini-agent.png) · [Optimizer](anteprime/brain-led/gemini-optimizer.png) |
 
-Il nucleo è circa un quarto più grande delle sfere degli effetti a riposo. A ogni doppio battito, il LED viola si accende per un istante e i segnali raggiungono i dieci effetti lungo i collegamenti di Orbite.
-
-Per provare l'interazione, avvia il server dello Studio descritto più sotto. [Apri A](http://127.0.0.1:5199/Riccardo/?brain=a) · [Apri B](http://127.0.0.1:5199/Riccardo/?brain=b) · [Apri C](http://127.0.0.1:5199/Riccardo/?brain=c)
-
-L'app nel branch si apre con B. Il parametro `?brain=a` o `?brain=c` permette di verificare anche le altre opzioni nella homepage dell'app. I due riferimenti HTML guidano il doppio bordo viola del canvas, il divisore animato e l'indicatore di apertura delle sezioni nel Lab e in tutti e dieci gli effetti.
+Gemini riprende la disposizione dell’anteprima precedente, con un accento viola sulle selezioni e sulle azioni. Gli screenshot mostrano un catalogo dimostrativo, immagini del repository e una traccia audio di prova.
 
 ## Studio precedente
 
@@ -24,7 +23,7 @@ L'app nel branch si apre con B. Il parametro `?brain=a` o `?brain=c` permette di
 
 [![VFX Syntech, proposta notturna](anteprime/01-selezione-notte.png)](anteprime/01-selezione-notte.png)
 
-La vista principale abbina il grafo **Orbite** al titolo **Resina** e conserva la cornice originale. Orbite è leggermente più grande e spostato verso destra. I dieci effetti hanno sfere viola illuminate da un’unica direzione. La sfera centrale è bianca e la dicitura VFX Syntech è centrata sotto di essa. Il titolo riprende i colori del marchio nella barra superiore, con il ciclo originale di sei secondi.
+L’anteprima precedente abbina il grafo **Orbite** al titolo **Resina** e conserva la cornice originale. Orbite è leggermente più grande e spostato verso destra. I dieci effetti hanno sfere viola illuminate da un’unica direzione. La sfera centrale è bianca e la dicitura VFX Syntech è centrata sotto di essa. Il titolo riprende i colori del marchio nella barra superiore, con il ciclo originale di sei secondi.
 
 ## Confronti a grandezza intera
 
@@ -44,7 +43,7 @@ Dalla radice del repository, con le dipendenze del progetto installate, avvia il
 npx --no-install vite --config Riccardo/studio/vite.config.mjs
 ```
 
-[Apri lo studio locale](http://127.0.0.1:5199/Riccardo/) · [Tema giorno](http://127.0.0.1:5199/Riccardo/?tema=giorno) · [Rete sferica](http://127.0.0.1:5199/Riccardo/?confronto&grafo=sfera) · [Gemini in standby](http://127.0.0.1:5199/Riccardo/?stato=standby)
+[Apri lo studio locale](http://127.0.0.1:5199/Riccardo/) · [Studio precedente](http://127.0.0.1:5199/Riccardo/?studio=precedente) · [Tema giorno](http://127.0.0.1:5199/Riccardo/?tema=giorno) · [Rete sferica](http://127.0.0.1:5199/Riccardo/?confronto&grafo=sfera) · [Gemini in standby](http://127.0.0.1:5199/Riccardo/?stato=standby)
 
 Passa il mouse su una tessera effetti per far scorrere il riflesso lungo il perimetro. Spostalo sui satelliti per vedere la risposta elastica. Un clic su un hub apre l’effetto e un trascinamento fra due hub modifica il cablaggio del prototipo. La porta dedicata mantiene i dati della prova su un’origine distinta. Gemini Active usa una credenziale dimostrativa e risposte locali. I livelli audio delle foto sono due valori campione. Nel prototipo interattivo i meter leggono la sorgente.
 
