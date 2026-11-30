@@ -10,7 +10,7 @@ import {
   Undo2,
   ChevronRight,
   Check,
-  Cpu,
+  Send,
   ChevronDown,
   X,
 } from 'lucide-react';
@@ -934,6 +934,15 @@ Earlier response: ${previous.reply.slice(0, 700)}`;
   return { turns, begin, finish };
 }
 
+function ChatSend({ testid, disabled, k }: { testid: string; disabled: boolean; k: Ink }) {
+  return (
+    <button type="submit" data-testid={testid} disabled={disabled}
+      className={`${k.primary} syn-gemini-role-action`} aria-label="Send message" title="Send message">
+      <Send size={15} aria-hidden="true" />
+    </button>
+  );
+}
+
 function RoleChat({ role, visible, turns, boxRef, composer, detail, children }: {
   role: GeminiMode;
   visible: boolean;
@@ -964,13 +973,13 @@ function RoleChat({ role, visible, turns, boxRef, composer, detail, children }: 
           {turns.map((turn, index) => (
             <React.Fragment key={index}>
               <div className="syn-gemini-message syn-gemini-message-user" ref={index === turns.length - 1 ? latestPrompt : undefined}>
-                <span className="syn-gemini-speaker">You</span>
+                <span className="sr-only">You</span>
                 <p>{turn.prompt}</p>
               </div>
-              {turn.reply && (
+              {turn.reply && (index !== detailedTurn || !detail || role === 'art_director') && (
                 <div className="syn-gemini-message" data-failed={turn.failed || undefined}>
                   <span className="syn-gemini-speaker">{MODE_TITLE[role]}</span>
-                  {(index !== detailedTurn || !detail || role === 'art_director') && <p>{turn.reply}</p>}
+                  <p>{turn.reply}</p>
                 </div>
               )}
               {index === detailedTurn && detail}
@@ -1704,9 +1713,7 @@ function ArtDirectorTab({ k, visible, surface, labRef, compSource, graphChain, o
       composer={
         <form className="syn-gemini-composer" onSubmit={(e) => { e.preventDefault(); void run(); }}>
           <IntentField k={k} testid="ai-ad-intent" value={intent} onChange={setIntent} placeholder="Direction (optional)" disabled={b.busy} visible={visible} />
-          <button type="submit" data-testid="ai-ad-run" disabled={b.busy || !hasSource} className={`${k.primary} syn-gemini-role-action`}>
-            Analyze
-          </button>
+          <ChatSend testid="ai-ad-run" disabled={b.busy || !hasSource} k={k} />
         </form>
       }
     >
@@ -1780,14 +1787,14 @@ function ContextLine({ k, ctx, verb, silent }: { k: Ink; ctx: ChainState | null;
 }
 
 /** the output clip a Lab run records: with what audio (null: none recorded).
- *  The Agent records only with music on (`alwaysRecord` false); a clip
+ *  The Agent records only with music on; a clip
  *  known to be silent gets no music from Run. */
-function clipWords(ctx: ChainState | null, alwaysRecord: boolean, silent: boolean): string | null {
+function clipWords(ctx: ChainState | null, silent: boolean): string | null {
   if (!ctx) return null;
   if (ctx.audioActive) return `4s output clip ${audioWords(ctx.audioMode)}`;
   // audio off on a video: Run switches the clip's own soundtrack on first
   if (ctx.sourceKind === 'video' && !silent) return "4s output clip with the clip's music, if it has any";
-  return alwaysRecord ? '4s output clip (silent)' : null;
+  return null;
 }
 
 /** "Undo" for a tab, governed by the shared stack: on only while `target` is
@@ -2190,7 +2197,7 @@ function AgentTab({ k, visible, surface, labRef, compSource, openEffectId, onOpe
       parts.push(cached ? `the uploaded clip (${what}, already on Google)` : `clip ${fmtMB(videoSrc.size)} (${what})`);
     }
     parts.push('1 frame pair (source + output)');
-    const clip = clipWords(ctx, false, silent);
+    const clip = clipWords(ctx, silent);
     if (clip) parts.push(clip);
     parts.push('3s of live signals');
     parts.push('the chain');
@@ -2245,9 +2252,7 @@ function AgentTab({ k, visible, surface, labRef, compSource, openEffectId, onOpe
       composer={
         <form className="syn-gemini-composer" onSubmit={(e) => { e.preventDefault(); void run(); }}>
           <IntentField k={k} testid="ai-agent-intent" value={intent} onChange={setIntent} placeholder="What should it do? (optional)" disabled={b.busy || !inLab} visible={visible} />
-          <button type="submit" data-testid="ai-agent-run" disabled={b.busy || !inLab || exporting} className={`${k.primary} syn-gemini-role-action`}>
-            Run
-          </button>
+          <ChatSend testid="ai-agent-run" disabled={b.busy || !inLab || exporting} k={k} />
         </form>
       }
     >
@@ -2297,30 +2302,14 @@ function OptimizerTab({ k, visible, surface, labRef, compSource, openEffectId, o
   const [note, setNote] = useState<string | null>(null);
   const b = useBusy();
   const inLab = surface === 'lab';
-  const { ctx, handle } = useLab(labRef, visible && inLab);
+  const { handle } = useLab(labRef, visible && inLab);
   const busyRef = useReveal(b.busy, visible);
   const boxRef = useScrollReset(handle, visible);
   const hasSource = !!compSource || (labRef.current?.sourceKind() ?? 'none') !== 'none';
-  const videoSrc = ctx?.sourceKind === 'video' && compSource?.kind === 'video' ? compSource : null;
-  const silent = !!videoSrc && desk.silentClips.has(videoSrc.url);
   const exporting = !!handle && desk.exportLab === handle;
   useEffect(() => {
     if (!exporting) setErr((e) => (isExportText(e) ? null : e));
   }, [exporting]);
-
-  // the Agent run it checks: the newest one still applied on this Lab, and
-  // only while the chain is still the one that run was made for
-  const agentEntry = newestAgent(desk.stack, handle);
-  const agentRun = agentEntry?.run && ctx && sameOrder(agentEntry.run.order, ctx.order) ? agentEntry.run : null;
-  const agentLine = !ctx
-    ? null
-    : agentRun
-      ? `Checks the Agent's run of ${clockOf(agentRun.at)}${agentRun.intent ? ` (“${agentRun.intent}”)` : ''}`
-      : agentEntry
-        ? "The Agent's last run was on another chain: judges the Lab as it is"
-        : desk.agentLab === handle
-          ? "The Agent's last run was undone: judges the Lab as it is"
-          : 'No Agent run yet: judges the Lab as it is';
 
   const run = async () => {
     const lab = labRef.current;
@@ -2477,20 +2466,6 @@ function OptimizerTab({ k, visible, surface, labRef, compSource, openEffectId, o
     });
   };
 
-  /** the one line that says what leaves the machine (D10) */
-  const sends = ctx
-    ? `Sends: ${[
-        clipWords(ctx, true, silent),
-        '1 frame pair',
-        '2s of live signals',
-        'the chain',
-        'the checks',
-        ...(agentRun ? ["the Agent's last plan"] : []),
-        ...(direction ? ['the art direction'] : []),
-        ...(intent.trim() ? ['your request'] : []),
-      ].join(' + ')}`
-    : null;
-
   const fixable = out ? out.result.issues.map((x, i) => (x.fix ? i : -1)).filter((i) => i >= 0) : [];
   const verdictPill = out
     ? out.result.verdict === 'ok' ? k.green : out.result.verdict === 'improve' ? k.amberPill : k.redPill
@@ -2602,9 +2577,7 @@ function OptimizerTab({ k, visible, surface, labRef, compSource, openEffectId, o
       composer={
         <form className="syn-gemini-composer" onSubmit={(e) => { e.preventDefault(); void run(); }}>
           <IntentField k={k} testid="ai-opt-intent" value={intent} onChange={setIntent} placeholder="What should it check? (optional)" disabled={b.busy || !inLab} visible={visible} />
-          <button type="submit" data-testid="ai-opt-run" disabled={b.busy || !inLab || exporting} className={`${k.primary} syn-gemini-role-action`}>
-            <Cpu className="w-3.5 h-3.5" /> Check output
-          </button>
+          <ChatSend testid="ai-opt-run" disabled={b.busy || !inLab || exporting} k={k} />
         </form>
       }
     >
@@ -2617,11 +2590,6 @@ function OptimizerTab({ k, visible, surface, labRef, compSource, openEffectId, o
           {note && <span data-testid="ai-opt-note" className={k.amber}>{note}</span>}
           {err && <span data-testid="ai-opt-error" className={k.error}>{err}</span>}
           <DirectionLine k={k} direction={direction} from={directionFrom} onClear={onClearDirection} testid="ai-opt-direction" />
-          <ContextLine k={k} ctx={ctx} verb="Check output" silent={silent} />
-          {agentLine && <span data-testid="ai-opt-agent-line" className={k.sub}>{agentLine}</span>}
-          {sends && <span className={k.sub}>{sends}</span>}
-
-
         </div>
       )}
     </RoleChat>

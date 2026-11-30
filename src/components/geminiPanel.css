@@ -87,11 +87,14 @@
 }
 .syn-gemini-message-user {
   align-self: flex-end;
+  max-width: 84%;
+  padding: 7px 10px 7px 9px;
   border-left: 1px solid var(--gemini-edge);
   border-right: 2px solid var(--gemini-active-edge);
   border-radius: 9px 3px 9px 9px;
-  background: color-mix(in srgb, var(--gemini-bg), var(--gemini-active-edge) 14%);
+  background: var(--gemini-glass);
 }
+.syn-gemini-message-user p { margin: 0; }
 .syn-gemini-message[data-failed="true"] { border-left-color: #df676c; }
 
 .syn-gemini-composer {
@@ -104,4 +107,16 @@
   background: var(--gemini-bg);
 }
 .syn-gemini-composer .syn-gemini-field { padding: 7px 8px; }
-.syn-gemini-composer .syn-gemini-role-action { min-height: 31px; }
+.syn-gemini-composer .syn-gemini-role-action {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border-radius: 8px;
+  background: #b79cff;
+  color: #20113d;
+}
+.syn-gemini-composer .syn-gemini-role-action:hover:not(:disabled) { background: #cfbfff; }
+.syn-gemini-composer .syn-gemini-role-action:focus-visible {
+  outline: 1px solid var(--gemini-accent);
+  outline-offset: 2px;
+}

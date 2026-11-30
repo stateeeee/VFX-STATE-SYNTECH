@@ -2,22 +2,22 @@
 
 ## Brain Graph e Violet LED
 
-La homepage usa la resa **B** e il ciclo originale della scritta VFX Syntech. Le dieci sfere scorrono su tre orbite con velocità e oscillazioni diverse. Il percorso del segnale termina sulla sfera nella sua posizione corrente, anche mentre reagisce al puntatore. Il meter stereo ha una finitura grigio neutro e lati sfumati. I colori dei livelli e del clipping indicano lo stato del segnale.
+La homepage usa la resa **B** e il ciclo originale della scritta VFX Syntech. Le dieci sfere scorrono su tre orbite compatte a forma di trifoglio attorno al nucleo, ispirate al simbolo della radioattività. Il movimento delle orbite e dei nodi si ripete ogni 15,2 secondi. Il battito mantiene la cadenza di 3,8 secondi e ogni impulso raggiunge il nodo nella sua posizione corrente, anche quando reagisce al puntatore. Il meter stereo ha una finitura grigio neutro e lati sfumati. I colori dei livelli e del clipping indicano lo stato del segnale.
 
-[Guarda la registrazione della homepage · 5 secondi](anteprime/brain-led/brain-graph-5s.mp4) · [Apri lo Studio interattivo](http://127.0.0.1:5199/Riccardo/)
+[Guarda un ciclo completo del BrainGraph · 15,2 secondi](anteprime/brain-led/brain-graph-loop.mp4) · [Apri lo Studio interattivo](http://127.0.0.1:5199/Riccardo/)
 
 | Sezione | Screenshot |
 | --- | --- |
-| Homepage | [Brain Graph B e intestazioni allineate](anteprime/brain-led/B.png) |
+| Homepage | [BrainGraph B con orbite a trifoglio](anteprime/brain-led/B.png) |
 | Audio | [Meter stereo grigio con sorgente audio](anteprime/brain-led/meter-audio.png) |
-| Lab | [Anamorphic con Source e controlli aperti](anteprime/brain-led/lab-anamorphic.png) |
-| Effetti | [Analog dalla colonna destra](anteprime/brain-led/analog-dal-pannello-destro.png) · [Parametri CRT aperti](anteprime/brain-led/analog-parametri-crt.png) |
+| Lab | [Anamorphic con divisore LED e Source aperto](anteprime/brain-led/lab-anamorphic.png) |
+| Effetti | [Analog con divisore LED dalla colonna destra](anteprime/brain-led/analog-dal-pannello-destro.png) · [Parametri CRT aperti](anteprime/brain-led/analog-parametri-crt.png) |
 | Gemini | [Selezione del modello](anteprime/brain-led/gemini-modelli.png) · [Modello scelto](anteprime/brain-led/gemini-modello-scelto.png) |
-| Chat dei ruoli | [Art Director](anteprime/brain-led/gemini-art-director.png) · [Agent](anteprime/brain-led/gemini-agent.png) · [Optimizer](anteprime/brain-led/gemini-optimizer.png) · [Conversazione con Art Director](anteprime/brain-led/gemini-conversazione.png) |
+| Chat dei ruoli | [Art Director](anteprime/brain-led/gemini-art-director.png) · [Agent](anteprime/brain-led/gemini-agent.png) · [Optimizer](anteprime/brain-led/gemini-optimizer.png) · [Prompt inviato all’Optimizer](anteprime/brain-led/gemini-optimizer-conversazione.png) · [Conversazione con Art Director](anteprime/brain-led/gemini-conversazione.png) |
 
-Le barre del Lab e dei dieci effetti mostrano il nome, il timecode e gli FPS. Input ed Engine restano disponibili ai componenti che ne leggono i valori.
+Le barre del Lab e dei dieci effetti mostrano il nome, il timecode e gli FPS. Il LED orizzontale raggiunge il contorno della cornice su entrambi i lati. L’angolo in alto a sinistra del canvas è libero dalla scritta della risoluzione.
 
-Le tre chat si aprono con un messaggio introduttivo e conservano conversazioni separate nella sessione del browser. Invio manda il messaggio e Maiusc+Invio va a capo. Quando la sorgente e il Lab restano gli stessi, la richiesta può includere un estratto dell’ultimo scambio riuscito. Le risposte conservano le azioni esistenti del ruolo. Lo Studio usa un catalogo e risposte locali dimostrative. Le schermate usano immagini del repository e una traccia audio di prova.
+Le tre chat si aprono con un messaggio introduttivo e conservano conversazioni separate nella sessione del browser. L’Optimizer mostra il suo messaggio introduttivo sopra il campo di scrittura. I prompt inviati compaiono a destra con l’accento viola sul lato destro. Il pulsante lilla con la freccia e il tasto Invio mandano il messaggio. Maiusc+Invio va a capo. Quando la sorgente e il Lab restano gli stessi, la richiesta può includere un estratto dell’ultimo scambio riuscito. Le risposte conservano le azioni esistenti del ruolo. Lo Studio usa un catalogo e risposte locali dimostrative. Le schermate usano immagini del repository e una traccia audio di prova.
 
 ## Passaggio alla prossima chat
 
@@ -25,7 +25,7 @@ Copia il testo seguente e aggiungi le tue richieste subito dopo.
 
 > Continua il lavoro su `stateeeee/VFX-STATE-SYNTECH` dalla [PR #14 in bozza](https://github.com/stateeeee/VFX-STATE-SYNTECH/pull/14), branch `riccardo/liquid-glass`. Verifica l’HEAD remoto della PR prima di iniziare. Usa questo branch per le anteprime e lascia il merge su `main` alla mia approvazione esplicita.
 >
-> La cartella `Riccardo` contiene screenshot, video e lo Studio interattivo. L’anteprima approvata come base è B, con animazione originale della scritta VFX Syntech, sfere che si muovono su orbite e impulsi diretti ai nodi in movimento. Il meter ha una finitura grigia e mantiene i colori dei livelli. Il Lab e i dieci effetti hanno cornici Violet LED e le barre mostrano nome, timecode e FPS. Gemini e Active sono allineati con Add Node e Standby. Art Director, Agent e Optimizer hanno chat separate con messaggio iniziale, storico di sessione e azioni esistenti.
+> La cartella `Riccardo` contiene screenshot, video e lo Studio interattivo. L’anteprima approvata come base è B, con animazione originale della scritta VFX Syntech, dieci sfere su tre orbite a trifoglio in un ciclo di 15,2 secondi e impulsi diretti ai nodi in movimento con la cadenza originale. Il meter ha una finitura grigia e mantiene i colori dei livelli. Il Lab e i dieci effetti hanno cornici Violet LED e le barre mostrano nome, timecode e FPS, con un divisore LED che tocca la cornice su entrambi i lati. Gemini e Active sono allineati con Add Node e Standby. Art Director, Agent e Optimizer hanno chat separate con messaggio iniziale, storico di sessione e azioni esistenti.
 >
 > I file principali sono `src/components/VfxCanvas.tsx`, `src/components/brainGraphAppearance.ts`, `Riccardo/studio/brain.js`, `src/components/AudioMeter.tsx`, `src/components/audioMeter.css`, `src/components/AiDirector.tsx`, `src/components/geminiPanel.css` e `public/effects/shared/syn-violet.css`. Avvia lo Studio con `npx --no-install vite --config Riccardo/studio/vite.config.mjs`. Le risposte Gemini nello Studio sono dimostrative. Verifica le nuove modifiche con `npm run lint`, `npm run build` e Chromium, e aggiorna la stessa PR con gli artefatti pertinenti.
 >

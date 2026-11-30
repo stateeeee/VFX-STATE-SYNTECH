@@ -859,7 +859,8 @@ export default function App() {
     openLab();
   };
 
-  const outputRes = compSource ? '1920x1080' : '1920x1080';
+  const heroBox = cageBox(HOLES.hero);
+  const cageDivider = !isHeroFullscreen && (labVisible || !!openEffectId);
 
   return (
     <div
@@ -896,6 +897,15 @@ export default function App() {
         data-testid="cage-video"
         style={{ ...cagePlane(VIDEO_BOX, 2), background: isDayMode ? CAGE_SURFACE : CAGE_BED, overflow: 'hidden' }}
       />
+
+      {/* The cage masks the divider at the edges of the hero opening. */}
+      {cageDivider && (
+        <div aria-hidden className="syn-cage-divider" style={{
+          ...cagePlane(HOLES.boxes.hero, 6),
+          top: `calc(${heroBox.top} + var(--syn-violet-topbar-height))`,
+          height: 1,
+        }} />
+      )}
 
       {/* ONE image, on top of everything, masking the sections into the openings.
           No blend mode, no filter, no animation: that is the frame-cost contract,
@@ -1141,7 +1151,8 @@ export default function App() {
                   <div
                     ref={heroRef}
                     className={`syn-hole relative rounded-2xl border ${isDayMode ? 'border-neutral-200 bg-white' : 'border-ink-700/60 bg-ink-900'} overflow-hidden flex flex-col${isHeroFullscreen ? ' syn-hero-fs' : ''}`}
-                    style={cageBox(HOLES.hero)}
+                    style={heroBox}
+                    data-syn-cage-divider={cageDivider || undefined}
                   >
                     {/* the Lab, once opened, stays mounted for the session and is only
                         hidden (Home, an open effect, the Lab toggle) so its composition
@@ -1175,6 +1186,7 @@ export default function App() {
                         ref={effectHostRef}
                         module={modules.find((m) => m.id === openEffectId) || currentModule}
                         iframeSrc={EFFECTS_REGISTRY[openEffectId]?.iframeSrc || ''}
+                        cageDivider={cageDivider}
                         isDayMode={isDayMode}
                         onBack={handleEffectClose}
                       />

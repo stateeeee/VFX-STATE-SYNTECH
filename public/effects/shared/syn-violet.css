@@ -15,6 +15,17 @@
   50% { --syn-violet-live: #8863e5; }
 }
 
+:root { --syn-violet-topbar-height: 46px; }
+
+.syn-cage-divider,
+:is(html[data-syn-fx][data-syn-theme], .syn-fxlab[data-theme]) :is(#topbar, .fxl-topbar)::after {
+  background: var(--syn-violet-live);
+  box-shadow: 0 1px 6px rgba(167,139,250,.55), 0 2px 14px rgba(167,139,250,.24);
+  animation: syn-violet-led 6s ease-in-out infinite;
+}
+
+[data-syn-cage-divider] :is(#topbar, .fxl-topbar)::after { visibility: hidden; }
+
 :is(html[data-syn-fx][data-syn-theme], .syn-fxlab[data-theme]) {
   --syn-violet: #b79cff;
   --syn-violet-edge: 1px solid var(--syn-violet);
@@ -22,15 +33,12 @@
 
   & :is(#topbar, .fxl-topbar) {
     z-index: 6;
+    height: var(--syn-violet-topbar-height);
     border-bottom-color: transparent;
     overflow: visible;
   }
 
-  & :is(#topbar, .fxl-topbar)::after {
-    background: var(--syn-violet-live);
-    box-shadow: 0 1px 6px rgba(167,139,250,.55), 0 2px 14px rgba(167,139,250,.24);
-    animation: syn-violet-led 6s ease-in-out infinite;
-  }
+  & #canvas-wrap #res-tag { display: none; }
 
   & :is(#canvas-wrap, .fxl-wrap)::before,
   & :is(#canvas-wrap, .fxl-wrap)::after,
@@ -306,6 +314,7 @@ html[data-syn-fx]:not([data-syn-theme="day"]) {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .syn-cage-divider { animation: none; }
   :is(html[data-syn-fx][data-syn-theme], .syn-fxlab[data-theme]) {
     & :is(#topbar, .fxl-topbar)::after, & :is(#frame-outline, .fxl-frame-outline) { animation: none; }
   }

@@ -1,5 +1,5 @@
 import {
-  coreBeat, drawGraphSphere, drawOrbitPulse, drawOrbitRoute, drawPlanetOrbit, graphPose,
+  coreBeat, drawGraphSphere, drawOrbitPulse, drawOrbitRoute, drawPlanetOrbit, graphLoopPhase, graphPose,
   orbitArrival, orbitRoute, ORBITS, orbitRelay, planetAngle, planetOrbit, planetPoint, planetPointerOffset,
 } from '../../src/components/brainGraphAppearance';
 
@@ -294,7 +294,7 @@ function drawSphereSpokes(ctx, center, hubs, time, color) {
   });
 }
 
-function drawSatellites(ctx, hubs, variant, color, day, time, front) {
+function drawSatellites(ctx, hubs, variant, color, day, twinklePhase, front) {
   const satellites = hubs.flatMap((hub) => hub.satellites
     .map((point) => ({ point, anchor: point.parent === null ? hub : hub.satellites[point.parent] })))
     .filter(({ point }) => variant !== 'sfera' || (point.depth >= 0) === front)
@@ -302,7 +302,7 @@ function drawSatellites(ctx, hubs, variant, color, day, time, front) {
   satellites.forEach(({ point, anchor }) => {
     const depthOpacity = variant === 'sfera' && point.depth < 0 ? 0.49 : 1;
     line(ctx, anchor, point, color((point.parent === null ? 0.29 : 0.20) * depthOpacity), 0.58);
-    const twinkle = 0.88 + 0.12 * Math.sin(time * 1.7 + point.phase);
+    const twinkle = 0.88 + 0.12 * Math.sin(twinklePhase + point.phase);
     ctx.save();
     ctx.globalAlpha = depthOpacity * twinkle;
     if (point.size > 1.25 && variant === 'pianeti') {
@@ -580,9 +580,12 @@ export function mountBrain(canvas, variant, { day = false, animate = true, getWi
     const orbital = variant === 'orbite';
     const center = { x: width * (orbital ? .655 : .62), y: height / 2 };
     const verticalLimit = height * (orbital ? .352 : .33);
-    const radius = Math.max(50, Math.min(verticalLimit, width - center.x - Math.min(105, width * 0.1), center.x * .62));
+    const radius = orbital && material
+      ? Math.max(36, Math.min(height * .30, width * .24))
+      : Math.max(50, Math.min(verticalLimit, width - center.x - Math.min(105, width * 0.1), center.x * .62));
     const lanes = orbital && material ? Array.from({ length: 3 }, (_, i) => planetOrbit(radius, time, i)) : null;
     const pose = lanes ? graphPose(time, radius) : { x: 0, y: 0 };
+    const phase = lanes ? graphLoopPhase(time) : 0;
     center.x += pose.x;
     center.y += pose.y;
     const coreRadius = clamp(radius * 0.22, 19, 37);
@@ -604,12 +607,12 @@ export function mountBrain(canvas, variant, { day = false, animate = true, getWi
       let orbitalAngle;
       let hub;
       if (orbit) {
-        const phase = planetAngle(time, i, labels.length, orbit);
+        const initialPhase = planetAngle(time, i, labels.length);
         if (interactive) {
-          const target = pointer.active ? planetPointerOffset(center, orbit, phase, pointer) : 0;
+          const target = pointer.active ? planetPointerOffset(center, orbit, initialPhase, pointer) : 0;
           orbitNudges[i] += (target - orbitNudges[i]) * (1 - Math.exp(-steps * 0.11));
         }
-        orbitalAngle = phase + (interactive ? orbitNudges[i] : 0);
+        orbitalAngle = initialPhase + (interactive ? orbitNudges[i] : 0);
         hub = { ...planetPoint(center, orbit, orbitalAngle), depth: 0 };
         angle = Math.atan2(hub.y - center.y, hub.x - center.x);
       } else {
@@ -618,7 +621,7 @@ export function mountBrain(canvas, variant, { day = false, animate = true, getWi
         if (interactive) hub = spring(hub, offsets[i], pointer, reach, 0.39, steps);
       }
       const satellites = clusters[i].map((seedPoint, j) => {
-        const drift = lanes ? (Math.sin(time * 0.71 + i * 1.81 + j * 0.57)
+        const drift = lanes ? (Math.sin(phase * 2 + i * 1.81 + j * 0.57)
           - Math.sin(i * 1.81 + j * 0.57)) * 0.10 : 0;
         const direction = angle + seedPoint.angle + drift;
         const distance = seedPoint.distance * spread;
@@ -645,7 +648,7 @@ export function mountBrain(canvas, variant, { day = false, animate = true, getWi
       drawSphereSpokes(ctx, center, hubs, time, color);
       drawSphereConnections(ctx, sphere, hubs, project, time, color, day);
     } else {
-      drawSatellites(ctx, hubs, variant, color, day, time, false);
+      drawSatellites(ctx, hubs, variant, color, day, lanes ? phase * 4 : time * 1.7, false);
     }
     const wiring = getWiring?.();
     if (wiring?.chain?.length > 1 || wiring?.drag) drawWiring(ctx, hubs, wiring, radius, time, color);

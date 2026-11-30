@@ -3,6 +3,7 @@ import React, { forwardRef, useEffect, useImperativeHandle, useRef } from 'react
 interface EffectHostProps {
   module: any;
   iframeSrc: string;
+  cageDivider: boolean;
   isDayMode: boolean;
   onBack: () => void;
   onTelemetry?: (telemetry: any) => void;
@@ -24,7 +25,7 @@ const settingsKey = (id: string) => `syntech.effectSettings.${id}`;
 const EffectHost = forwardRef<EffectHostHandle, EffectHostProps>(function EffectHost(
   // `onBack` stays in the props contract (App still passes it) but is no longer
   // rendered as a button — closing happens through the sidebar HOME nav
-  { module, iframeSrc, isDayMode },
+  { module, iframeSrc, isDayMode, cageDivider },
   ref
 ) {
   const iframeRef = useRef<HTMLIFrameElement>(null);
@@ -93,6 +94,10 @@ const EffectHost = forwardRef<EffectHostHandle, EffectHostProps>(function Effect
     iframeRef.current?.contentWindow?.postMessage({ type: 'syn:theme', payload: { mode: themeMode } }, '*');
   };
   useEffect(() => { postTheme(); }, [themeMode]);
+  const syncDivider = () => {
+    iframeRef.current?.contentDocument?.documentElement.toggleAttribute('data-syn-cage-divider', cageDivider);
+  };
+  useEffect(() => { syncDivider(); }, [cageDivider]);
 
   /* Nothing is added above or below the effect: each standalone HTML already
      carries its own header, status bar and controls, so the shell would only be
@@ -106,7 +111,7 @@ const EffectHost = forwardRef<EffectHostHandle, EffectHostProps>(function Effect
         className="w-full h-full border-none block"
         title={module?.name || 'Effect'}
         data-syn-theme={themeMode}
-        onLoad={postTheme}
+        onLoad={() => { postTheme(); syncDivider(); }}
         allow="camera; microphone; autoplay"
         allowFullScreen
       />

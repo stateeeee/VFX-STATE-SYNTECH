@@ -1,4 +1,10 @@
 const TAU = Math.PI * 2;
+const CYCLE = 3.8;
+export const GRAPH_LOOP_SECONDS = CYCLE * 4;
+
+export function graphLoopPhase(time: number) {
+  return (time % GRAPH_LOOP_SECONDS) * TAU / GRAPH_LOOP_SECONDS;
+}
 
 export const ORBITS = [
   { tilt: -0.58, major: 1.08, minor: 0.44 },
@@ -24,9 +30,10 @@ export function orbitRelay(center: GraphPoint, radius: number, hubAngle: number,
 export const GRAPH_MATERIAL = { sphere: 0.79, core: 0.86, shadow: 0.62 };
 
 export function graphPose(time: number, radius: number) {
+  const phase = graphLoopPhase(time);
   return {
-    x: radius * 0.035 * Math.sin(time * 0.61),
-    y: radius * 0.041 * Math.sin(time * 0.82),
+    x: radius * 0.023 * Math.sin(phase),
+    y: radius * 0.027 * Math.sin(phase * 2),
   };
 }
 
@@ -36,39 +43,31 @@ export function graphTransform(point: GraphPoint, pose: { roll: number }): Graph
   return { x: point.x * cos - point.y * sin, y: point.x * sin + point.y * cos };
 }
 
-const PLANET_LANES = [
-  { major: 1.03, minor: 0.83, tilt: -0.47 },
-  { major: 0.95, minor: 0.87, tilt: 0.38 },
-  { major: 1.08, minor: 0.78, tilt: 1.13 },
-];
+const PLANET_LANES = 3;
 
-type OrbitLane = { major: number; minor: number; tilt: number };
+type OrbitLane = { radius: number; direction: number };
 
 export function planetOrbit(radius: number, time: number, index: number): OrbitLane {
-  const laneIndex = index % PLANET_LANES.length;
-  const lane = PLANET_LANES[laneIndex];
-  const phase = laneIndex * 2.15;
-  const flex = 0.035 * (Math.sin(time * 0.83 + phase) - Math.sin(phase));
-  return {
-    major: radius * (lane.major + flex),
-    minor: radius * (lane.minor - 0.63 * flex),
-    tilt: lane.tilt + 0.14 * (Math.sin(time * 0.48 + phase) - Math.sin(phase)),
-  };
+  const sway = 0.045 * Math.sin(graphLoopPhase(time));
+  return { radius, direction: -Math.PI / 2 + index * TAU / PLANET_LANES + sway };
 }
 
-export function planetAngle(time: number, index: number, count: number, orbit: OrbitLane) {
-  const phase = index * 2.39;
-  const wander = 0.16 * (Math.sin(time * (0.58 + (index % 4) * 0.16) + phase) - Math.sin(phase));
-  const drift = 0.065 * (Math.sin(time * 0.36 + phase * 1.7) - Math.sin(phase * 1.7));
-  return -Math.PI / 2 + index * TAU / count - orbit.tilt + time * 0.135 + wander + drift;
+export function planetAngle(time: number, index: number, count: number) {
+  const lane = index % PLANET_LANES;
+  const occupants = Math.ceil((count - lane) / PLANET_LANES);
+  const slot = Math.floor(index / PLANET_LANES);
+  const phase = graphLoopPhase(time);
+  return TAU * (slot / occupants + lane / 9) + phase + 0.1 * Math.sin(2 * phase + lane);
 }
+
+// Round the corners of each trefoil sector in polar coordinates, so a node
+// follows a closed path with a continuous tangent even on the inner rim.
+const corner = (value: number) => Math.atan(2.2 * value) / Math.atan(2.2);
 
 export function planetPoint(center: GraphPoint, orbit: OrbitLane, angle: number): GraphPoint {
-  const x = orbit.major * Math.cos(angle);
-  const y = orbit.minor * Math.sin(angle);
-  const cos = Math.cos(orbit.tilt);
-  const sin = Math.sin(orbit.tilt);
-  return { x: center.x + x * cos - y * sin, y: center.y + x * sin + y * cos };
+  const radius = orbit.radius * (0.65 + 0.28 * corner(Math.cos(angle)));
+  const bearing = orbit.direction + 0.49 * corner(Math.sin(angle));
+  return { x: center.x + radius * Math.cos(bearing), y: center.y + radius * Math.sin(bearing) };
 }
 
 export function planetPointerOffset(
@@ -79,7 +78,7 @@ export function planetPointerOffset(
   const dx = planet.x - pointer.x;
   const dy = planet.y - pointer.y;
   const distance = Math.hypot(dx, dy);
-  const reach = Math.min(75, orbit.major * 0.74);
+  const reach = Math.min(75, orbit.radius * 0.74);
   if (distance >= reach) return 0;
   const tx = ahead.x - planet.x;
   const ty = ahead.y - planet.y;
@@ -90,14 +89,21 @@ export function planetPointerOffset(
 export function drawPlanetOrbit(
   ctx: CanvasRenderingContext2D, center: GraphPoint, orbit: OrbitLane, color: (alpha: number) => string,
 ) {
-  ctx.lineWidth = 0.72;
-  ctx.strokeStyle = color(0.24);
+  const start = planetPoint(center, orbit, 0);
   ctx.beginPath();
-  ctx.ellipse(center.x, center.y, orbit.major, orbit.minor, orbit.tilt, 0, TAU);
-  ctx.stroke();
-  ctx.strokeStyle = color(0.30);
-  ctx.beginPath();
-  ctx.ellipse(center.x, center.y, orbit.major, orbit.minor, orbit.tilt, 0, Math.PI);
+  ctx.moveTo(start.x, start.y);
+  for (let step = 1; step < 72; step++) {
+    const point = planetPoint(center, orbit, step * TAU / 72);
+    ctx.lineTo(point.x, point.y);
+  }
+  ctx.closePath();
+  const fill = ctx.createRadialGradient(center.x, center.y, 0, center.x, center.y, orbit.radius);
+  fill.addColorStop(0, color(0.06));
+  fill.addColorStop(1, color(0.25));
+  ctx.fillStyle = fill;
+  ctx.fill();
+  ctx.lineWidth = 1.15;
+  ctx.strokeStyle = color(0.63);
   ctx.stroke();
 }
 
@@ -113,13 +119,11 @@ export function orbitRoute(
   const travel = 0.66 + (index % 4) * 0.22;
   const start = endAngle - travel;
   const entry = planetPoint(center, orbit, start);
-  const tangentX = -orbit.major * Math.sin(start);
-  const tangentY = orbit.minor * Math.cos(start);
-  const cos = Math.cos(orbit.tilt);
-  const sin = Math.sin(orbit.tilt);
-  const length = Math.hypot(tangentX, tangentY) || 1;
-  const tx = (tangentX * cos - tangentY * sin) / length;
-  const ty = (tangentX * sin + tangentY * cos) / length;
+  const ahead = planetPoint(center, orbit, start + 0.01);
+  const behind = planetPoint(center, orbit, start - 0.01);
+  const length = Math.hypot(ahead.x - behind.x, ahead.y - behind.y) || 1;
+  const tx = (ahead.x - behind.x) / length;
+  const ty = (ahead.y - behind.y) / length;
   const arm = Math.hypot(entry.x - center.x, entry.y - center.y) * 0.32;
   const a = { x: center.x + (entry.x - center.x) * 0.30 - tx * arm * 0.3,
     y: center.y + (entry.y - center.y) * 0.30 - ty * arm * 0.3 };
@@ -168,7 +172,6 @@ function routePoint(route: OrbitRoute, progress: number): GraphPoint {
   return { x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t };
 }
 
-const CYCLE = 3.8;
 const RELEASE = 0.75;
 const smooth = (value: number) => {
   const t = Math.max(0, Math.min(1, value));

@@ -33,8 +33,7 @@
  *      SynLab controls (protected/invalid keys and the route in `dropped`; the
  *      floor raise and the range clamp in `adjusted`, shown on their applied
  *      rows, never under 'Not applied'); Undo reverts only the plan's keys (an edit made after
- *      the run stays) and the Optimizer says the run was undone; a second
- *      run is kept
+ *      the run stays); a second run is kept
  *   7  Optimizer: output webm (music, 12 fps) + jpegs + the chain + checks +
  *      the Agent's plan + the art direction; numbered issue cards with their
  *      own refusals; each fix lists its rows before Apply (with its clamped
@@ -809,12 +808,16 @@ process.on('SIGINT', async () => { await cleanup(); process.exit(130); });
     const dir = await text(page, 'ai-opt-direction');
     check(" 'Use this chain' became the direction: 'Direction: Notte analogica' + a clear ×", dir === 'Direction: Notte analogica' && !(await gone(page, 'ai-opt-direction-clear')), dir);
     const pt = await panelAll(page);
-    check(" a photo with audio off: the effects' music reactions wait for Track or Mic (no Clip offered)", /No music on: the effects' music reactions wait for it — start Track or Mic in the Lab\./.test(pt), short(pt.replace(/\s+/g, ' '), 200));
-    const al = await text(page, 'ai-opt-agent-line');
-    check(" no Agent run on this Lab: 'No Agent run yet: judges the Lab as it is'", al === 'No Agent run yet: judges the Lab as it is', al);
-    const os = await sendsLine(page);
-    check(" Sends: '4s output clip (silent) + 1 frame pair + 2s of live signals + the chain + the checks + the art direction'",
-      os === 'Sends: 4s output clip (silent) + 1 frame pair + 2s of live signals + the chain + the checks + the art direction', os);
+    check(' Optimizer keeps its introduction and omits the preflight copy',
+      pt.includes('Tell me what concerns you about the Lab output. I can check the picture and performance and suggest fixes you can review.')
+      && !/No music on:|Sends:|judges the Lab as it is/.test(pt));
+    const send = await page.locator(sel('ai-opt-run')).evaluate(el => ({
+      name: el.getAttribute('aria-label'),
+      icon: !!el.querySelector('svg'),
+      text: el.textContent.trim(),
+    }));
+    check(' Optimizer send has an accessible name and a single visible icon',
+      send.name === 'Send message' && send.icon && !send.text, short(send));
     const og0 = mock.generate.length;
     // the optional request field: typed text travels as `intent` and reaches the prompt
     const ASK = 'MOCK-ASK: keep the lights readable';
@@ -828,9 +831,15 @@ process.on('SIGINT', async () => { await cleanup(); process.exit(130); });
     await sleep(400);
     check(' ai-opt-intent is a textarea; Shift+Enter inserts a newline and sends nothing', ta.tag === 'TEXTAREA' && ta.value === 'line one\nline two' && mock.generate.length === optG, short(ta));
     await page.locator(sel('ai-opt-intent')).fill(ASK);
-    check(" typing a request adds 'your request' to Sends", /\+ your request$/.test(await sendsLine(page)), await sendsLine(page));
     const ro = await roleCall(page, '/api/gemini/optimizer', 'ai-opt-run', 240_000);
     check(' Optimizer answered 200', ro.status === 200, `${ro.status} in ${ro.sec}s ${short(ro.json, 90)}`);
+    const outgoing = await page.locator('[data-role="optimizer"] .syn-gemini-message-user').last().evaluate(el => {
+      const style = getComputedStyle(el);
+      return { text: el.querySelector('p').textContent, side: style.alignSelf,
+        left: style.borderLeftWidth, right: style.borderRightWidth };
+    });
+    check(' the prompt appears in a right-aligned chat bubble with its accent on the right',
+      outgoing.text === ASK && outgoing.side === 'flex-end' && outgoing.left === '1px' && outgoing.right === '2px', short(outgoing));
     check(' a photo has no clip audio: no note, audio still off', (await gone(page, 'ai-opt-note')) && !(await audioState(page)).active);
     const orecs = mock.generate.slice(og0);
     check(' Google got exactly one generateContent, role Optimizer', orecs.length === 1 && orecs[0].role === 'optimizer', orecs.map((x) => x.role).join(','));
@@ -1100,13 +1109,6 @@ process.on('SIGINT', async () => { await cleanup(); process.exit(130); });
     check(' Undo: chain order untouched', (await labOrder(page)) === order0);
     check(" Undo: the card says 'Undone', its Undo is off", /Undone/.test(await text(page, 'ai-agent-result')) && await page.evaluate(() => document.querySelector('[data-testid="ai-agent-undo"]').disabled));
     check(' the music stays on after Undo', (await audioState(page)).active);
-    check(' Optimizer tab on screen', await openRole(page, 'optimizer', 'ai-opt-run'));
-    await sleep(1300);
-    const optLine = await text(page, 'ai-opt-agent-line');
-    const optSends = await sendsLine(page);
-    check(" the Optimizer knows the run was undone: 'The Agent's last run was undone: judges the Lab as it is', not in Sends",
-      optLine === "The Agent's last run was undone: judges the Lab as it is" && !/Agent's last plan/.test(optSends), `${optLine} | ${optSends}`);
-
     // ── run again (music already on): this plan stays for the Optimizer ──
     check(' Agent tab on screen', await openRole(page, 'agent', 'ai-agent-run'));
     beforeRun2 = await labState(page);
@@ -1125,12 +1127,6 @@ process.on('SIGINT', async () => { await cleanup(); process.exit(130); });
   /* ── 7 ── */
   await step(7, async () => {
     check(' Optimizer tab on screen (Lab)', await openRole(page, 'optimizer', 'ai-opt-run'));
-    await sleep(1300);
-    const sends = await sendsLine(page);
-    check(" Sends: '4s output clip with music + 1 frame pair + 2s of live signals + the chain + the checks + the Agent's last plan + the art direction'",
-      sends === "Sends: 4s output clip with music + 1 frame pair + 2s of live signals + the chain + the checks + the Agent's last plan + the art direction", sends);
-    const al = await text(page, 'ai-opt-agent-line');
-    check(" it names the Agent run it checks (run 2, the one still in effect)", /^Checks the Agent's run of \S+/.test(al), al);
     check(" 'Direction: Notte analogica' on the Optimizer too", (await text(page, 'ai-opt-direction')) === 'Direction: Notte analogica');
     const g0 = mock.generate.length;
     const r = await roleCall(page, '/api/gemini/optimizer', 'ai-opt-run', 120_000);
@@ -1253,10 +1249,6 @@ process.on('SIGINT', async () => { await cleanup(); process.exit(130); });
       d2.map((k) => `${k}: ${short(back[k])} vs ${short(beforeRun2 && beforeRun2[k])}`).join('; '));
     check(" the card says 'Undone', nothing left to undo (Undo off)", /Undone/.test(await text(page, 'ai-agent-result')) && (await disabled(page, 'ai-agent-undo')) === true);
     check(' Optimizer tab on screen', await openRole(page, 'optimizer', 'ai-opt-run'));
-    await sleep(1300);
-    const al2 = await text(page, 'ai-opt-agent-line');
-    check(" the Optimizer: 'The Agent's last run was undone: judges the Lab as it is', no plan in Sends",
-      al2 === "The Agent's last run was undone: judges the Lab as it is" && !/Agent's last plan/.test(await sendsLine(page)), al2);
 
     // ── the Lab hides and shows again (LAB-REDESIGN 2026-10-10): it stays mounted, so it is the
     //    SAME Lab — both results stay live, nothing turns stale ──
@@ -1457,12 +1449,6 @@ process.on('SIGINT', async () => { await cleanup(); process.exit(130); });
     check(" the context line: 'No music on: this clip has no soundtrack — the effects' music reactions wait for Track or Mic in the Lab.'",
       /No music on: this clip has no soundtrack — the effects' music reactions wait for Track or Mic in the Lab\./.test(pt1) && !/Run switches on the clip's own audio/.test(pt1), short(pt1.replace(/\s+/g, ' '), 200));
     check(' Optimizer tab on screen', await openRole(page, 'optimizer', 'ai-opt-run'));
-    await sleep(1300);
-    const os = await sendsLine(page);
-    check(" Optimizer Sends: '4s output clip (silent) + 1 frame pair + 2s of live signals + the chain + the checks + the Agent's last plan + the art direction'",
-      os === "Sends: 4s output clip (silent) + 1 frame pair + 2s of live signals + the chain + the checks + the Agent's last plan + the art direction", os);
-    const al = await text(page, 'ai-opt-agent-line');
-    check(' …and it checks the run just made on this Lab', /^Checks the Agent's run of /.test(al), al);
   });
 
   /* ── 9 ── */

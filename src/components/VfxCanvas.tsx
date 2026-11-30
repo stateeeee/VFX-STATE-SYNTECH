@@ -2,7 +2,7 @@ import React, { useRef, useEffect, useState } from 'react';
 import { ModuleConfig, ModuleId, SignalSource } from '../types';
 import {
   coreBeat, drawGraphSphere, drawOrbitPulse, drawOrbitRoute, drawPlanetOrbit, GRAPH_MATERIAL,
-  graphPose, graphTransform, orbitArrival, orbitRoute, planetAngle, planetOrbit, planetPoint, planetPointerOffset,
+  graphLoopPhase, graphPose, graphTransform, orbitArrival, orbitRoute, planetAngle, planetOrbit, planetPoint, planetPointerOffset,
 } from './brainGraphAppearance';
 
 interface VfxCanvasProps {
@@ -289,7 +289,7 @@ export default function VfxCanvas({
       const baseScale = Math.min(w, h) / 600 * 1.5;       // the core and the backdrop stars keep their size
       const scale = baseScale * fit;
       // Fit the three orbital lanes inside the space beside the wordmark.
-      const ringR = Math.max(50, Math.min(h * 0.33, w - cx - Math.min(105, w * 0.1), cx * 0.62));
+      const ringR = Math.max(36, Math.min(h * 0.30, w * 0.24));
       ringRadius = ringR;
       // Add central master core node representing the root index.md / Obsidian Vault main core
       const coreIdx = 0;
@@ -313,7 +313,7 @@ export default function VfxCanvas({
       // Create primary hubs
       hubModules.forEach((hub, i) => {
         const orbit = planetOrbit(ringR, 0, i);
-        const angle = planetAngle(0, i, nHubs, orbit);
+        const angle = planetAngle(0, i, nHubs);
         const { x: hx, y: hy } = planetPoint({ x: cx, y: cy }, orbit, angle);
         const hubIdx = nodes.length;
         // satellites fan out AWAY from the core (the real outward direction from the core)
@@ -550,6 +550,7 @@ export default function VfxCanvas({
       const motion = !reducedMotion.matches;
       if (motion) elapsed += dt;
       const motionTime = motion ? elapsed : 0;
+      const phase = graphLoopPhase(motionTime);
       const beat = coreBeat(motionTime);
       const pose = graphPose(motionTime, ringRadius);
       const cx = w * CORE_X;
@@ -565,7 +566,7 @@ export default function VfxCanvas({
       for (const node of nodes) {
         if (node.hubIndex !== undefined) {
           const orbit = lanes[node.hubIndex % lanes.length];
-          const angle = planetAngle(motionTime, node.hubIndex, hubCount, orbit);
+          const angle = planetAngle(motionTime, node.hubIndex, hubCount);
           const target = motion ? planetPointerOffset(center, orbit, angle, mouseRef.current) : 0;
           node.orbitalNudge = (node.orbitalNudge ?? 0) * (1 - blend) + target * blend;
           const phase = angle + node.orbitalNudge;
@@ -584,7 +585,7 @@ export default function VfxCanvas({
           const planet = node.planet;
           const startAngle = Math.atan2(planet.targetY - cy, planet.targetX - cx);
           const currentAngle = Math.atan2(planet.y - center.y, planet.x - center.x);
-          const wandering = Math.sin(motionTime * 0.67 + node.pulsePhase)
+          const wandering = Math.sin(phase * 2 + node.pulsePhase)
             - Math.sin(node.pulsePhase);
           const position = graphTransform({ x: x - planet.targetX, y: y - planet.targetY },
             { roll: currentAngle - startAngle + wandering * 0.08 });
@@ -602,7 +603,7 @@ export default function VfxCanvas({
         node.offsetY += (dy * repel - node.offsetY) * blend;
         node.x = x + node.offsetX;
         node.y = y + node.offsetY;
-        const drift = Math.sin(motionTime * node.pulseSpeed * 60 + node.pulsePhase);
+        const drift = Math.sin(phase * Math.max(1, Math.round(node.pulseSpeed * 145)) + node.pulsePhase);
         node.size = motion && !node.moduleId && node !== nodes[0]
           ? node.baseSize * (1.10 + 0.10 * drift) : node.baseSize;
       }
