@@ -1,8 +1,8 @@
 import React, { useRef, useEffect, useState } from 'react';
 import { ModuleConfig, ModuleId, SignalSource } from '../types';
 import {
-  coreBeat, drawGraphSphere, drawOrbitPulse, drawOrbitRoute, GRAPH_MATERIAL,
-  graphPose, graphTransform, ORBITS, orbitArrival, orbitRoute,
+  coreBeat, drawGraphSphere, drawOrbitPulse, drawOrbitRoute, drawPlanetOrbit, GRAPH_MATERIAL,
+  graphPose, graphTransform, orbitArrival, orbitRoute, planetAngle, planetOrbit, planetPoint, planetPointerOffset,
 } from './brainGraphAppearance';
 
 interface VfxCanvasProps {
@@ -38,7 +38,8 @@ interface GraphNode {
   pulsePhase: number;
   isPurple?: boolean;
   hubIndex?: number;
-  hubAngle?: number;
+  orbitalNudge?: number;
+  planet?: GraphNode;
 }
 
 interface GraphEdge {
@@ -287,12 +288,9 @@ export default function VfxCanvas({
       const fit = Math.min(1, Math.sqrt(6 / nHubs));      // 1 up to 6 hubs, ~0.77 for 10
       const baseScale = Math.min(w, h) / 600 * 1.5;       // the core and the backdrop stars keep their size
       const scale = baseScale * fit;
-      /* A true circle (same radius on both axes), hubs evenly spaced all the way round from the top. It is
-         allowed to pass under the "VFX Syntech" wordmark (drawn above this canvas, pointer-events none) — no
-         gap is left for it. The radius is limited by the shorter side of the room around the core. */
+      // Fit the three orbital lanes inside the space beside the wordmark.
       const ringR = Math.max(50, Math.min(h * 0.33, w - cx - Math.min(105, w * 0.1), cx * 0.62));
       ringRadius = ringR;
-      const angleOf = (i: number) => -Math.PI / 2 + (i / nHubs) * Math.PI * 2;
       // Add central master core node representing the root index.md / Obsidian Vault main core
       const coreIdx = 0;
       nodes.push({
@@ -314,9 +312,9 @@ export default function VfxCanvas({
 
       // Create primary hubs
       hubModules.forEach((hub, i) => {
-        const angle = angleOf(i);
-        const hx = cx + Math.cos(angle) * ringR;
-        const hy = cy + Math.sin(angle) * ringR;
+        const orbit = planetOrbit(ringR, 0, i);
+        const angle = planetAngle(0, i, nHubs, orbit);
+        const { x: hx, y: hy } = planetPoint({ x: cx, y: cy }, orbit, angle);
         const hubIdx = nodes.length;
         // satellites fan out AWAY from the core (the real outward direction from the core)
         const outAngle = Math.atan2(hy - cy, hx - cx);
@@ -326,7 +324,6 @@ export default function VfxCanvas({
           moduleId: hub.id,
           label: hub.name,
           hubIndex: i,
-          hubAngle: angle,
           x: hx,
           y: hy,
           offsetX: 0,
@@ -377,6 +374,7 @@ export default function VfxCanvas({
 
           nodes.push({
             id: `${hub.id}_sat_${s}`,
+            planet: nodes[hubIdx],
             x: sx,
             y: sy,
             offsetX: 0,
@@ -559,18 +557,46 @@ export default function VfxCanvas({
       // Use an elapsed-time envelope for the pointer, so relaxation feels the
       // same on a slow display and on a high refresh rate display.
       const blend = motion ? 1 - Math.exp(-dt * 8) : 1;
+      const center = nodes[0];
+      const lanes = Array.from({ length: 3 }, (_, i) => planetOrbit(ringRadius, motionTime, i));
+      const hubCount = Math.max(1, modules.length);
+      const routes = new Map<GraphNode, ReturnType<typeof orbitRoute>>();
+      const graphColor = (alpha: number) => ga(isDayMode ? alpha * 1.25 : alpha);
       for (const node of nodes) {
-        const backdrop = node.id.startsWith('rogue_');
-        const floating = backdrop ? { x: node.targetX - cx, y: node.targetY - cy }
-          : graphTransform({ x: node.targetX - cx, y: node.targetY - cy }, pose);
-        const x = cx + floating.x + (backdrop ? 0 : pose.x);
-        const y = cy + floating.y + (backdrop ? 0 : pose.y);
+        if (node.hubIndex !== undefined) {
+          const orbit = lanes[node.hubIndex % lanes.length];
+          const angle = planetAngle(motionTime, node.hubIndex, hubCount, orbit);
+          const target = motion ? planetPointerOffset(center, orbit, angle, mouseRef.current) : 0;
+          node.orbitalNudge = (node.orbitalNudge ?? 0) * (1 - blend) + target * blend;
+          const phase = angle + node.orbitalNudge;
+          const point = planetPoint(center, orbit, phase);
+          node.x = point.x;
+          node.y = point.y;
+          routes.set(node, orbitRoute(center, orbit, phase, node.hubIndex));
+          continue;
+        }
+        let x = node.targetX;
+        let y = node.targetY;
+        if (node === center) {
+          x = cx + pose.x;
+          y = cy + pose.y;
+        } else if (node.planet) {
+          const planet = node.planet;
+          const startAngle = Math.atan2(planet.targetY - cy, planet.targetX - cx);
+          const currentAngle = Math.atan2(planet.y - center.y, planet.x - center.x);
+          const wandering = Math.sin(motionTime * 0.67 + node.pulsePhase)
+            - Math.sin(node.pulsePhase);
+          const position = graphTransform({ x: x - planet.targetX, y: y - planet.targetY },
+            { roll: currentAngle - startAngle + wandering * 0.08 });
+          x = planet.x + position.x;
+          y = planet.y + position.y;
+        }
         const dx = x - mouseRef.current.x;
         const dy = y - mouseRef.current.y;
         const distance = Math.hypot(dx, dy);
         const reach = 78;
         const field = Math.max(0, 1 - distance / reach);
-        const strength = node.moduleId || node.id === 'system_core' ? 19 : 32;
+        const strength = node === center ? 9 : 26;
         const repel = motion ? strength * field * field / Math.max(18, distance) : 0;
         node.offsetX += (dx * repel - node.offsetX) * blend;
         node.offsetY += (dy * repel - node.offsetY) * blend;
@@ -589,26 +615,7 @@ export default function VfxCanvas({
       const isLinkDragging = dragFrom !== null && mouseRef.current.pressed;
       canvas.style.cursor = isLinkDragging ? 'crosshair' : hoveredNodeIdx !== -1 ? 'pointer' : 'default';
 
-      const center = nodes[0];
-      const routes = new Map<number, ReturnType<typeof orbitRoute>>();
-      for (const [index, node] of nodes.entries()) {
-        if (node.hubIndex === undefined || node.hubAngle === undefined) continue;
-        routes.set(index, orbitRoute(center, node, ringRadius, node.hubAngle, node.hubIndex, pose.roll));
-      }
-      // Same three Orbite trajectories as the study, with quieter back halves.
-      for (const orbit of ORBITS) {
-        ctx.lineWidth = 0.8;
-        ctx.setLineDash([2, 4]);
-        ctx.strokeStyle = ga(isDayMode ? 0.30 : 0.23);
-        ctx.beginPath();
-        ctx.ellipse(center.x, center.y, ringRadius * orbit.major, ringRadius * orbit.minor, orbit.tilt + pose.roll, Math.PI, Math.PI * 2);
-        ctx.stroke();
-        ctx.setLineDash([]);
-        ctx.strokeStyle = ga(isDayMode ? 0.55 : 0.42);
-        ctx.beginPath();
-        ctx.ellipse(center.x, center.y, ringRadius * orbit.major, ringRadius * orbit.minor, orbit.tilt + pose.roll, 0, Math.PI);
-        ctx.stroke();
-      }
+      for (const orbit of lanes) drawPlanetOrbit(ctx, center, orbit, graphColor);
 
       // -------------------------------------------------------------
       // DRAW EDGES (THE CONSTALLATION WEB FILAMENTS)
@@ -630,7 +637,7 @@ export default function VfxCanvas({
 
         const isActiveFilament = filamentHubId === activeModule;
 
-        const route = edge.source === 0 ? routes.get(edge.target) : undefined;
+        const route = edge.source === 0 ? routes.get(tgtNode) : undefined;
         if (route) {
           drawOrbitRoute(ctx, route);
         } else {
@@ -683,8 +690,8 @@ export default function VfxCanvas({
       // -------------------------------------------------------------
       // DRAW TRAVELING HEARTBEAT PULSES (White center with outer halo, smooth fade transitions)
       // -------------------------------------------------------------
-      for (const [index, route] of routes) {
-        drawOrbitPulse(ctx, route, motionTime, nodes[index].hubIndex!, ga, isDayMode);
+      for (const [planet, route] of routes) {
+        drawOrbitPulse(ctx, route, motionTime, planet.hubIndex!, graphColor, isDayMode);
       }
 
       // -------------------------------------------------------------

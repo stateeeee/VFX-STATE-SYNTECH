@@ -5,6 +5,11 @@
   initial-value: #b79cff;
 }
 
+/* Keep the telemetry nodes available to effect scripts and the Lab bridge. */
+#topbar > .pill:is(#pill-status, #pill-src, #pill-input, #pin, #pill-engine, #pill-seg, .engine) {
+  display: none !important;
+}
+
 @keyframes syn-violet-led {
   0%, 100% { --syn-violet-live: #b79cff; }
   50% { --syn-violet-live: #8863e5; }

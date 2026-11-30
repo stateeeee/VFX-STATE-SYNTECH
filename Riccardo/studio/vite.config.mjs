@@ -10,6 +10,30 @@ const models = KNOWN_MODELS.map(row => ({
   known: true, locked: row.free === 'no', listed: false,
 }));
 
+// Studio responses let reviewers try the full chat without an upstream key.
+const chatResponses = {
+  '/art-director': {
+    read: {
+      subject: 'Studio sample', setting: 'Dark background', mood: 'Atmospheric',
+      palette: ['violet', 'silver', 'black'], motion: 'Still image', music: null,
+    },
+    proposals: [{
+      title: 'Violet optics', chain: ['anamorphic_lab'],
+      why: 'Studio demo: try a subtle lens stretch to keep the subject and its silhouette legible.',
+      audioIdea: 'Link the light accents to the strongest beat.',
+    }],
+  },
+  '/agent': {
+    plan: { summary: 'Studio demo: I reviewed the chain. Try keeping the current effect and adjusting one control at a time.', params: [], routes: [] },
+    dropped: [],
+  },
+  '/optimizer': {
+    verdict: 'improve',
+    summary: 'Studio demo: the subject is readable. Compare the outer highlights before increasing the intensity.',
+    issues: [], dropped: [],
+  },
+};
+
 export default mergeConfig(base(), {
   server: { host: '127.0.0.1', port: 5199, strictPort: true },
   cacheDir: 'node_modules/.vite-riccardo',
@@ -35,6 +59,11 @@ export default mergeConfig(base(), {
             : { active: false, error: 'invalid_key', message: 'Visual review fixture' }));
         }
         if (req.url === '/models') return res.end(JSON.stringify({ models, recommended: model, source: 'catalog' }));
+        if (req.method === 'POST' && req.headers['x-gemini-key'] === 'Demo-Riccardo-QX0w'
+          && Object.hasOwn(chatResponses, req.url)) {
+          req.resume();
+          return res.end(JSON.stringify(chatResponses[req.url]));
+        }
         res.statusCode = 503;
         res.end(JSON.stringify({ error: 'server_error', message: 'Visual review only' }));
       });

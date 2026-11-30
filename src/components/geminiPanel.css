@@ -8,3 +8,100 @@
 .syn-gemini-panel[data-theme='day'] .syn-gemini-model-choice[aria-checked='true'] {
   box-shadow: inset 0 0 0 1px rgb(167 139 250 / 60%), 0 0 5px rgb(139 92 246 / 23%);
 }
+
+.syn-gemini-panel {
+  --gemini-bg: #04020a;
+  --gemini-glass: radial-gradient(ellipse at 50% 0%, #1b1727, transparent 75%), #0d0a15;
+  --gemini-edge: #4c435c;
+  --gemini-ink: #e6e6ec;
+  --gemini-muted: #b0a8bc;
+  --gemini-accent: #b79cff;
+  --gemini-active-edge: #a98bef;
+}
+
+.syn-gemini-panel[data-theme="day"] {
+  --gemini-bg: #fbfaf7;
+  --gemini-glass: linear-gradient(#fff, #f6f2fb);
+  --gemini-edge: #cec4dc;
+  --gemini-ink: #2b2334;
+  --gemini-muted: #645b70;
+  --gemini-accent: #5b21b6;
+  --gemini-active-edge: #8b61d3;
+}
+
+.syn-gemini-brand {
+  min-width: 0;
+  border: 1px solid var(--gemini-edge);
+  border-radius: 6px;
+  color: var(--gemini-muted);
+}
+
+.syn-gemini-title {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 9px;
+  font-weight: 400;
+  letter-spacing: normal;
+  line-height: 12px;
+}
+
+.syn-gemini-chat {
+  display: grid;
+  flex: 1;
+  min-height: 0;
+  grid-template-rows: minmax(0, 1fr) auto;
+  background: var(--gemini-bg);
+  font-family: 'JetBrains Mono', monospace;
+}
+.syn-gemini-transcript {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  min-height: 0;
+  padding: 10px 16px;
+}
+.syn-gemini-turns { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+
+.syn-gemini-message {
+  position: relative;
+  align-self: flex-start;
+  max-width: 92%;
+  padding: 6px 9px 7px 10px;
+  border: 1px solid var(--gemini-edge);
+  border-left: 2px solid var(--gemini-active-edge);
+  border-radius: 3px 9px 9px 9px;
+  background: var(--gemini-glass);
+  color: var(--gemini-ink);
+  font-size: 10px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.syn-gemini-message p { margin: 2px 0 0; white-space: pre-wrap; }
+.syn-gemini-speaker {
+  color: var(--gemini-accent);
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: .11em;
+  text-transform: uppercase;
+}
+.syn-gemini-message-user {
+  align-self: flex-end;
+  border-left: 1px solid var(--gemini-edge);
+  border-right: 2px solid var(--gemini-active-edge);
+  border-radius: 9px 3px 9px 9px;
+  background: color-mix(in srgb, var(--gemini-bg), var(--gemini-active-edge) 14%);
+}
+.syn-gemini-message[data-failed="true"] { border-left-color: #df676c; }
+
+.syn-gemini-composer {
+  position: relative;
+  display: flex;
+  align-items: end;
+  gap: 6px;
+  border-top: 1px solid var(--gemini-edge);
+  padding: 7px 16px 9px;
+  background: var(--gemini-bg);
+}
+.syn-gemini-composer .syn-gemini-field { padding: 7px 8px; }
+.syn-gemini-composer .syn-gemini-role-action { min-height: 31px; }

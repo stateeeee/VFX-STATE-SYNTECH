@@ -71,7 +71,7 @@ import {
   type UploadMeta,
 } from '../ai/client';
 import { elementToJpeg, sampleVideoFrames } from '../ai/capture';
-import { GEMINI_FLOOR_BELOW_SCROLL } from '../cage/cage';
+import { GEMINI_FLOOR_BELOW_SCROLL, HOLES } from '../cage/cage';
 
 /* ═══════════════════════════════════════════════════════════════
    GEMINI — the panel (src/ai/contract.ts is the wire format).
@@ -824,15 +824,18 @@ export default function AiDirector(props: AiDirectorProps) {
   return (
     <div className={`syn-gemini-panel flex-1 flex flex-col h-full w-full overflow-hidden ${panelInk}`} data-theme={isDayMode ? 'day' : 'night'}>
       {/* Header */}
-      <div className={`px-4 py-3 border-b flex items-center justify-between shrink-0 ${isDayMode ? 'border-[#8b5cf6]/30 bg-white' : 'border-[#8b5cf6]/40 bg-ink-900'}`}>
-        <div className="flex items-center gap-2.5">
+      <div
+        className={`px-4 pb-2 border-b flex items-center justify-between shrink-0 ${isDayMode ? 'border-[#8b5cf6]/30 bg-white' : 'border-[#8b5cf6]/40 bg-ink-900'}`}
+        style={{ paddingTop: `calc(0.875rem + ${((HOLES.nodes.y - HOLES.gemini.y) * 100).toFixed(4)}vh + 1px)` }}
+      >
+        <div className="syn-gemini-brand flex items-center gap-1 px-2 py-1">
           <div className="flex items-center justify-center shrink-0">
-            {mode === 'art_director' ? <Lightbulb className="w-4 h-4 text-[#8b5cf6]" /> :
-             mode === 'agent' ? <Bot className="w-4 h-4 text-[#8b5cf6]" /> :
-             mode === 'optimizer' ? <Settings className="w-4 h-4 text-[#8b5cf6]" /> :
-             <GeminiMark className="w-4 h-4" />}
+            {mode === 'art_director' ? <Lightbulb className="w-3 h-3 text-[#8b5cf6]" /> :
+             mode === 'agent' ? <Bot className="w-3 h-3 text-[#8b5cf6]" /> :
+             mode === 'optimizer' ? <Settings className="w-3 h-3 text-[#8b5cf6]" /> :
+             <GeminiMark className="w-3 h-3" />}
           </div>
-          <h2 className="text-[11px] tracking-[0.22em] font-mono uppercase font-bold text-[#8b5cf6]">
+          <h2 className="syn-gemini-title">
             {mode ? MODE_TITLE[mode] : 'Gemini'}
           </h2>
         </div>
@@ -875,8 +878,111 @@ type TabProps = AiDirectorProps & {
   desk: LabShared;
 };
 
-/** a tab's scroll box: the element reveal() moves */
-const tabBox = (visible: boolean) => (visible ? 'flex-1 overflow-y-auto p-4 custom-scrollbar' : 'hidden');
+const ROLE_INTRO: Record<GeminiMode, string> = {
+  art_director: 'Show me a clip or photo and tell me the look you want. I can read the source and suggest effect chains.',
+  agent: 'Tell me how you want the Lab chain to look or move. I can adjust its controls and build a cue timeline for a clip.',
+  optimizer: 'Tell me what concerns you about the Lab output. I can check the picture and performance and suggest fixes you can review.',
+};
+
+interface RoleTurn { prompt: string; reply: string | null; failed?: boolean }
+interface RoleContext { source: string | null; lab: LabHandle | null; prompt: string; reply: string }
+
+function useRoleChat(role: GeminiMode, error: string | null) {
+  const storageKey = `syntech.gemini.chat.${role}`;
+  const [turns, setTurns] = useState<RoleTurn[]>(() => {
+    try {
+      const value: unknown = JSON.parse(sessionStorage.getItem(storageKey) ?? '[]');
+      return Array.isArray(value)
+        ? value.filter((turn): turn is RoleTurn => typeof turn?.prompt === 'string' && typeof turn?.reply === 'string').slice(-30)
+        : [];
+    } catch { return []; }
+  });
+  const pending = useRef<Omit<RoleContext, 'reply'> | null>(null);
+  const last = useRef<RoleContext | null>(null);
+
+  function finish(reply: string, failed = false) {
+    if (!pending.current) return;
+    if (!failed) last.current = { ...pending.current, reply };
+    pending.current = null;
+    setTurns((previous) => previous.map((turn, index) =>
+      index === previous.length - 1 ? { ...turn, reply, failed } : turn));
+  }
+
+  useEffect(() => {
+    if (error) finish(error, true);
+  }, [error]); // error belongs to the currently pending request
+
+  useEffect(() => {
+    try { sessionStorage.setItem(storageKey, JSON.stringify(turns.filter((turn) => turn.reply !== null))); } catch { /* storage unavailable */ }
+  }, [storageKey, turns]);
+
+  function begin(intent: string, fallback: string, source: string | null, lab: LabHandle | null): string | undefined {
+    const request = intent.trim();
+    const prompt = request || fallback;
+    const previous = last.current;
+    pending.current = { source, lab, prompt };
+    setTurns((history) => [...history.slice(-29), { prompt, reply: null }]);
+
+    if (!request || !source || previous?.source !== source || previous.lab !== lab) return request || undefined;
+    const history = `
+
+Earlier request: ${previous.prompt.slice(0, 400)}
+Earlier response: ${previous.reply.slice(0, 700)}`;
+    return request + history.slice(0, INTENT_MAX - request.length);
+  }
+
+  return { turns, begin, finish };
+}
+
+function RoleChat({ role, visible, turns, boxRef, composer, detail, children }: {
+  role: GeminiMode;
+  visible: boolean;
+  turns: RoleTurn[];
+  boxRef: React.Ref<HTMLDivElement>;
+  composer: React.ReactNode;
+  detail: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  const detailedTurn = turns.reduce((last, turn, index) => turn.reply && !turn.failed ? index : last, -1);
+  const latestPrompt = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const prompt = latestPrompt.current;
+    const transcript = prompt?.closest<HTMLElement>('[data-ai-scroll]');
+    if (!visible || !prompt || !transcript) return;
+    // Start the conversation at the newest exchange, before any result cards.
+    transcript.scrollTop += prompt.getBoundingClientRect().top - transcript.getBoundingClientRect().top - 8;
+  }, [turns, visible]);
+
+  return (
+    <div className={visible ? 'syn-gemini-chat' : 'hidden'} data-role={role}>
+      <div ref={boxRef} data-ai-scroll className="syn-gemini-transcript custom-scrollbar">
+        <div className="syn-gemini-message">
+          <span className="syn-gemini-speaker">{MODE_TITLE[role]}</span>
+          <p>{ROLE_INTRO[role]}</p>
+        </div>
+        <div className="syn-gemini-turns" aria-live={visible ? 'polite' : 'off'} aria-relevant="additions text">
+          {turns.map((turn, index) => (
+            <React.Fragment key={index}>
+              <div className="syn-gemini-message syn-gemini-message-user" ref={index === turns.length - 1 ? latestPrompt : undefined}>
+                <span className="syn-gemini-speaker">You</span>
+                <p>{turn.prompt}</p>
+              </div>
+              {turn.reply && (
+                <div className="syn-gemini-message" data-failed={turn.failed || undefined}>
+                  <span className="syn-gemini-speaker">{MODE_TITLE[role]}</span>
+                  {(index !== detailedTurn || !detail || role === 'art_director') && <p>{turn.reply}</p>}
+                </div>
+              )}
+              {index === detailedTurn && detail}
+            </React.Fragment>
+          ))}
+        </div>
+        {children}
+      </div>
+      {composer}
+    </div>
+  );
+}
 
 /* ── the key form (any status but 'active') ──────────────────── */
 
@@ -999,6 +1105,7 @@ function IntentField({ k, testid, value, onChange, placeholder, disabled, visibl
       <textarea
         ref={ref}
         data-testid={testid}
+        aria-label={placeholder}
         rows={1}
         maxLength={INTENT_MAX}
         value={value}
@@ -1401,13 +1508,13 @@ function ArtDirectorTab({ k, visible, surface, labRef, compSource, graphChain, o
   const [intent, setIntent] = useState('');
   const [out, setOut] = useState<AdOut | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const chat = useRoleChat('art_director', err);
   const [note, setNote] = useState<string | null>(null);
   // the proposal made the direction ("In use"): which result, which card,
   // and the direction object it became (cleared or replaced: no longer in use)
   const [chosen, setChosen] = useState<{ out: AdOut; idx: number; direction: ArtDirection } | null>(null);
   const b = useBusy();
   const busyRef = useReveal(b.busy, visible);
-  const resultRef = useReveal(out, visible);
 
   const lab = surface === 'lab' ? labRef.current : null;
   const labKind = lab ? lab.sourceKind() : 'none';
@@ -1438,7 +1545,9 @@ function ArtDirectorTab({ k, visible, surface, labRef, compSource, graphChain, o
     if (!hasSource || !b.start('Preparing…')) return;
     setErr(null);
     setNote(null);
-    const req: ArtDirectorRequest = { intent: intent.trim() || undefined, source: { kind: 'none' }, media: [] };
+    const requestIntent = chat.begin(intent, 'Analyze this source.', current?.id ?? null, lab);
+    setIntent('');
+    const req: ArtDirectorRequest = { intent: requestIntent, source: { kind: 'none' }, media: [] };
     const l = surface === 'lab' ? labRef.current : null;
     // a run that reads the Lab stops if that Lab is closed or replaced meanwhile
     const guard = () => { if (l && labRef.current !== l) throw new Error(LAB_CHANGED); };
@@ -1487,6 +1596,7 @@ function ArtDirectorTab({ k, visible, surface, labRef, compSource, graphChain, o
       }
       b.step('Gemini is watching…');
       const res = await aiPost<ArtDirectorResult>('/api/gemini/art-director', req);
+      chat.finish(res.proposals.map((proposal) => `${proposal.title} (${chainLabel(proposal.chain)})`).join(' · ') || res.read.mood || res.read.subject || "I analyzed the source.");
       setOut({ result: res, source: readOf });
     } catch (e) {
       // Google deleted the cached upload, or refuses its type: forget it, so
@@ -1512,32 +1622,13 @@ function ArtDirectorTab({ k, visible, surface, labRef, compSource, graphChain, o
 
   const read = out?.result.read;
   return (
-    <div ref={boxRef} data-ai-scroll className={tabBox(visible)}>
-      <div className="flex flex-col gap-2.5">
-        {/* the action row first: in the smallest opening it must be on screen */}
-        <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); void run(); }}>
-                    <IntentField k={k} testid="ai-ad-intent" value={intent} onChange={setIntent} placeholder="Direction (optional)" disabled={b.busy} visible={visible} />
-          <button type="submit" data-testid="ai-ad-run" disabled={b.busy || !hasSource} className={`${k.primary} syn-gemini-role-action`}>
-            Analyze
-          </button>
-        </form>
-        {b.busy && <div ref={busyRef}><BusyLine label={b.label} elapsed={b.elapsed} /></div>}
-        {note && <span className={k.amber}>{note}</span>}
-        {err && <span className={k.error}>{err}</span>}
-        <DirectionLine k={k} direction={direction} from={directionFrom} onClear={onClearDirection} testid="ai-ad-direction" onNext={() => onPickMode('agent')} />
-        {sends ? (
-          <div className="flex flex-col gap-0.5">
-            <span className={k.sub}>{sends}</span>
-            {meta && <span className={`${k.sub} opacity-70`}>{RETENTION_TEXT}</span>}
-          </div>
-        ) : (
-          <span data-testid="ai-ad-hint" className={k.sub}>
-            Load a clip or photo on the INPUT node{surface === 'lab' ? ' or start the webcam' : ' or start the webcam in the Lab'}.
-          </span>
-        )}
-
-        {out && read && (
-          <div ref={resultRef} data-testid="ai-ad-result" data-stale={stale || undefined} className="flex flex-col gap-2">
+    <RoleChat
+      role="art_director"
+      visible={visible}
+      turns={chat.turns}
+      boxRef={boxRef}
+      detail={out && read && (
+          <div data-testid="ai-ad-result" data-stale={stale || undefined} className="flex flex-col gap-2">
             {stale && (
               <span data-testid="ai-ad-stale" className={k.amber}>
                 Read of {out.source?.name ?? 'an earlier source'}, not the current source — run Analyze again for this one.
@@ -1610,8 +1701,34 @@ function ArtDirectorTab({ k, visible, surface, labRef, compSource, graphChain, o
             <MetaLine k={k} meta={out.result.meta} testid="ai-meta-art_director" />
           </div>
         )}
+      composer={
+        <form className="syn-gemini-composer" onSubmit={(e) => { e.preventDefault(); void run(); }}>
+          <IntentField k={k} testid="ai-ad-intent" value={intent} onChange={setIntent} placeholder="Direction (optional)" disabled={b.busy} visible={visible} />
+          <button type="submit" data-testid="ai-ad-run" disabled={b.busy || !hasSource} className={`${k.primary} syn-gemini-role-action`}>
+            Analyze
+          </button>
+        </form>
+      }
+    >
+      <div className="flex flex-col gap-2.5">
+        {b.busy && <div ref={busyRef}><BusyLine label={b.label} elapsed={b.elapsed} /></div>}
+        {note && <span className={k.amber}>{note}</span>}
+        {err && <span className={k.error}>{err}</span>}
+        <DirectionLine k={k} direction={direction} from={directionFrom} onClear={onClearDirection} testid="ai-ad-direction" onNext={() => onPickMode('agent')} />
+        {sends ? (
+          <div className="flex flex-col gap-0.5">
+            <span className={k.sub}>{sends}</span>
+            {meta && <span className={`${k.sub} opacity-70`}>{RETENTION_TEXT}</span>}
+          </div>
+        ) : (
+          <span data-testid="ai-ad-hint" className={k.sub}>
+            Load a clip or photo on the INPUT node{surface === 'lab' ? ' or start the webcam' : ' or start the webcam in the Lab'}.
+          </span>
+        )}
+
+
       </div>
-    </div>
+    </RoleChat>
   );
 }
 
@@ -1756,12 +1873,12 @@ function AgentTab({ k, visible, surface, labRef, compSource, openEffectId, onOpe
   const [intent, setIntent] = useState('');
   const [out, setOut] = useState<AgentOut | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const chat = useRoleChat('agent', err);
   const [note, setNote] = useState<string | null>(null);
   const b = useBusy();
   const inLab = surface === 'lab';
   const { ctx, handle } = useLab(labRef, visible && inLab);
   const busyRef = useReveal(b.busy, visible);
-  const resultRef = useReveal(out, visible);
   const boxRef = useScrollReset(handle, visible);
   // the source video goes whole (motion + song) when the Lab plays it
   const videoSrc = ctx?.sourceKind === 'video' && compSource?.kind === 'video' ? compSource : null;
@@ -1798,6 +1915,8 @@ function AgentTab({ k, visible, surface, labRef, compSource, openEffectId, onOpe
     if (!inLab || !lab || desk.exportLab === lab || !b.start('Waiting for the Lab…')) return;
     setErr(null);
     setNote(null);
+    const requestIntent = chat.begin(intent, 'Tune the Lab chain.', compSource?.url ?? lab.sourceKind(), lab);
+    setIntent('');
     // the whole run speaks to ONE model / effort (a pick made meanwhile applies to the next run),
     // and its requests are aborted when the Lab it started on goes away
     const choice = getStoredChoice();
@@ -1846,6 +1965,7 @@ function AgentTab({ k, visible, surface, labRef, compSource, openEffectId, onOpe
       if (!pair.source && !pair.output) {
         if (lab.sourceKind() !== 'none') {
           desk.onExport(lab);
+          chat.finish(EXPORT_TEXT, true);
           return;
         }
         throw new AiError('no_media', 'The Lab has no picture yet: load a source or start the webcam.');
@@ -1895,7 +2015,7 @@ function AgentTab({ k, visible, surface, labRef, compSource, openEffectId, onOpe
 
       const media = [pair.source, pair.output, clip].filter((x): x is MediaPart => !!x);
       const req: AgentRequest = {
-        intent: intent.trim() || undefined,
+        intent: requestIntent,
         ...(direction ? { direction } : {}),
         source,
         media,
@@ -1979,6 +2099,7 @@ function AgentTab({ k, visible, surface, labRef, compSource, openEffectId, onOpe
       const at = new Date().toISOString();
       const installed = c?.installed ? lab.cues() : null;
       if (c && !c.installed && planCues.length && isExportRefusal(c.skipped)) setNote('A Master export started meanwhile: the timeline was not installed — run again after it');
+      chat.finish(result.plan.summary || "I checked the Lab chain.");
       setOut({
         id, result, chain: finalChain, rows: describePlan(finalChain, result.plan), applied: r.applied, skipped, lab, pushed: !!undo,
         cues: installed?.cues ?? [], grid: installed?.grid ?? grid, chainChange,
@@ -2083,33 +2204,13 @@ function AgentTab({ k, visible, surface, labRef, compSource, openEffectId, onOpe
   const adjusted = out ? notesByRow(out.result.adjusted) : null;
 
   return (
-    <div ref={boxRef} data-ai-scroll className={tabBox(visible)}>
-      {visible && !inLab ? (
-        <NeedsLab k={k} what="Agent" openEffectId={openEffectId} hasSource={hasSource} onOpenLab={onOpenLab} />
-      ) : (
-        <div className="flex flex-col gap-2.5">
-          {/* the action row first: in the smallest opening it must be on screen */}
-          <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); void run(); }}>
-                        <IntentField k={k} testid="ai-agent-intent" value={intent} onChange={setIntent} placeholder="What should it do? (optional)" disabled={b.busy} visible={visible} />
-            <button type="submit" data-testid="ai-agent-run" disabled={b.busy || !inLab || exporting} className={`${k.primary} syn-gemini-role-action`}>
-              Run
-            </button>
-          </form>
-          {b.busy && <div ref={busyRef}><BusyLine label={b.label} elapsed={b.elapsed} /></div>}
-          {exporting && <span data-testid="ai-agent-export" className={k.amber}>{EXPORT_TEXT}</span>}
-          {note && <span data-testid="ai-agent-note" className={k.amber}>{note}</span>}
-          {err && <span data-testid="ai-agent-error" className={k.error}>{err}</span>}
-          <DirectionLine k={k} direction={direction} from={directionFrom} onClear={onClearDirection} testid="ai-agent-direction" />
-          <ContextLine k={k} ctx={ctx} verb="Run" silent={silent} />
-          {sends && (
-            <div className="flex flex-col gap-0.5">
-              <span className={k.sub}>{sends}</span>
-              {videoSrc && meta && <span className={`${k.sub} opacity-70`}>{RETENTION_TEXT}</span>}
-            </div>
-          )}
-
-          {out && (
-            <div ref={resultRef} data-testid="ai-agent-result" data-stale={stale || undefined} className={k.card}>
+    <RoleChat
+      role="agent"
+      visible={visible}
+      turns={chat.turns}
+      boxRef={boxRef}
+      detail={inLab && out && (
+            <div data-testid="ai-agent-result" data-stale={stale || undefined} className={k.card}>
               {stale && <span data-testid="ai-agent-stale" className={k.amber}>{STALE_LAB_TEXT}</span>}
               <div className={staleBody(stale)}>
                 <p className={k.text}>{out.result.plan.summary}</p>
@@ -2141,9 +2242,36 @@ function AgentTab({ k, visible, surface, labRef, compSource, openEffectId, onOpe
               </div>
             </div>
           )}
+      composer={
+        <form className="syn-gemini-composer" onSubmit={(e) => { e.preventDefault(); void run(); }}>
+          <IntentField k={k} testid="ai-agent-intent" value={intent} onChange={setIntent} placeholder="What should it do? (optional)" disabled={b.busy || !inLab} visible={visible} />
+          <button type="submit" data-testid="ai-agent-run" disabled={b.busy || !inLab || exporting} className={`${k.primary} syn-gemini-role-action`}>
+            Run
+          </button>
+        </form>
+      }
+    >
+      {visible && !inLab ? (
+        <NeedsLab k={k} what="Agent" openEffectId={openEffectId} hasSource={hasSource} onOpenLab={onOpenLab} />
+      ) : (
+        <div className="flex flex-col gap-2.5">
+          {b.busy && <div ref={busyRef}><BusyLine label={b.label} elapsed={b.elapsed} /></div>}
+          {exporting && <span data-testid="ai-agent-export" className={k.amber}>{EXPORT_TEXT}</span>}
+          {note && <span data-testid="ai-agent-note" className={k.amber}>{note}</span>}
+          {err && <span data-testid="ai-agent-error" className={k.error}>{err}</span>}
+          <DirectionLine k={k} direction={direction} from={directionFrom} onClear={onClearDirection} testid="ai-agent-direction" />
+          <ContextLine k={k} ctx={ctx} verb="Run" silent={silent} />
+          {sends && (
+            <div className="flex flex-col gap-0.5">
+              <span className={k.sub}>{sends}</span>
+              {videoSrc && meta && <span className={`${k.sub} opacity-70`}>{RETENTION_TEXT}</span>}
+            </div>
+          )}
+
+
         </div>
       )}
-    </div>
+    </RoleChat>
   );
 }
 
@@ -2165,12 +2293,12 @@ function OptimizerTab({ k, visible, surface, labRef, compSource, openEffectId, o
   // what the Lab refused of each applied fix (applyPlan's skipped), per issue
   const [fixNotes, setFixNotes] = useState<Record<number, string[]>>({});
   const [err, setErr] = useState<string | null>(null);
+  const chat = useRoleChat('optimizer', err);
   const [note, setNote] = useState<string | null>(null);
   const b = useBusy();
   const inLab = surface === 'lab';
   const { ctx, handle } = useLab(labRef, visible && inLab);
   const busyRef = useReveal(b.busy, visible);
-  const resultRef = useReveal(out, visible);
   const boxRef = useScrollReset(handle, visible);
   const hasSource = !!compSource || (labRef.current?.sourceKind() ?? 'none') !== 'none';
   const videoSrc = ctx?.sourceKind === 'video' && compSource?.kind === 'video' ? compSource : null;
@@ -2199,6 +2327,8 @@ function OptimizerTab({ k, visible, surface, labRef, compSource, openEffectId, o
     if (!inLab || !lab || desk.exportLab === lab || !b.start('Waiting for the Lab…')) return;
     setErr(null);
     setNote(null);
+    const requestIntent = chat.begin(intent, 'Check the Lab output.', compSource?.url ?? lab.sourceKind(), lab);
+    setIntent('');
     const video0 = labVideo(lab, compSource);
     const knownSilent = !!video0 && desk.silentClips.has(video0.url);
     // before ANY await: the click's gesture is what lets the audio start
@@ -2233,6 +2363,7 @@ function OptimizerTab({ k, visible, surface, labRef, compSource, openEffectId, o
       if (!pair.source && !pair.output) {
         if (lab.sourceKind() !== 'none') {
           desk.onExport(lab);
+          chat.finish(EXPORT_TEXT, true);
           return;
         }
         throw new AiError('no_media', 'The Lab has no picture yet: load a source or start the webcam.');
@@ -2256,7 +2387,7 @@ function OptimizerTab({ k, visible, surface, labRef, compSource, openEffectId, o
       const e = newestAgent(desk.latest(), lab);
       const last = e?.run && sameOrder(e.run.order, chain.order) ? e.run : null;
       const req: OptimizerRequest = {
-        intent: intent.trim() || undefined,
+        intent: requestIntent,
         ...(direction ? { direction } : {}),
         // the cues it is told about are the ones really playing now (a fix may have folded some in)
         lastAgent: last ? { intent: last.intent, plan: { ...last.plan, cues: lab.cues()?.cues ?? [] }, at: last.at } : null,
@@ -2268,6 +2399,7 @@ function OptimizerTab({ k, visible, surface, labRef, compSource, openEffectId, o
       b.step('Gemini is judging the output…');
       const result = await aiPost<OptimizerResult>('/api/gemini/optimizer', req);
       guard();
+      chat.finish(result.summary || "I checked the Lab output.");
       setOut({ id: ++resultSeq, result, checks, chain, lab });
       setFixNotes({});
     } catch (e) {
@@ -2373,30 +2505,13 @@ function OptimizerTab({ k, visible, surface, labRef, compSource, openEffectId, o
   const loose = (out?.result.dropped ?? []).filter((d) => !/^fix \d+ · /.test(d));
 
   return (
-    <div ref={boxRef} data-ai-scroll className={tabBox(visible)}>
-      {visible && !inLab ? (
-        <NeedsLab k={k} what="Optimizer" openEffectId={openEffectId} hasSource={hasSource} onOpenLab={onOpenLab} />
-      ) : (
-        <div className="flex flex-col gap-2.5">
-          {/* the action row first: in the smallest opening it must be on screen —
-              the Agent's row: an optional request, then the button */}
-          <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); void run(); }}>
-                        <IntentField k={k} testid="ai-opt-intent" value={intent} onChange={setIntent} placeholder="What should it check? (optional)" disabled={b.busy} visible={visible} />
-            <button type="submit" data-testid="ai-opt-run" disabled={b.busy || !inLab || exporting} className={`${k.primary} syn-gemini-role-action`}>
-              <Cpu className="w-3.5 h-3.5" /> Check output
-            </button>
-          </form>
-          {b.busy && <div ref={busyRef}><BusyLine label={b.label} elapsed={b.elapsed} /></div>}
-          {exporting && <span data-testid="ai-opt-export" className={k.amber}>{EXPORT_TEXT}</span>}
-          {note && <span data-testid="ai-opt-note" className={k.amber}>{note}</span>}
-          {err && <span data-testid="ai-opt-error" className={k.error}>{err}</span>}
-          <DirectionLine k={k} direction={direction} from={directionFrom} onClear={onClearDirection} testid="ai-opt-direction" />
-          <ContextLine k={k} ctx={ctx} verb="Check output" silent={silent} />
-          {agentLine && <span data-testid="ai-opt-agent-line" className={k.sub}>{agentLine}</span>}
-          {sends && <span className={k.sub}>{sends}</span>}
-
-          {out && (
-            <div ref={resultRef} data-testid="ai-opt-result" data-stale={stale || undefined} className="flex flex-col gap-2">
+    <RoleChat
+      role="optimizer"
+      visible={visible}
+      turns={chat.turns}
+      boxRef={boxRef}
+      detail={inLab && out && (
+            <div data-testid="ai-opt-result" data-stale={stale || undefined} className="flex flex-col gap-2">
               {stale && <span data-testid="ai-opt-stale" className={k.amber}>{STALE_LAB_TEXT}</span>}
               <div className={staleBody(stale)}>
                 <div className={k.card}>
@@ -2484,8 +2599,31 @@ function OptimizerTab({ k, visible, surface, labRef, compSource, openEffectId, o
               </div>
             </div>
           )}
+      composer={
+        <form className="syn-gemini-composer" onSubmit={(e) => { e.preventDefault(); void run(); }}>
+          <IntentField k={k} testid="ai-opt-intent" value={intent} onChange={setIntent} placeholder="What should it check? (optional)" disabled={b.busy || !inLab} visible={visible} />
+          <button type="submit" data-testid="ai-opt-run" disabled={b.busy || !inLab || exporting} className={`${k.primary} syn-gemini-role-action`}>
+            <Cpu className="w-3.5 h-3.5" /> Check output
+          </button>
+        </form>
+      }
+    >
+      {visible && !inLab ? (
+        <NeedsLab k={k} what="Optimizer" openEffectId={openEffectId} hasSource={hasSource} onOpenLab={onOpenLab} />
+      ) : (
+        <div className="flex flex-col gap-2.5">
+          {b.busy && <div ref={busyRef}><BusyLine label={b.label} elapsed={b.elapsed} /></div>}
+          {exporting && <span data-testid="ai-opt-export" className={k.amber}>{EXPORT_TEXT}</span>}
+          {note && <span data-testid="ai-opt-note" className={k.amber}>{note}</span>}
+          {err && <span data-testid="ai-opt-error" className={k.error}>{err}</span>}
+          <DirectionLine k={k} direction={direction} from={directionFrom} onClear={onClearDirection} testid="ai-opt-direction" />
+          <ContextLine k={k} ctx={ctx} verb="Check output" silent={silent} />
+          {agentLine && <span data-testid="ai-opt-agent-line" className={k.sub}>{agentLine}</span>}
+          {sends && <span className={k.sub}>{sends}</span>}
+
+
         </div>
       )}
-    </div>
+    </RoleChat>
   );
 }
