@@ -934,10 +934,10 @@ Earlier response: ${previous.reply.slice(0, 700)}`;
   return { turns, begin, finish };
 }
 
-function ChatSend({ testid, disabled, k }: { testid: string; disabled: boolean; k: Ink }) {
+function ChatSend({ testid, disabled }: { testid: string; disabled: boolean }) {
   return (
     <button type="submit" data-testid={testid} disabled={disabled}
-      className={`${k.primary} syn-gemini-role-action`} aria-label="Send message" title="Send message">
+      className="syn-gemini-role-action" aria-label="Send message" title="Send message">
       <Send size={15} aria-hidden="true" />
     </button>
   );
@@ -1098,7 +1098,7 @@ function MetaLine({ k, meta, testid }: { k: Ink; meta?: RunMeta; testid: string 
 
 /* ── the intent field: a textarea that grows 1 → 6 lines ─────── */
 
-function IntentField({ k, testid, value, onChange, placeholder, disabled, visible }: { k: Ink; testid: string; value: string; onChange: (v: string) => void; placeholder: string; disabled: boolean; visible: boolean }) {
+function IntentField({ testid, value, onChange, disabled, visible }: { testid: string; value: string; onChange: (v: string) => void; disabled: boolean; visible: boolean }) {
   const ref = useRef<HTMLTextAreaElement>(null);
   const fit = () => {
     const el = ref.current;
@@ -1110,11 +1110,11 @@ function IntentField({ k, testid, value, onChange, placeholder, disabled, visibl
   };
   useLayoutEffect(fit, [value, visible]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
-    <div className={`${k.box} !items-start`}>
+    <div className="syn-gemini-field">
       <textarea
         ref={ref}
         data-testid={testid}
-        aria-label={placeholder}
+        aria-label="Write prompt"
         rows={1}
         maxLength={INTENT_MAX}
         value={value}
@@ -1127,9 +1127,9 @@ function IntentField({ k, testid, value, onChange, placeholder, disabled, visibl
             e.currentTarget.form?.requestSubmit();
           }
         }}
-        placeholder={placeholder}
+        placeholder="Write prompt"
         disabled={disabled}
-        className={`${k.input} resize-none block leading-snug max-h-24 overflow-y-auto custom-scrollbar`}
+        className="custom-scrollbar"
       />
     </div>
   );
@@ -1712,8 +1712,8 @@ function ArtDirectorTab({ k, visible, surface, labRef, compSource, graphChain, o
         )}
       composer={
         <form className="syn-gemini-composer" onSubmit={(e) => { e.preventDefault(); void run(); }}>
-          <IntentField k={k} testid="ai-ad-intent" value={intent} onChange={setIntent} placeholder="Direction (optional)" disabled={b.busy} visible={visible} />
-          <ChatSend testid="ai-ad-run" disabled={b.busy || !hasSource} k={k} />
+          <IntentField testid="ai-ad-intent" value={intent} onChange={setIntent} disabled={b.busy} visible={visible} />
+          <ChatSend testid="ai-ad-run" disabled={b.busy || !hasSource} />
         </form>
       }
     >
@@ -2250,8 +2250,8 @@ function AgentTab({ k, visible, surface, labRef, compSource, openEffectId, onOpe
           )}
       composer={
         <form className="syn-gemini-composer" onSubmit={(e) => { e.preventDefault(); void run(); }}>
-          <IntentField k={k} testid="ai-agent-intent" value={intent} onChange={setIntent} placeholder="What should it do? (optional)" disabled={b.busy || !inLab} visible={visible} />
-          <ChatSend testid="ai-agent-run" disabled={b.busy || !inLab || exporting} k={k} />
+          <IntentField testid="ai-agent-intent" value={intent} onChange={setIntent} disabled={b.busy || !inLab} visible={visible} />
+          <ChatSend testid="ai-agent-run" disabled={b.busy || !inLab || exporting} />
         </form>
       }
     >
@@ -2574,8 +2574,8 @@ function OptimizerTab({ k, visible, surface, labRef, compSource, openEffectId, o
           )}
       composer={
         <form className="syn-gemini-composer" onSubmit={(e) => { e.preventDefault(); void run(); }}>
-          <IntentField k={k} testid="ai-opt-intent" value={intent} onChange={setIntent} placeholder="What should it check? (optional)" disabled={b.busy || !inLab} visible={visible} />
-          <ChatSend testid="ai-opt-run" disabled={b.busy || !inLab || exporting} k={k} />
+          <IntentField testid="ai-opt-intent" value={intent} onChange={setIntent} disabled={b.busy || !inLab} visible={visible} />
+          <ChatSend testid="ai-opt-run" disabled={b.busy || !inLab || exporting} />
         </form>
       }
     >

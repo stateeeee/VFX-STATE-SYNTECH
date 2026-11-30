@@ -62,6 +62,7 @@ export default function VfxCanvas({
 }: VfxCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const animationRef = useRef<number | null>(null);
+  const elapsedRef = useRef(0);
 
   // Latest callbacks/state, readable from inside the long-lived render loop closure
   const onModuleOpenRef = useRef(onModuleOpen);
@@ -253,7 +254,6 @@ export default function VfxCanvas({
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
     const audioBuffer = new Uint8Array(128);
     let ringRadius = 0;
-    let elapsed = 0;
     let previousTime = performance.now();
 
     const initializeGraph = (w: number, h: number) => {
@@ -540,8 +540,8 @@ export default function VfxCanvas({
       const amplitudeFactor = (audioBuffer[10] || 0) / 255.0; // 0.0 to 1.0
 
       const motion = !reducedMotion.matches;
-      if (motion) elapsed += frameSeconds;
-      const motionTime = motion ? elapsed : 0;
+      if (motion) elapsedRef.current += frameSeconds;
+      const motionTime = motion ? elapsedRef.current : 0;
       const phase = graphLoopPhase(motionTime);
       const beat = coreBeat(motionTime);
       const cx = w * CORE_X;
@@ -568,12 +568,9 @@ export default function VfxCanvas({
         let y = node.targetY;
         if (node.planet) {
           const planet = node.planet;
-          const startAngle = Math.atan2(planet.targetY - cy, planet.targetX - cx);
-          const currentAngle = Math.atan2(planet.y - center.y, planet.x - center.x);
-          const wandering = Math.sin(phase * 2 + node.pulsePhase)
-            - Math.sin(node.pulsePhase);
+          const wandering = Math.sin(phase + node.pulsePhase) - Math.sin(node.pulsePhase);
           const position = graphTransform({ x: x - planet.targetX, y: y - planet.targetY },
-            { roll: currentAngle - startAngle + wandering * 0.08 });
+            { roll: phase + wandering * 0.04 });
           x = planet.x + position.x;
           y = planet.y + position.y;
         }
@@ -589,7 +586,7 @@ export default function VfxCanvas({
         node.y = y + node.offsetY;
         const drift = Math.sin(phase * Math.max(1, Math.round(node.pulseSpeed * 145)) + node.pulsePhase);
         node.size = motion
-          ? node.baseSize * (1.10 + 0.10 * drift) : node.baseSize;
+          ? node.baseSize * (1.06 + 0.06 * drift) : node.baseSize;
       }
 
       // -------------------------------------------------------------
@@ -641,29 +638,7 @@ export default function VfxCanvas({
         }
         ctx.stroke();
 
-        // Pulsing electric signal impulses traversing along the filaments (fade-in and fade-out smoothly, continuous flow)
-        if (!motion) return;
-        if (isActiveFilament) {
-          const travelProg = (motionTime / 1.25) % 1;
-          const px = srcNode.x + (tgtNode.x - srcNode.x) * travelProg;
-          const py = srcNode.y + (tgtNode.y - srcNode.y) * travelProg;
-          const alpha = Math.sin(travelProg * Math.PI); // Smooth organic sine envelope (0 -> 1 -> 0)
-          ctx.beginPath();
-          ctx.arc(px, py, 1.2, 0, Math.PI * 2);
-          ctx.fillStyle = isDayMode ? `rgba(139, 92, 246, ${alpha * 0.95})` : `rgba(255, 255, 255, ${alpha * 0.95})`;
-          ctx.fill();
-        } else if (filamentHubId) {
-          // Desynchronize the ambient signals using a unique offset for each edge index
-          const edgeOffset = (edge.source * 17 + edge.target * 31) % 110;
-          const travelProg = ((motionTime * 60 + edgeOffset) % 110) / 110;
-          const px = srcNode.x + (tgtNode.x - srcNode.x) * travelProg;
-          const py = srcNode.y + (tgtNode.y - srcNode.y) * travelProg;
-          const alpha = Math.sin(travelProg * Math.PI) * 0.5; // Smooth subtle glow
-          ctx.beginPath();
-          ctx.arc(px, py, 0.85, 0, Math.PI * 2);
-          ctx.fillStyle = isDayMode ? `rgba(139, 92, 246, ${alpha})` : ga(alpha);
-          ctx.fill();
-        }
+
       });
 
       // -------------------------------------------------------------
@@ -751,7 +726,7 @@ export default function VfxCanvas({
         const isSatelliteOfActive = (!!activeModule && node.id.startsWith(activeModule));
         const flash = isHub ? orbitArrival(motionTime, node.hubIndex ?? 0) : 0;
 
-        const drawSize = node.size * (isSystemCore ? beat.scale : 1 + flash * 0.13);
+        const drawSize = node.size * (isSystemCore ? beat.scale : 1 + flash * 0.045);
         ctx.save();
 
         if (isSystemCore || isHub) {

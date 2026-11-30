@@ -1,34 +1,41 @@
-/* Keep the existing Gemini layout and give its choices the effect panel's LED edge. */
-.syn-gemini-role-action:not(:disabled),
+/* The selected model carries the effect panel's LED edge. */
 .syn-gemini-model-choice[aria-checked='true'] {
   box-shadow: inset 0 0 0 1px rgb(217 196 255 / 56%), 0 0 6px rgb(167 139 250 / 32%);
 }
 
-.syn-gemini-panel[data-theme='day'] .syn-gemini-role-action:not(:disabled),
 .syn-gemini-panel[data-theme='day'] .syn-gemini-model-choice[aria-checked='true'] {
   box-shadow: inset 0 0 0 1px rgb(167 139 250 / 60%), 0 0 5px rgb(139 92 246 / 23%);
 }
 
 .syn-gemini-panel {
   --gemini-bg: #04020a;
-  --gemini-incoming: #301d4c;
+  --gemini-chat-light: rgb(112 71 171 / .17);
+  --gemini-incoming: rgb(46 27 74 / .89);
   --gemini-incoming-ink: #f2eaff;
   --gemini-incoming-accent: #d1b5ff;
-  --gemini-outgoing: #c3a8f5;
+  --gemini-outgoing: rgb(192 165 243 / .95);
   --gemini-outgoing-ink: #25133c;
   --gemini-outgoing-edge: #7244b2;
   --gemini-edge: #4c435c;
   --gemini-muted: #b0a8bc;
   --gemini-accent: #b79cff;
   --gemini-active-edge: #a98bef;
+  --gemini-glint: var(--rv-hi, 250 239 255);
+  --gemini-composer-face: rgb(18 12 28 / .67);
+  --gemini-field-face: rgb(29 21 40 / .8);
+  --gemini-field-ink: #f2eaff;
 }
 
 .syn-gemini-panel[data-theme="day"] {
   --gemini-bg: #fbfaf7;
+  --gemini-chat-light: rgb(174 140 230 / .23);
   --gemini-edge: #cec4dc;
   --gemini-muted: #645b70;
   --gemini-accent: #5b21b6;
   --gemini-active-edge: #8b61d3;
+  --gemini-composer-face: rgb(244 237 253 / .72);
+  --gemini-field-face: rgb(251 248 255 / .81);
+  --gemini-field-ink: #2b193c;
 }
 
 .syn-gemini-brand {
@@ -51,7 +58,10 @@
   flex: 1;
   min-height: 0;
   grid-template-rows: minmax(0, 1fr) auto;
-  background: var(--gemini-bg);
+  background:
+    radial-gradient(ellipse at 8% 0%, var(--gemini-chat-light), transparent 72%),
+    radial-gradient(ellipse at 100% 105%, var(--gemini-chat-light), transparent 57%),
+    var(--gemini-bg);
   font-family: 'JetBrains Mono', monospace;
 }
 .syn-gemini-transcript {
@@ -66,14 +76,22 @@
 .syn-gemini-turns { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 
 .syn-gemini-message {
+  --gemini-message-face: var(--gemini-incoming);
+  --gemini-message-gloss: .16;
   position: relative;
   align-self: flex-start;
   max-width: 92%;
   padding: 6px 9px 7px 10px;
   border: 1px solid var(--gemini-edge);
+  border-top-color: color-mix(in srgb, var(--gemini-edge), var(--gemini-active-edge) 36%);
   border-left: 2px solid var(--gemini-active-edge);
   border-radius: 3px 9px 9px 9px;
-  background: var(--gemini-incoming);
+  background:
+    radial-gradient(ellipse 88% 57% at 16% -3%, rgb(var(--gemini-glint) / var(--gemini-message-gloss)), transparent 86%),
+    linear-gradient(162deg, rgb(var(--gemini-glint) / .07), transparent 62%, rgb(123 73 192 / .16)),
+    var(--gemini-message-face);
+  box-shadow: inset 0 1px 0 rgb(var(--gemini-glint) / .17),
+    inset 0 -1px 0 rgb(var(--gemini-glint) / .06), 0 2px 6px rgb(13 6 25 / .23);
   color: var(--gemini-incoming-ink);
   font-size: 10px;
   line-height: 1.45;
@@ -88,14 +106,16 @@
   text-transform: uppercase;
 }
 .syn-gemini-message-user {
+  --gemini-message-face: var(--gemini-outgoing);
+  --gemini-message-gloss: .55;
   align-self: flex-end;
   max-width: 84%;
   padding: 7px 10px 7px 9px;
   border-color: var(--gemini-outgoing-edge);
+  border-top-color: #dfc8ff;
   border-left-width: 1px;
   border-right: 2px solid var(--gemini-outgoing-edge);
   border-radius: 9px 3px 9px 9px;
-  background: var(--gemini-outgoing);
   color: var(--gemini-outgoing-ink);
 }
 .syn-gemini-message-user p { margin: 0; }
@@ -108,19 +128,77 @@
   gap: 6px;
   border-top: 1px solid var(--gemini-edge);
   padding: 7px 16px 9px;
-  background: var(--gemini-bg);
+  background: linear-gradient(162deg, rgb(var(--gemini-glint) / .08), transparent 48%), var(--gemini-composer-face);
+  box-shadow: inset 0 1px 0 rgb(var(--gemini-glint) / .05), 0 -2px 10px rgb(14 7 25 / .14);
+  backdrop-filter: blur(8px) saturate(1.2);
 }
-.syn-gemini-composer .syn-gemini-field { padding: 7px 8px; }
+.syn-gemini-field {
+  flex: 1;
+  min-width: 0;
+  min-height: 32px;
+  display: flex;
+  align-items: center;
+  padding: 7px 9px;
+  border: 1px solid var(--gemini-edge);
+  border-radius: 9px;
+  background:
+    radial-gradient(ellipse 83% 75% at 3% 0%, rgb(var(--gemini-glint) / .15), transparent 82%),
+    var(--gemini-field-face);
+  box-shadow: inset 0 1px 0 rgb(var(--gemini-glint) / .16), inset 0 -2px 5px rgb(31 12 52 / .13);
+}
+.syn-gemini-field:focus-within {
+  border-color: var(--gemini-accent);
+}
+.syn-gemini-field textarea {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  max-height: 96px;
+  padding: 0;
+  resize: none;
+  overflow-y: auto;
+  outline: none;
+  background: transparent;
+  color: var(--gemini-field-ink);
+  font: inherit;
+  font-size: 10px;
+  line-height: 1.4;
+}
+.syn-gemini-field textarea::placeholder {
+  color: var(--gemini-muted);
+  opacity: 1;
+}
 .syn-gemini-composer .syn-gemini-role-action {
   width: 32px;
   height: 32px;
+  display: grid;
+  flex: none;
+  place-items: center;
   padding: 0;
-  border-radius: 8px;
-  background: #b79cff;
+  border: 1px solid #ad8ce8;
+  border-top-color: #f3e3ff;
+  border-radius: 10px;
+  background:
+    radial-gradient(ellipse 86% 59% at 21% 0%, rgb(var(--gemini-glint) / .88), transparent 79%),
+    radial-gradient(ellipse at 84% 115%, rgb(236 208 255 / .69), transparent 78%),
+    linear-gradient(152deg, #d9bcff, #a178e6 77%);
+  box-shadow: inset 1px 1px 1px rgb(255 250 255 / .76),
+    inset -1px -1px 1px rgb(130 86 207 / .48), 0 2px 7px rgb(159 111 236 / .35);
   color: #20113d;
+  cursor: pointer;
+  transition: filter 140ms ease;
 }
-.syn-gemini-composer .syn-gemini-role-action:hover:not(:disabled) { background: #cfbfff; }
+.syn-gemini-role-action:hover:not(:disabled) { filter: brightness(1.09); }
+.syn-gemini-role-action:active:not(:disabled) { filter: brightness(.96); }
+.syn-gemini-role-action:disabled {
+  cursor: not-allowed;
+  opacity: .48;
+}
 .syn-gemini-composer .syn-gemini-role-action:focus-visible {
   outline: 1px solid var(--gemini-accent);
   outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .syn-gemini-composer .syn-gemini-role-action { transition: none; }
 }

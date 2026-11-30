@@ -111,23 +111,27 @@ const smooth = (value: number) => {
 
 export function coreBeat(time: number) {
   const phase = time % CYCLE;
-  const contraction = phase < 0.53
-    ? smooth((phase - 0.22) / 0.31)
-    : 1 - smooth((phase - 0.53) / 0.22);
-  const expansion = phase < 0.91
-    ? smooth((phase - 0.54) / 0.37)
-    : 1 - smooth((phase - 0.91) / 0.69);
-  return { scale: 1 - 0.21 * contraction + 0.23 * expansion, light: expansion };
+  const minimum = 0.49;
+  const peak = 0.88;
+  const contraction = 0.13;
+  const expansion = 0.17;
+  // Join the recoil and the release directly, with a soft return to rest.
+  const scale = phase < minimum
+    ? 1 - contraction * smooth((phase - 0.20) / (minimum - 0.20))
+    : phase < peak
+      ? 1 - contraction + (contraction + expansion) * smooth((phase - minimum) / (peak - minimum))
+      : 1 + expansion * (1 - smooth((phase - peak) / 0.78));
+  return { scale, light: smooth((scale - 1) / expansion) };
 }
 
 function routeTiming(index: number) {
-  return { start: RELEASE + (index % 5) * 0.045, duration: 1.30 + (index % 3) * 0.21 };
+  return { start: RELEASE + (index % 5) * 0.025, duration: 1.35 + (index % 3) * 0.13 };
 }
 
 export function orbitArrival(time: number, index: number) {
   const { start, duration } = routeTiming(index);
   const age = time % CYCLE - start - duration;
-  return smooth((age + 0.025) / 0.095) * (1 - smooth((age - 0.07) / 0.54));
+  return smooth((age + 0.04) / 0.14) * (1 - smooth((age - 0.06) / 0.54));
 }
 
 export function drawOrbitPulse(
@@ -135,33 +139,27 @@ export function drawOrbitPulse(
   index: number, count: number, color: (alpha: number) => string,
 ) {
   const { start, duration } = routeTiming(index);
-  const phase = time % CYCLE;
-  for (let pearl = 1; pearl >= 0; pearl--) {
-    const progress = (phase - start - pearl * 0.13) / duration;
-    if (progress <= 0 || progress > 1.08) continue;
-    const alpha = smooth(progress / 0.08) * (1 - smooth((progress - 1) / 0.08)) * (pearl ? 0.46 : 0.96);
-    // Aim at the node's position at arrival, so the flight stays on one line
-    // while the receiver advances along its ellipse.
-    const travel = Math.min(progress, 1);
-    const arrivalTime = time + (1 - travel) * duration;
-    const target = planetPosition(center, orbit, arrivalTime, index, count);
-    const point = {
-      x: center.x + (target.x - center.x) * travel,
-      y: center.y + (target.y - center.y) * travel,
-    };
-    const size = pearl ? 1.05 : 1.65;
-    const glow = ctx.createRadialGradient(point.x, point.y, 0, point.x, point.y, size * 3.1);
-    glow.addColorStop(0, color(alpha * 0.63));
-    glow.addColorStop(1, color(0));
-    ctx.fillStyle = glow;
-    ctx.beginPath();
-    ctx.arc(point.x, point.y, size * 3.1, 0, TAU);
-    ctx.fill();
-    ctx.fillStyle = `rgba(255, 255, 255, ${alpha})`;
-    ctx.beginPath();
-    ctx.arc(point.x, point.y, size, 0, TAU);
-    ctx.fill();
-  }
+  const progress = (time % CYCLE - start) / duration;
+  if (progress <= 0 || progress >= 1.16) return;
+  const alpha = 0.88 * smooth(progress / 0.16) * (1 - smooth((progress - 0.91) / 0.25));
+  // The intercept moves with the receiver after impact, as the dot fades.
+  // Before impact the end of the invisible line is fixed at the arrival point.
+  const travel = Math.min(progress, 1);
+  const arrivalTime = time + (1 - travel) * duration;
+  const target = planetPosition(center, orbit, arrivalTime, index, count);
+  const x = center.x + (target.x - center.x) * travel;
+  const y = center.y + (target.y - center.y) * travel;
+  const glow = ctx.createRadialGradient(x, y, 0, x, y, 4.8);
+  glow.addColorStop(0, color(alpha * 0.55));
+  glow.addColorStop(1, color(0));
+  ctx.fillStyle = glow;
+  ctx.beginPath();
+  ctx.arc(x, y, 4.8, 0, TAU);
+  ctx.fill();
+  ctx.fillStyle = `rgba(255, 255, 255, ${alpha})`;
+  ctx.beginPath();
+  ctx.arc(x, y, 1.6, 0, TAU);
+  ctx.fill();
 }
 
 const violets = [
