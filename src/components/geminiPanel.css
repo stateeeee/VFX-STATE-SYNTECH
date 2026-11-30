@@ -169,30 +169,67 @@
   opacity: 1;
 }
 .syn-gemini-composer .syn-gemini-role-action {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
   width: 32px;
   height: 32px;
   display: grid;
   flex: none;
   place-items: center;
   padding: 0;
-  border: 1px solid #ad8ce8;
-  border-top-color: #f3e3ff;
+  border: 1px solid rgb(255 248 255 / .84);
+  border-bottom-color: rgb(141 104 205 / .8);
   border-radius: 10px;
   background:
-    radial-gradient(ellipse 86% 59% at 21% 0%, rgb(var(--gemini-glint) / .88), transparent 79%),
-    radial-gradient(ellipse at 84% 115%, rgb(236 208 255 / .69), transparent 78%),
-    linear-gradient(152deg, #d9bcff, #a178e6 77%);
-  box-shadow: inset 1px 1px 1px rgb(255 250 255 / .76),
-    inset -1px -1px 1px rgb(130 86 207 / .48), 0 2px 7px rgb(159 111 236 / .35);
+    radial-gradient(ellipse 93% 70% at 8% -8%, rgb(var(--gemini-glint) / .72), transparent 73%),
+    radial-gradient(ellipse 95% 72% at 100% 112%, rgb(196 153 255 / .58), transparent 73%),
+    linear-gradient(148deg, rgb(235 218 255 / .77), rgb(176 138 241 / .67) 52%, rgb(127 86 209 / .79));
+  -webkit-backdrop-filter: blur(14px) saturate(1.65);
+  backdrop-filter: blur(14px) saturate(1.65);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / .92),
+    inset 1px 0 0 rgb(255 255 255 / .42),
+    inset 0 -1px 0 rgb(93 57 155 / .42),
+    0 0 0 1px rgb(206 177 255 / .18),
+    0 3px 10px rgb(138 96 217 / .38);
   color: #20113d;
   cursor: pointer;
-  transition: filter 140ms ease;
+  transition: transform 140ms ease, filter 140ms ease, box-shadow 140ms ease;
 }
-.syn-gemini-role-action:hover:not(:disabled) { filter: brightness(1.09); }
-.syn-gemini-role-action:active:not(:disabled) { filter: brightness(.96); }
+.syn-gemini-composer .syn-gemini-role-action::before {
+  content: "";
+  position: absolute;
+  z-index: 0;
+  top: 2px;
+  left: 3px;
+  width: 72%;
+  height: 39%;
+  border-radius: 999px;
+  background: linear-gradient(105deg, rgb(255 255 255 / .76), rgb(255 255 255 / .12) 72%, transparent);
+  filter: blur(.35px);
+  transform: rotate(-17deg);
+  pointer-events: none;
+}
+.syn-gemini-composer .syn-gemini-role-action svg {
+  position: relative;
+  z-index: 1;
+}
+.syn-gemini-role-action:hover:not(:disabled) {
+  filter: brightness(1.08);
+  transform: translateY(-1px);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / .98),
+    inset 1px 0 0 rgb(255 255 255 / .48),
+    inset 0 -1px 0 rgb(93 57 155 / .38),
+    0 0 0 1px rgb(222 202 255 / .24),
+    0 5px 13px rgb(138 96 217 / .48);
+}
+.syn-gemini-role-action:active:not(:disabled) { filter: brightness(.95); transform: translateY(0) scale(.97); }
 .syn-gemini-role-action:disabled {
   cursor: not-allowed;
-  opacity: .48;
+  filter: saturate(.76) brightness(.96);
+}
+.syn-gemini-role-action:disabled svg {
+  opacity: .72;
 }
 .syn-gemini-composer .syn-gemini-role-action:focus-visible {
   outline: 1px solid var(--gemini-accent);
