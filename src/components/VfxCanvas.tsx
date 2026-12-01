@@ -286,9 +286,9 @@ export default function VfxCanvas({
       const nHubs = Math.max(1, hubModules.length);
       const fit = Math.min(1, Math.sqrt(6 / nHubs));      // 1 up to 6 hubs, ~0.77 for 10
       const baseScale = Math.min(w, h) / 600 * 1.5;       // the core and the backdrop stars keep their size
-      const scale = baseScale * fit * 1.1;
+      const scale = baseScale * fit * 1.16;
       // Fit the three orbital lanes inside the space beside the wordmark.
-      const ringR = Math.max(36, Math.min(h * 0.34, w * 0.27));
+      const ringR = Math.max(36, Math.min(h * 0.40, w * 0.32));
       ringRadius = ringR;
       // Add central master core node representing the root index.md / Obsidian Vault main core
       nodes.push({

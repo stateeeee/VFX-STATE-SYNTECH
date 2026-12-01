@@ -1062,18 +1062,17 @@ export default function App() {
                 <button
                   type="button"
                   data-testid={`nav-gemini-${key}`}
-                  data-active={active ? 'true' : 'false'}
                   onClick={onClick}
                   disabled={!geminiActive}
                   aria-disabled={!geminiActive}
                   title={geminiActive ? title : 'Paste your Gemini key in the Gemini panel to unlock'}
-                  className={`syn-gemini-rail-role group flex flex-col items-center gap-1 w-full transition-colors ${
-                    !geminiActive ? 'cursor-not-allowed text-neutral-500'
+                  className={`group flex flex-col items-center gap-1 w-full transition-colors ${
+                    !geminiActive ? 'opacity-35 cursor-not-allowed text-neutral-500'
                       : active ? 'cursor-pointer text-violet-500'
                         : isDayMode ? 'cursor-pointer text-neutral-500 hover:text-black' : 'cursor-pointer text-neutral-500 hover:text-white'
                   }`}
                 >
-                  <span className="p-1.5 rounded-lg">
+                  <span className={`p-1.5 rounded-lg transition-colors ${!geminiActive ? '' : active ? 'bg-violet-500/12 shadow-[0_0_12px_rgba(139,92,246,0.12)]' : 'group-hover:bg-white/5'}`}>
                     <Icon className="w-[16px] h-[16px]" />
                   </span>
                   <span className="text-[7.5px] uppercase tracking-[0.1em] font-medium">{label}</span>

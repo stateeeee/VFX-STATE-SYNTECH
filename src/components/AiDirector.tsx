@@ -1432,17 +1432,15 @@ function ActiveCard({ k, isDay, model, warning, source, onForgetKey, onChoice }:
 
 /* ── "this role works in the Lab" ────────────────────────────── */
 
-function NeedsLab({ k, what, openEffectId, hasSource, onOpenLab, showMessage = true }: { k: Ink; what: string; openEffectId: ModuleId | null; hasSource: boolean; onOpenLab: () => void; showMessage?: boolean }) {
+function NeedsLab({ k, what, openEffectId, hasSource, onOpenLab }: { k: Ink; what: string; openEffectId: ModuleId | null; hasSource: boolean; onOpenLab: () => void }) {
   // an open effect carries over as the chain (MODULE_IDS: all ten can be Lab nodes)
   const fx = openEffectId && (MODULE_IDS as readonly string[]).includes(openEffectId) ? effectName(openEffectId) : null;
   return (
-    <div className={showMessage ? k.card : ''}>
-      {showMessage && (
-        <p className={k.text}>
-          The {what} works in the Lab, on the INPUT node's source.
-          {fx ? ` ${fx} opens there as the chain — the clip and settings loaded inside ${fx} stay in the effect.` : ''}
-        </p>
-      )}
+    <div className={k.card}>
+      <p className={k.text}>
+        The {what} works in the Lab, on the INPUT node's source.
+        {fx ? ` ${fx} opens there as the chain — the clip and settings loaded inside ${fx} stay in the effect.` : ''}
+      </p>
       <button type="button" data-testid="ai-open-lab" onClick={onOpenLab} disabled={!hasSource} className={`${k.secondary} self-start`}>
         <ChevronRight className="w-3 h-3" /> Open in Lab
       </button>
@@ -2292,7 +2290,7 @@ interface OptimizerOut {
   lab: LabHandle;
 }
 
-function OptimizerTab({ k, visible, surface, labRef, compSource, openEffectId, onOpenLab, reportError, direction, directionFrom, onClearDirection, desk }: TabProps) {
+function OptimizerTab({ k, visible, surface, labRef, compSource, reportError, direction, directionFrom, onClearDirection, desk }: TabProps) {
   // what the director wants checked or improved (optional, like the Agent's)
   const [intent, setIntent] = useState('');
   const [out, setOut] = useState<OptimizerOut | null>(null);
@@ -2306,7 +2304,6 @@ function OptimizerTab({ k, visible, surface, labRef, compSource, openEffectId, o
   const { handle } = useLab(labRef, visible && inLab);
   const busyRef = useReveal(b.busy, visible);
   const boxRef = useScrollReset(handle, visible);
-  const hasSource = !!compSource || (labRef.current?.sourceKind() ?? 'none') !== 'none';
   const exporting = !!handle && desk.exportLab === handle;
   useEffect(() => {
     if (!exporting) setErr((e) => (isExportText(e) ? null : e));
@@ -2581,9 +2578,7 @@ function OptimizerTab({ k, visible, surface, labRef, compSource, openEffectId, o
         </form>
       }
     >
-      {visible && !inLab ? (
-        <NeedsLab k={k} what="Optimizer" openEffectId={openEffectId} hasSource={hasSource} onOpenLab={onOpenLab} showMessage={false} />
-      ) : (
+      {visible && !inLab ? null : (
         <div className="flex flex-col gap-2.5">
           {b.busy && <div ref={busyRef}><BusyLine label={b.label} elapsed={b.elapsed} /></div>}
           {exporting && <span data-testid="ai-opt-export" className={k.amber}>{EXPORT_TEXT}</span>}

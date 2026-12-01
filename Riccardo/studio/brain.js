@@ -596,7 +596,7 @@ export function mountBrain(canvas, variant, { day = false, animate = true, getWi
     const center = { x: width * (orbital ? .655 : .62), y: height / 2 };
     const verticalLimit = height * (orbital ? .352 : .33);
     const radius = orbital && material
-      ? Math.max(36, Math.min(height * .34, width * .27))
+      ? Math.max(36, Math.min(height * .40, width * .32))
       : Math.max(50, Math.min(verticalLimit, width - center.x - Math.min(105, width * 0.1), center.x * .62));
     const lanes = orbital && material ? Array.from({ length: 3 }, (_, i) => planetOrbit(radius, i)) : null;
     const phase = lanes ? graphLoopPhase(time) : 0;

@@ -2,7 +2,7 @@
 
 ## Brain Graph e Violet LED
 
-La homepage usa la resa **B** e il ciclo originale della scritta VFX Syntech. Il BrainGraph è stato ingrandito mantenendo le dieci sfere su tre ellissi incrociate, alla stessa velocità costante. Il movimento si ripete ogni 15,2 secondi. Ogni 3,8 secondi il nucleo bianco si contrae e si espande con un passaggio morbido e un alone viola. Un impulso bianco per nodo viaggia in linea retta e svanisce all’arrivo. Le mini-sfere ruotano con una cadenza regolare e le etichette scorrono quando cambiano posizione. Lo sfondo dell’audio è nero. I bordi delle due barre stereo sfumano in trasparenza per unirsi al fondo; finitura grigia, colori dei livelli e clipping restano leggibili.
+La homepage usa la resa **B** e il ciclo originale della scritta VFX Syntech. Il BrainGraph è stato ingrandito ulteriormente mantenendo le dieci sfere su tre ellissi incrociate, alla stessa velocità costante. Il movimento si ripete ogni 15,2 secondi. Ogni 3,8 secondi il nucleo bianco si contrae e si espande con un passaggio morbido e un alone viola. Un impulso bianco per nodo viaggia in linea retta e svanisce all’arrivo. Le mini-sfere ruotano con una cadenza regolare e le etichette scorrono quando cambiano posizione. Lo sfondo dell’audio è nero. I bordi delle due barre stereo sfumano in trasparenza per unirsi al fondo; finitura grigia, colori dei livelli e clipping restano leggibili.
 
 [Guarda un ciclo completo del BrainGraph · 15,2 secondi](anteprime/brain-led/brain-graph-loop.mp4) · [Apri lo Studio interattivo](http://127.0.0.1:5199/Riccardo/)
 
@@ -17,7 +17,7 @@ La homepage usa la resa **B** e il ciclo originale della scritta VFX Syntech. Il
 
 Le barre del Lab e dei dieci effetti mostrano il nome, il timecode e gli FPS. Il LED orizzontale raggiunge il contorno della cornice su entrambi i lati. L’angolo in alto a sinistra del canvas è libero dalla scritta della risoluzione.
 
-Le tre chat si aprono con un messaggio introduttivo e conservano conversazioni separate nella sessione del browser. Lo sfondo della chat è nero. Le risposte Gemini hanno una bolla viola scuro; i prompt inviati compaiono a destra in una bolla viola chiaro. Il campo «Write prompt», il pulsante lilla con la freccia e i tre pulsanti di scelta del ruolo hanno una finitura Liquid Glass. Il pulsante e il tasto Invio mandano il messaggio. Maiusc+Invio va a capo. Quando la sorgente e il Lab restano gli stessi, la richiesta può includere un estratto dell’ultimo scambio riuscito. L’Optimizer conserva il pulsante «Open in Lab» senza il testo esplicativo grigio. Lo Studio usa un catalogo e risposte locali dimostrative. Le schermate usano immagini del repository e una traccia audio di prova.
+Le tre chat si aprono con un messaggio introduttivo e conservano conversazioni separate nella sessione del browser. Lo sfondo della chat è nero. Le risposte Gemini hanno una bolla viola scuro; i prompt inviati compaiono a destra in una bolla viola chiaro. Il campo «Write prompt», il pulsante lilla con la freccia e il chip del ruolo nell’intestazione Gemini hanno una finitura Liquid Glass. Il pulsante e il tasto Invio mandano il messaggio. Maiusc+Invio va a capo. Quando la sorgente e il Lab restano gli stessi, la richiesta può includere un estratto dell’ultimo scambio riuscito. L’Optimizer non mostra più il suggerimento «Open in Lab» sotto la risposta. Lo Studio usa un catalogo e risposte locali dimostrative. Le schermate usano immagini del repository e una traccia audio di prova.
 
 ## Passaggio alla prossima chat
 
