@@ -1432,15 +1432,17 @@ function ActiveCard({ k, isDay, model, warning, source, onForgetKey, onChoice }:
 
 /* ── "this role works in the Lab" ────────────────────────────── */
 
-function NeedsLab({ k, what, openEffectId, hasSource, onOpenLab }: { k: Ink; what: string; openEffectId: ModuleId | null; hasSource: boolean; onOpenLab: () => void }) {
+function NeedsLab({ k, what, openEffectId, hasSource, onOpenLab, showMessage = true }: { k: Ink; what: string; openEffectId: ModuleId | null; hasSource: boolean; onOpenLab: () => void; showMessage?: boolean }) {
   // an open effect carries over as the chain (MODULE_IDS: all ten can be Lab nodes)
   const fx = openEffectId && (MODULE_IDS as readonly string[]).includes(openEffectId) ? effectName(openEffectId) : null;
   return (
-    <div className={k.card}>
-      <p className={k.text}>
-        The {what} works in the Lab, on the INPUT node's source.
-        {fx ? ` ${fx} opens there as the chain — the clip and settings loaded inside ${fx} stay in the effect.` : ''}
-      </p>
+    <div className={showMessage ? k.card : ''}>
+      {showMessage && (
+        <p className={k.text}>
+          The {what} works in the Lab, on the INPUT node's source.
+          {fx ? ` ${fx} opens there as the chain — the clip and settings loaded inside ${fx} stay in the effect.` : ''}
+        </p>
+      )}
       <button type="button" data-testid="ai-open-lab" onClick={onOpenLab} disabled={!hasSource} className={`${k.secondary} self-start`}>
         <ChevronRight className="w-3 h-3" /> Open in Lab
       </button>
@@ -2580,7 +2582,7 @@ function OptimizerTab({ k, visible, surface, labRef, compSource, openEffectId, o
       }
     >
       {visible && !inLab ? (
-        <NeedsLab k={k} what="Optimizer" openEffectId={openEffectId} hasSource={hasSource} onOpenLab={onOpenLab} />
+        <NeedsLab k={k} what="Optimizer" openEffectId={openEffectId} hasSource={hasSource} onOpenLab={onOpenLab} showMessage={false} />
       ) : (
         <div className="flex flex-col gap-2.5">
           {b.busy && <div ref={busyRef}><BusyLine label={b.label} elapsed={b.elapsed} /></div>}
