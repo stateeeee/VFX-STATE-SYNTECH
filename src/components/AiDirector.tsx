@@ -1020,7 +1020,7 @@ function KeyForm({ k, status, error, errorMessage, model, onSubmitKey }: { k: In
       }}
     >
       <form
-        className={`${k.card} my-auto shrink-0`}
+        className={`${k.card} my-auto shrink-0 -translate-y-1`}
         onSubmit={(e) => {
           e.preventDefault();
           if (checking) return;

@@ -29,6 +29,7 @@ import NodalComposition, { CompEffect, EFFECT_META, WireMap } from './components
 import AudioMeter, { capturedSource, engineSource, heroSource, type MeterSource } from './components/AudioMeter';
 import type { AudioEngine } from './engine/AudioEngine';
 import { gelMaterialTile } from './lib/gelTexture';
+import { mountTitle } from './lib/raisedTitle';
 import { Panel, PanelGroup, PanelResizeHandle } from 'react-resizable-panels';
 import { HOLES, DAY_BACKDROPS, METER_BACKDROP, VIDEO_BOX, CAGE_BED, CAGE_SURFACE, cageBox, cagePlane } from './cage/cage';
 import { GEMINI_MODEL_DEFAULT, MODULE_IDS, type AiErrorKind, type GeminiChoice, type KeyResponse, type LabHandle, type StatusResponse } from './ai/contract';
@@ -177,6 +178,33 @@ function HomeLogo({ isDayMode }: { isDayMode: boolean }) {
         className={`syn-logo-shade select-none ${isDayMode ? '' : 'drop-shadow-[0_0_10px_rgba(139,92,246,0.35)]'}`}
       />
     </span>
+  );
+}
+
+/** Keep the hero wordmark's resin relief aligned with the animated brand ramp. */
+function HeroWordmark() {
+  const wordmarkRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const wordmark = wordmarkRef.current;
+    if (!wordmark) return;
+    let disposed = false;
+    let material: { destroy(): void } | null = null;
+    void mountTitle(wordmark, 'resina').then((mounted) => {
+      if (disposed) mounted.destroy();
+      else material = mounted;
+    });
+    return () => {
+      disposed = true;
+      material?.destroy();
+    };
+  }, []);
+
+  return (
+    <div ref={wordmarkRef} className="absolute top-7 left-8 z-10 max-w-[70%] pointer-events-none" data-testid="hero-wordmark">
+      <h1 className="font-display text-5xl md:text-6xl font-bold tracking-tight hero-gradient hero-gel-text leading-[0.92] drop-shadow-2xl">VFX</h1>
+      <h1 className="font-display text-5xl md:text-6xl font-bold tracking-tight hero-gradient hero-gel-text leading-[0.98] drop-shadow-2xl">Syntech</h1>
+    </div>
   );
 }
 
@@ -400,9 +428,6 @@ export default function App() {
   /* the gel material: painted once on a canvas, then tiled. One image, one blend
      layer — see the note in gelTexture.ts about why this must not be split up. */
   const gelMaterial = useMemo(() => gelMaterialTile({ size: GEL_TILE, count: 300, seed: 0x5f3a7c1d }), []);
-  /* the same material, softer undersides, for the hero wordmark: at letter scale a
-     full-strength bead shadow can swallow a whole stroke (see gelTexture.ts) */
-  const gelTextMaterial = useMemo(() => gelMaterialTile({ size: GEL_TILE, count: 300, seed: 0x5f3a7c1d, shade: 0.4 }), []);
   const pickSource = () => sourceInputRef.current?.click();
   const onSourceFile = (file: File | null) => {
     if (!file) return;
@@ -865,11 +890,9 @@ export default function App() {
   return (
     <div
       className={`syn-cage h-screen w-screen ${isDayMode ? 'syn-day text-neutral-900' : 'text-white'} flex flex-col font-sans overflow-hidden`}
-      /* the gel tile is generated at runtime, so it reaches CSS as a variable —
-         the hero wordmark still reads its material from here */
+      /* the gel tile is generated at runtime, so it reaches CSS as a variable */
       style={{
         '--syn-gel-tex': gelMaterial ? `url(${gelMaterial})` : 'none',
-        '--syn-gel-tex-text': gelTextMaterial ? `url(${gelTextMaterial})` : 'none',
         '--syn-gel-tile': `${GEL_TILE}px`,
         background: CAGE_BED,
       } as React.CSSProperties}
@@ -1023,10 +1046,10 @@ export default function App() {
             is shorter than the nav wants, so the rhythm tightens — otherwise
             LAB and GEMINI collide. Tighten the spacing, never the type. */}
         <nav
-          className={`syn-hole flex flex-col items-center pt-3 pb-3 rounded-2xl border ${isDayMode ? 'border-neutral-200 bg-[#f7f5f0]' : 'border-ink-700/60 bg-ink-950'}`}
+          className={`syn-hole flex flex-col items-center pt-2 pb-2 rounded-2xl border ${isDayMode ? 'border-neutral-200 bg-[#f7f5f0]' : 'border-ink-700/60 bg-ink-950'}`}
           style={cageBox(HOLES.railTop, 4, 6)}
         >
-          <ul className="flex flex-col gap-[13px] w-full items-center">
+          <ul className="flex flex-col gap-[11px] w-full items-center">
             {navItems.map(({ key, label, Icon, active, onClick, title }) => (
               <li key={key} className="w-full flex justify-center">
                 <button
@@ -1046,10 +1069,10 @@ export default function App() {
           </ul>
 
           {/* Divider */}
-          <div className={`w-8 h-px my-4 shrink-0 ${isDayMode ? 'bg-neutral-300' : 'bg-ink-700'}`} />
+          <div className={`w-8 h-px my-3 shrink-0 ${isDayMode ? 'bg-neutral-300' : 'bg-ink-700'}`} />
 
-          <span className={`text-[7px] uppercase tracking-[0.2em] font-bold mb-2.5 shrink-0 ${isDayMode ? 'text-neutral-400' : 'text-neutral-500'}`}>GEMINI</span>
-          <ul className="flex flex-col gap-3.5 w-full items-center">
+          <span className={`text-[7px] uppercase tracking-[0.2em] font-bold mb-2 shrink-0 ${isDayMode ? 'text-neutral-400' : 'text-neutral-500'}`}>GEMINI</span>
+          <ul className="flex flex-col gap-2.5 w-full items-center">
             {[
               { key: 'art_director', label: 'Art Dir', Icon: Lightbulb, onClick: () => setActiveGeminiMode(activeGeminiMode === 'art_director' ? null : 'art_director'), active: activeGeminiMode === 'art_director', title: 'Art Director' },
               { key: 'agent', label: 'Agent', Icon: Bot, onClick: () => setActiveGeminiMode(activeGeminiMode === 'agent' ? null : 'agent'), active: activeGeminiMode === 'agent', title: 'Agent' },
@@ -1072,10 +1095,10 @@ export default function App() {
                         : isDayMode ? 'cursor-pointer text-neutral-500 hover:text-black' : 'cursor-pointer text-neutral-500 hover:text-white'
                   }`}
                 >
-                  <span className={`p-1.5 rounded-lg transition-colors ${!geminiActive ? '' : active ? 'bg-violet-500/12 shadow-[0_0_12px_rgba(139,92,246,0.12)]' : 'group-hover:bg-white/5'}`}>
-                    <Icon className="w-[16px] h-[16px]" />
+                  <span className={`p-2 rounded-xl transition-colors ${!geminiActive ? '' : active ? 'bg-violet-500/12 shadow-[0_0_12px_rgba(139,92,246,0.12)]' : 'group-hover:bg-white/5'}`}>
+                    <Icon className="w-[18px] h-[18px]" />
                   </span>
-                  <span className="text-[7.5px] uppercase tracking-[0.1em] font-medium">{label}</span>
+                  <span className="text-[8.5px] uppercase tracking-[0.12em] font-medium">{label}</span>
                 </button>
               </li>
             ))}
@@ -1237,15 +1260,7 @@ export default function App() {
                         {/* wordmark — only over the brain graph: with a video or a photo in
                             INPUT the hero shows that source, and the big "VFX Syntech" goes */}
                         {!compSource && (
-                        <div className="absolute top-7 left-8 z-10 max-w-[70%] pointer-events-none" data-testid="hero-wordmark">
-                          {/* Brand unification: the top-bar wordmark's font, the shared
-                              shimmer, and — on this large one only — the gel material with
-                              the logo's inflated 3D (`hero-gel-text`; at 15px in the top bar
-                              the bubbles would just be noise). Position, sizes, leading
-                              unchanged. */}
-                          <h1 className="font-display text-5xl md:text-6xl font-bold tracking-tight hero-gradient hero-gel-text leading-[0.92] drop-shadow-2xl">VFX</h1>
-                          <h1 className="font-display text-5xl md:text-6xl font-bold tracking-tight hero-gradient hero-gel-text leading-[0.98] drop-shadow-2xl">Syntech</h1>
-                        </div>
+                          <HeroWordmark />
                         )}
                       </>
                     )}
