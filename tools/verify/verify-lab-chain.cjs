@@ -470,7 +470,7 @@ const outputAdvance = (page, ms) => page.evaluate(async (ms) => {
   await setPlaying(page, true);
   const [onColor, onBorder, onBg] = loopOn.split('|');
   const [pColor, pBorder, pBg] = pausePlaying.split('|');
-  step('LOOP off = PAUSE\'s normal look; LOOP on = the same look with amber text only', loopOff === pausePlaying && onBorder === pBorder && onBg === pBg && onColor === 'rgb(232, 192, 0)' && onColor !== pColor,
+  step('LOOP off = PAUSE\'s normal look; LOOP on = the same look with violet text only (PR #14 Violet LED; was amber)', loopOff === pausePlaying && onBorder === pBorder && onBg === pBg && onColor === 'rgb(183, 156, 255)' && onColor !== pColor,
     `off ${loopOff.split('|').slice(0, 2).join(' ')} · on ${onColor} ${onBorder} · pause ${pColor} ${pBorder} · pause while paused ${pausePaused.split('|').slice(0, 2).join(' ')}`);
   // loop off + the end of the clip: Chromium ENDS the element's captured tracks (the chain freezes, the
   // Clip analyser goes off). Play again must bring both back (ChainLab reviveInput).
@@ -630,7 +630,8 @@ const outputAdvance = (page, ms) => page.evaluate(async (ms) => {
   await setBlock(page, SORTED[0], true);
   await sleep(1000);
   const heads = await page.evaluate(() => [...document.querySelectorAll('[data-testid^="lab-block-head-"]')].map((h) => { const c = getComputedStyle(h); return `${c.backgroundColor}|${c.color}`; }));
-  step('day: the block headers are white + violet (2026-11-22)', heads.length > 0 && heads.every((x) => x === 'rgb(255, 255, 255)|rgb(109, 40, 217)'), [...new Set(heads)].join(' · '));
+  // PR #14 (Violet LED): white gradient face (background-color reads transparent), deep-violet text when open, grey when closed
+  step('day: the block headers are white + violet (2026-11-22, Violet LED 2026-12-03)', heads.length > 0 && heads.some((x) => x.endsWith('|rgb(76, 29, 149)')) && heads.every((x) => /\|rgb\((76, 29, 149|81, 75, 91)\)$/.test(x)), [...new Set(heads)].join(' · '));
   await snap(page, 'day');
   await setBlock(page, SORTED[0], false);
   await domClick(page, 'button[title="Toggle day / night"]');

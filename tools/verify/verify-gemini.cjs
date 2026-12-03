@@ -296,6 +296,11 @@ const domClick = (page, tid) => page.evaluate((s) => {
 const visible = (page, tid, timeout = 10_000) =>
   page.waitForSelector(sel(tid), { state: 'visible', timeout }).then(() => true).catch(() => false);
 const text = (page, tid) => page.evaluate((s) => (document.querySelector(s)?.textContent || '').trim(), sel(tid));
+/** the newest Gemini answer bubble of a role's chat (PR #14: the summary lives in the chat, not in the result card) */
+const lastReply = (page, role) => page.evaluate((r) => {
+  const all = document.querySelectorAll(`[data-role="${r}"] .syn-gemini-turns .syn-gemini-message:not(.syn-gemini-message-user)`);
+  return (all[all.length - 1]?.textContent || '').trim();
+}, role);
 const badge = (page) => page.evaluate(() => {
   const el = document.querySelector('[data-testid="ai-status"]');
   return el ? { text: el.textContent.trim().toUpperCase(), cls: el.className } : { text: '', cls: '' };
@@ -664,7 +669,8 @@ process.on('SIGINT', async () => { await cleanup(); process.exit(130); });
       const clicked = await domClick(page, `nav-gemini-${m}`);
       const on = await onTab(page, title, 5000);
       const cardGone = await gone(page, 'ai-active-card');
-      const body = m === 'art_director' ? await visible(page, 'ai-ad-run', 5000) : await visible(page, 'ai-open-lab', 5000);
+      // PR #14: outside the Lab the Agent still offers 'Open in Lab'; the Optimizer shows its chat (intro + send)
+      const body = m === 'art_director' ? await visible(page, 'ai-ad-run', 5000) : m === 'agent' ? await visible(page, 'ai-open-lab', 5000) : await visible(page, 'ai-opt-run', 5000);
       check(` rail nav-gemini-${m} opens ${title} (title, its tab, the card gone)`, clicked && on && cardGone && body, `clicked=${clicked} title=${on} cardGone=${cardGone} tab=${body}`);
       if (m === 'agent') {
         check(" …on Home it is 'Open in Lab', off until the INPUT node has a source", await page.evaluate(() => document.querySelector('[data-testid="ai-open-lab"]').disabled));
@@ -839,7 +845,7 @@ process.on('SIGINT', async () => { await cleanup(); process.exit(130); });
         left: style.borderLeftWidth, right: style.borderRightWidth };
     });
     check(' the prompt appears in a right-aligned chat bubble with its accent on the right',
-      outgoing.text === ASK && outgoing.side === 'flex-end' && outgoing.left === '1px' && outgoing.right === '2px', short(outgoing));
+      outgoing.text === ASK && /end$/.test(outgoing.side) && outgoing.left === '1px' && outgoing.right === '2px', short(outgoing));
     check(' a photo has no clip audio: no note, audio still off', (await gone(page, 'ai-opt-note')) && !(await audioState(page)).active);
     const orecs = mock.generate.slice(og0);
     check(' Google got exactly one generateContent, role Optimizer', orecs.length === 1 && orecs[0].role === 'optimizer', orecs.map((x) => x.role).join(','));
@@ -1074,7 +1080,8 @@ process.on('SIGINT', async () => { await cleanup(); process.exit(130); });
     const ui = await text(page, 'ai-agent-result');
     const n = plan.params.length;
     check(" the card lists what was not applied ('Not applied:': ghost key, the route)", /Not applied:/.test(ui) && ui.includes('nope.ghost: not a control of this chain') && ui.includes('no signal routes in the Lab') && !/muted:/.test(ui), short(ui, 240));
-    check(` the card says 'Applied ${n} changes' and shows the summary`, new RegExp(`Applied ${n} changes`).test(ui) && /MOCK-AGENT/.test(ui), short(ui, 120));
+    const agentReply = await lastReply(page, 'agent');
+    check(` the card says 'Applied ${n} changes', the chat shows the summary`, new RegExp(`Applied ${n} changes`).test(ui) && /MOCK-AGENT/.test(agentReply), `${short(ui, 80)} | chat: ${short(agentReply, 60)}`);
     // the adjustments sit on the rows that were applied, never under 'Not applied'
     const rows = await changeRows(page, 'ai-agent-rows');
     const fRow = rows.find((x) => x.key === floor);
@@ -1174,7 +1181,8 @@ process.on('SIGINT', async () => { await cleanup(); process.exit(130); });
       fixes: [...document.querySelectorAll('button[data-testid^="ai-opt-fix-"]')].map((b) => b.getAttribute('data-testid')),
       heads: [...document.querySelectorAll('[data-testid^="ai-opt-issue-"]')].map((c) => (c.firstElementChild?.textContent || '').trim()),
     }));
-    check(' issues rendered (finding + verdict + summary)', ['MOCK-ISSUE-0', 'MOCK-ISSUE-1', 'MOCK-ISSUE-2', 'improve', 'MOCK-OPT'].every((s) => ui.text.includes(s)), short(ui.text, 160));
+    const optReply = await lastReply(page, 'optimizer');
+    check(' issues rendered (finding + verdict) + the summary in the chat', ['MOCK-ISSUE-0', 'MOCK-ISSUE-1', 'MOCK-ISSUE-2', 'improve'].every((s) => ui.text.includes(s)) && optReply.includes('MOCK-OPT'), `${short(ui.text, 120)} | chat: ${short(optReply, 60)}`);
     check(" one 'Apply fix' (issue 0) + 'Apply all', no fix Undo before Apply", JSON.stringify([...ui.fixes].sort()) === JSON.stringify(['ai-opt-fix-0', 'ai-opt-fix-all']), JSON.stringify(ui.fixes));
     check(" issue cards numbered like the server's 'fix N': '1 · warning', '2 · tip', '3 · tip'", JSON.stringify(ui.heads) === JSON.stringify(['1 · warning', '2 · tip', '3 · tip']), JSON.stringify(ui.heads));
     // each issue's refusals sit in its own card: nothing left in a shared list
@@ -1378,11 +1386,11 @@ process.on('SIGINT', async () => { await cleanup(); process.exit(130); });
       rows: document.querySelectorAll('[data-testid^="ai-agent-cue-"]').length,
       lane: !!document.querySelector('[data-testid="cue-lane"]'),
       marks: document.querySelectorAll('[data-testid^="cue-mark-"]').length,
-      summary: document.querySelector('[data-testid="ai-agent-result"]')?.innerText || '',
     }));
+    ui.summary = await lastReply(page, 'agent');
     check(" ai-agent-chain-change: 'Chain: BOKEH → ANALOG (the Agent's choice, was ANALOG → BOKEH) · 2 requests'", /^Chain: Bokeh → Analog.*was Analog → Bokeh.* · 2 requests$/i.test(ui.change), ui.change);
     check(" the 2nd answer's timeline is installed: 3 cue rows, lane + 3 marks", /^Timeline · 3 cues/.test(ui.head) && ui.rows === 3 && ui.lane && ui.marks === 3, short(ui));
-    check(' the card shows the 2nd answer (the summary), not the chain-only one', /MOCK-AGENT:/.test(ui.summary) && !/MOCK-AGENT-CHAIN/.test(ui.summary), short(ui.summary, 100));
+    check(' the chat shows the 2nd answer (the summary), not the chain-only one', /MOCK-AGENT:/.test(ui.summary) && !/MOCK-AGENT-CHAIN/.test(ui.summary), short(ui.summary, 100));
     // ONE Undo reverts the plan + the timeline AND puts the previous chain back (the Lab rebuilds it)
     await domClick(page, 'ai-agent-undo');
     const back = await waitOrder(page, 'analog>bokeh', 150_000);

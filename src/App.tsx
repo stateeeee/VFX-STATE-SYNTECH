@@ -190,10 +190,16 @@ function HeroWordmark() {
     if (!wordmark) return;
     let disposed = false;
     let material: { destroy(): void } | null = null;
-    void mountTitle(wordmark, 'resina').then((mounted) => {
-      if (disposed) mounted.destroy();
-      else material = mounted;
-    });
+    /* wait for the fonts HERE, so a disposed mount (React StrictMode mounts twice in dev) never
+       reaches mountTitle — it would strip the gel class the live mount reads */
+    void document.fonts.ready
+      .then(() => (disposed ? null : mountTitle(wordmark, 'resina')))
+      .then((mounted) => {
+        if (!mounted) return;
+        if (disposed) mounted.destroy();
+        else material = mounted;
+      })
+      .catch((e) => console.error('hero wordmark relief', e));
     return () => {
       disposed = true;
       material?.destroy();

@@ -29,6 +29,43 @@ lighting, frame cost and the platform traps, harness playbook, open items).
 
 ## Next step
 
+**SESSIONE 2026-12-03 — STUDIO RICCARDO (PR #14) UNITA A MAIN + ANALOG / QUADTREE REC VIDEO 480×360 → 1920×1440 (era
+1920×1438). FATTO.** Operatore: *"perché in ANALOG REC VIDEO di un video 480×360 esce 1920×1438 invece di 1920×1440? correggi.
+ho creato con gpt delle modifiche, implementiamole … nelle richieste di pull chiamato studio riccardo … pusha su main"*.
+- **PR #14 "Studio Riccardo · Brain Graph e Violet LED"** (13 commit, fast-forward su f4dce38, nessun conflitto): BrainGraph a 3
+  orbite ellittiche con 10 sfere e nucleo che pulsa (`VfxCanvas.tsx`, `brainGraphAppearance.ts`); titolo hero con rilievo in
+  resina (`src/lib/raisedTitle.ts`); meter audio grigio con maschera sfumata e fondo nero (`audioMeter.css`,
+  `public/assets/meter-opening-mask.png`, `cage.ts` METER_BACKDROP); cornice e divisore Violet LED nel Lab e nei 10 effetti
+  (`public/effects/shared/syn-violet.css`, importato da `syn-chrome.css`, linkato da BOKEH; divisore della gabbia in `App.tsx`
+  + `EffectHost` `data-syn-cage-divider`); barra del Lab senza le pillole INPUT / ENGINE (solo CSS, i valori restano nel DOM);
+  voci GEMINI della barra laterale più grandi; pannello Gemini: chip del ruolo Liquid Glass, Art Director / Agent / Optimizer
+  diventano chat (messaggio iniziale, "Write prompt", invio rotondo, bolle; storico per ruolo in sessionStorage; l'ultimo
+  scambio riuscito accodato alla richiesta entro INTENT_MAX). Scelte di design della PR accettate così come sono: l'Optimizer
+  non mostra più la riga "Sends: …" né la riga della corsa dell'Agent, e fuori dal Lab non mostra "Open in Lab"; di giorno chat
+  e meter restano su fondo nero. La cartella `Riccardo/` (anteprime ~45 MB + Studio su vite separato con risposte dimostrative)
+  NON entra nella build né nell'app desktop.
+- **Correzioni del regista sulla PR:** il `<link syn-violet.css>` di BOKEH era fuori da ogni blocco → avvolto in un blocco
+  `SYNTECH-UNIFORM` (regola 1); titolo hero: in `npm run dev` (StrictMode monta due volte) il primo montaggio scartato toglieva
+  la classe gel e il rilievo partiva col materiale sbagliato → `HeroWordmark` aspetta i font prima di `mountTitle` + `.catch`
+  (dev = build: `gradient-shimmer`, classe gel tolta, 2 canvas).
+- **Bug ANALOG / QUADTREE (Sonnet, revisione Opus):** `__synPrev.live(true)` portava il canvas a "area 1920×1080 nel formato
+  della sorgente" = 1663×1247, poi arrotondava i due lati a pari separatamente → 1662×1246 (non più 4:3) e `targetSize` lo
+  ingrandiva a 1920×1438. Ora, quando quell'area ha il lato lungo < 1920, REC VIDEO disegna direttamente a **esattamente 1920
+  sul lato lungo** nel formato della sorgente (stessa misura dell'export: niente ingrandimento all'encoder). Misure (MP4 /
+  canvas in REC): 480×360 → 1920×1440 (era 1438); 640×360 → 1920×1080; 360×640 → 1080×1920; 640×268 → 2224×932 (invariato);
+  foto 1440×1080 / 2560×1920 / 4032×3024 → 1920×1440, 3000×3000 → 1920×1920 (la prima versione del fix registrava le sorgenti
+  grandi alla misura nativa, fino a 6× i pixel: trovato dalla revisione, corretto). L'anteprima torna alla sua misura dopo REC.
+- **Test aggiornati:** `verify-gemini.cjs` (riepiloghi Agent / Optimizer letti dalla bolla della chat; Optimizer fuori dal Lab;
+  `align-self` della bolla `flex-end`/`flow-end`) → 362 PASS, restano solo i 5 FAIL dello step 12 (chiave a pagamento →
+  gemini-4-neon) identici su f4dce38; `verify-lab-chain.cjs` (LOOP acceso viola, intestazioni dei blocchi di giorno con testo
+  viola scuro / grigio) → 64 PASS / 2 FAIL (pausa "input fps 6.3" identico su f4dce38; fpsCap 29.41 dalla stima rVFC, codice non toccato). `verify-audio-meter` 24/24; `verify-ui-cage` 17/18 (l'unico FAIL = websocket HMR, identico prima).
+- **Revisione Opus: PASS** (dopo FAIL: fix REC alla misura nativa per sorgenti grandi → corretto e rimisurato; titolo dev ≠ build → corretto).
+  Avvisi aperti: `geminiPanel.css` / `audioMeter.css` / `syn-violet.css` usano colori propri invece dei token `--syn-*`
+  (tutti nella famiglia viola / neutri: mappare ai token in una sessione futura); `useRoleChat` chiude la bolla guardando
+  `err` (un errore identico al precedente lanciato prima del primo await lascerebbe la bolla senza risposta: meglio
+  `chat.finish(msg, true)` in ogni catch); la cartella `Riccardo/` pesa ~45 MB nel repo; i controlli di ANALOG chiusi hanno
+  etichette oro invece che argento (verificare a occhio).
+
 **SESSIONE 2026-11-29 — REC VIDEO · REC SCREEN (schermo intero come QuickTime), MINIMO 1920 per tutti gli export, REC
 VIDEO del Lab a piena risoluzione, letterbox in catena senza bande, BOKEH / ANAMORPHIC neutri all'apertura. FATTO.**
 Operatore: *"rec screen … due opzioni come QuickTime: registrare solo il video … oppure l'intero schermo del Mac, così si vede

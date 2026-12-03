@@ -3306,13 +3306,16 @@ if(presetHead)presetHead.addEventListener('click',()=>setTimeout(render,50));
     passes:function(n){ return Math.max(1,Math.round(n*Math.max(CONFIG.W,CONFIG.H)/1920)); },
     /* after an offline render / SynFx / still: back to the CURRENT preview size (clears the feedback, as before) */
     restore:function(){ put(target()); },
-    /* live REC: at least the old 1920x1080 area in the source aspect */
+    /* live REC: at least the old 1920x1080 area in the source aspect. SYNTECH-PREVIEW: when that area's long side is
+       < 1920 the encoder would upscale it (independent even rounding of both sides skews the aspect, e.g. 480x360 ->
+       1920x1438), so draw directly at exactly 1920 on the long side in the source aspect (= the export size, no rescale). */
     live:function(on){
       if(!on){ recLive=false; apply(); return; }
       recLive=true;
       var t=target(), s=srcSize();
       if(s){
         var ar=s[0]/s[1], w=Math.round(Math.sqrt(1920*1080*ar)), h=Math.round(w/ar);
+        if(Math.max(w,h)<1920){ var k=1920/Math.max(s[0],s[1]); w=Math.round(s[0]*k/2)*2; h=Math.round(s[1]*k/2)*2; }
         if(w*h<=t.w*t.h){ w=t.w; h=t.h; } else { var f=SynView.fit(w,h,gl); w=f.w&~1; h=f.h&~1; }
         t={w:w,h:h};
       }
