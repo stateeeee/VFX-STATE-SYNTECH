@@ -411,11 +411,11 @@ export default function NodalComposition({
         </div>
         <div className="flex items-center">
           {isStreaming ? (
-            <span className={`flex items-center gap-1 text-[8px] font-mono uppercase tracking-widest px-1.5 py-0.5 rounded ${isDayMode ? 'bg-green-500/10 text-green-700 border border-green-500/30' : 'bg-green-500/10 text-green-400 border border-green-500/40'}`}>
+            <span data-testid="nodal-status" className={`flex items-center gap-1 text-[8px] font-mono uppercase tracking-widest px-1.5 py-0.5 rounded ${isDayMode ? 'bg-green-500/10 text-green-700 border border-green-500/30' : 'bg-green-500/10 text-green-400 border border-green-500/40'}`}>
               <span className="w-1.5 h-1.5 rounded-full bg-green-500 shadow-[0_0_8px_#22c55e]" /> Active
             </span>
           ) : (
-            <span className={`flex items-center gap-1 text-[8px] font-mono uppercase tracking-widest px-1.5 py-0.5 rounded ${isDayMode ? 'bg-neutral-500/10 text-neutral-600 border border-neutral-500/30' : 'bg-neutral-500/10 text-neutral-400 border border-neutral-500/40'}`}>
+            <span data-testid="nodal-status" className={`flex items-center gap-1 text-[8px] font-mono uppercase tracking-widest px-1.5 py-0.5 rounded ${isDayMode ? 'bg-neutral-500/10 text-neutral-600 border border-neutral-500/30' : 'bg-neutral-500/10 text-neutral-400 border border-neutral-500/40'}`}>
               <span className={`w-1.5 h-1.5 rounded-full ${isDayMode ? 'bg-neutral-500/70' : 'bg-neutral-400/80'}`} /> Standby
             </span>
           )}
@@ -438,6 +438,23 @@ export default function NodalComposition({
             <pattern id="nodal-grid" width="26" height="26" patternUnits="userSpaceOnUse">
               <path d="M 26 0 L 0 0 0 26" fill="none" stroke={isDayMode ? '#efece4' : 'rgba(255,255,255,0.025)'} strokeWidth="1" />
             </pattern>
+            {/* Liquid Glass paint for the node faces (liquidGlass.css sets the stop colours) */}
+            <linearGradient id="syn-glass-node-glass" x1="0%" y1="0%" x2="55%" y2="100%">
+              <stop offset="0%" stopColor="var(--glass-node-hi)" stopOpacity=".72" />
+              <stop offset="17%" stopColor="var(--glass-node-mid)" stopOpacity=".65" />
+              <stop offset="45%" stopColor="var(--glass-node-mid)" stopOpacity=".2" />
+              <stop offset="78%" stopColor="var(--glass-node-mid)" stopOpacity=".2" />
+              <stop offset="100%" stopColor="var(--glass-node-lo)" stopOpacity=".5" />
+            </linearGradient>
+            <linearGradient id="syn-glass-node-edge" x1="3%" y1="0%" x2="78%" y2="100%">
+              <stop offset="0%" stopColor="var(--glass-edge-0)" />
+              <stop offset="18%" stopColor="var(--glass-edge-1)" />
+              <stop offset="57%" stopColor="var(--glass-edge-2)" />
+              <stop offset="100%" stopColor="var(--glass-edge-3)" />
+            </linearGradient>
+            <filter id="syn-glass-node-bevel" x="-10%" y="-12%" width="120%" height="125%" colorInterpolationFilters="sRGB">
+              <feDropShadow dx="0" dy="1" stdDeviation=".65" floodColor="#0b0910" floodOpacity=".24" />
+            </filter>
           </defs>
           <rect x="0" y="0" width={W} height={H} fill="url(#nodal-grid)" />
 

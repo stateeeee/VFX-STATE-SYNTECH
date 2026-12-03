@@ -29,6 +29,38 @@ lighting, frame cost and the platform traps, harness playbook, open items).
 
 ## Next step
 
+**SESSIONE 2026-12-03 (sera) — GIORNO BIANCO, LIQUID GLASS OVUNQUE, BORDO SINISTRO DEGLI EFFETTI SFUMATO. FATTO.**
+Operatore: *"di giorno la sezione dell'audio … sfondo bianco … pannello Gemini … sfondo bianco nella chat … liquid glass su
+Add Node, Active, sui nodi … Active di Gemini … effetti nella selezione verticale … API Key / Forget Key / Free key … il sole
+… quadrato grigio … quadrato viola attorno al mio logo … VFX Syntech sotto al pallino bianco … bokeh … sfondo nero … nel
+Canvas 2D niente linea nera netta a sinistra, sfumato come i lati orizzontali … pusha su main"*; poi: *"deve essere acceso, deve
+solo sfumare il colore verso l'esterno"*. Orchestrazione: Sonnet (`syn-builder` ×2: Liquid Glass; chat di giorno + barra nera),
+Haiku (`syn-scout`: lint / build / suite), revisione Opus (`syn-reviewer`) sull'intero diff.
+- **Giorno:** meter audio su `#fbfaf7` senza maschera (la maschera sfumata mostrava il nero sotto come un anello scuro);
+  chat Gemini bianca per Art Director / Agent / Optimizer (bolle viola chiaro con inchiostro scuro, composer `#f4effb`). La
+  notte non cambia.
+- **Liquid Glass** (port di `vetro.css` dello Studio, `src/components/liquidGlass.css` + lente di rifrazione
+  `src/lib/liquidGlass.ts`, `installGlass()` in `main.tsx`): Add Node + menu, pillole Active / Standby (`nodal-status`), facce
+  dei nodi INPUT / effetti / OUTPUT (gradienti SVG `syn-glass-node-*`), pillola Active di Gemini (verde), card della chiave API
+  e campo, card verticali degli effetti (riflesso + bordo conico in hover). Il chip Agent era il riferimento.
+- **Barra in alto:** sole / luna e schermo intero icone nude (niente quadrato grigio); logo Home senza pillola viola.
+- **BrainGraph:** "VFX Syntech" sotto la sfera bianca (`labelYOffset` del nucleo).
+- **Effetti (tutti e 10 + Lab):** barra superiore su nero pieno senza banda sfumata (`syn-violet.css`, `.fxl-topbar`). Bordo
+  sinistro: l'iframe / il Lab nella gabbia cresce di **40px a sinistra** (`CAGE_FX_BLEED` in `App.tsx`) e `#main` / `.fxl-main`
+  ridanno quei 40px come padding con un fondo che va dal nero al colore dello stage; `#canvas-area` / `.fxl-stage` non tagliano più
+  il bagliore a sinistra (`overflow: visible; min-width: 0; clip-path: inset(0 0 0 -40px)`). Il bordo LED resta acceso e il suo
+  colore sfuma verso l'esterno fin sotto la cornice. Il canvas resta alla stessa x e larghezza di prima (misurato a 1280 / 1440 /
+  1920, giorno e notte, su tutti gli effetti: area [40,426], wrap [52,402] a 1440). Il `min-width: 0` serve: senza, al primo
+  avvio l'area non si stringeva sotto il canvas già disegnato e il riquadro usciva 16px più largo. L'attributo
+  `data-syn-cage-divider` è rispecchiato dall'iframe su `<html>` da `syn-chrome.js` / `syn-extras.js` (con un `resize`).
+  La revisione Opus ha aggiunto: FULLSCREEN di BOKEH (`#glcanvas.fs-active` fixed) torna al taglio normale
+  (`#canvas-area:has(.fs-active)`), altrimenti il `clip-path` lo intrappolava sotto `#fs-ov`; `EffectHost` manda un `resize`
+  anche all'`onLoad` (`syncDivider(true)`).
+- **Verifiche:** `npm run lint` pulito, build OK, `verify-audio-meter` 24/24, `verify-ui-cage` 18/18, `verify-gemini` 362 PASS
+  (solo i 5 FAIL noti dello step 12), confronti PRIMA/DOPO (15 tavole) mandati all'operatore.
+- **Prossimo passo:** attendere il giudizio dell'operatore sulle tavole; poi resta il pass prestazioni ≥30fps@720p (macchina
+  con GPU).
+
 **SESSIONE 2026-12-03 — STUDIO RICCARDO (PR #14) UNITA A MAIN + ANALOG / QUADTREE REC VIDEO 480×360 → 1920×1440 (era
 1920×1438). FATTO.** Operatore: *"perché in ANALOG REC VIDEO di un video 480×360 esce 1920×1438 invece di 1920×1440? correggi.
 ho creato con gpt delle modifiche, implementiamole … nelle richieste di pull chiamato studio riccardo … pusha su main"*.

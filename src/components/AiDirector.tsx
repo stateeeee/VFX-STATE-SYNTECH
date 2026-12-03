@@ -325,7 +325,7 @@ const ink = (day?: boolean) => ({
   text: `font-mono text-[10px] leading-relaxed ${day ? 'text-neutral-700' : 'text-neutral-300'}`,
   sub: `font-mono text-[9px] leading-snug ${day ? 'text-neutral-500' : 'text-neutral-400'}`,
   // the systems search box (App.tsx) — the app's one input style
-  box: `w-full min-w-0 border rounded-lg p-2.5 flex items-center gap-2 ${day ? 'bg-[#fcfbf9] border-neutral-200' : 'bg-[#0e0e0e] border-ink-700/70'}`,
+  box: `syn-glass-field w-full min-w-0 border rounded-lg p-2.5 flex items-center gap-2 ${day ? 'bg-[#fcfbf9] border-neutral-200' : 'bg-[#0e0e0e] border-ink-700/70'}`,
   input: `w-full min-w-0 bg-transparent outline-none text-[10px] font-mono ${day ? 'text-neutral-900 placeholder:text-neutral-500' : 'text-white placeholder:text-neutral-600'}`,
   // the panel's violet submit button
   primary: `px-3 py-2 shrink-0 bg-[#8b5cf6] text-white font-extrabold text-[10px] tracking-wider uppercase rounded-md flex items-center justify-center gap-1.5 transition-colors ${day ? 'hover:bg-[#8b5cf6]/90' : 'hover:bg-[#8b5cf6]/80'} cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed`,
@@ -1020,7 +1020,7 @@ function KeyForm({ k, status, error, errorMessage, model, onSubmitKey }: { k: In
       }}
     >
       <form
-        className={`${k.card} my-auto shrink-0 -translate-y-1`}
+        className={`${k.card} syn-glass-card my-auto shrink-0 -translate-y-1`}
         onSubmit={(e) => {
           e.preventDefault();
           if (checking) return;
@@ -1317,7 +1317,7 @@ function ActiveCard({ k, isDay, model, warning, source, onForgetKey, onChoice }:
       }}
     >
       {!picking ? (
-        <div key="card" className={`${k.card} my-auto shrink-0`} data-testid="ai-active-card">
+        <div key="card" className={`${k.card} syn-glass-card my-auto shrink-0`} data-testid="ai-active-card">
           <div className="flex items-baseline justify-between gap-2">
             <span className={k.label}>API Key</span>
             {source === 'server' ? (

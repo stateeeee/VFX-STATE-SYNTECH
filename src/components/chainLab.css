@@ -739,3 +739,15 @@
 
 /* reduced motion: the LED outlines stand still (review 2026-11-20) */
 @media (prefers-reduced-motion: reduce) { .syn-fxlab .fxl-blk-head, .syn-fxlab .fxl-topbar::after, .syn-fxlab .fxl-frame-outline, .syn-fxlab .fxl-wrap::before { animation: none; } }
+
+/* The Lab in the hero opening: the shell widens the box 40px to the LEFT (CAGE_FX_BLEED in
+   src/App.tsx). .fxl-main gives it back so the stage keeps its size and place, and the frame's
+   LED glow spills into the strip (left side only) and fades out into the opening — same as the
+   effects (public/effects/shared/syn-violet.css). */
+.syn-hole[data-syn-cage-divider] .syn-fxlab .fxl-topbar { padding-left: 56px; }
+.syn-hole[data-syn-cage-divider] .syn-fxlab .fxl-main {
+  padding-left: 40px;
+  background: linear-gradient(90deg, #000, var(--syn-fx-stage) 40px);
+}
+.syn-hole[data-syn-cage-divider] .syn-fxlab[data-theme="day"] .fxl-main { background: var(--syn-fx-day-cream); }
+.syn-hole[data-syn-cage-divider] .syn-fxlab .fxl-stage { overflow: visible; min-width: 0; clip-path: inset(0 0 0 -40px); }

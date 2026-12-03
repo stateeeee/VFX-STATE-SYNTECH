@@ -32,6 +32,10 @@ import { gelMaterialTile } from './lib/gelTexture';
 import { mountTitle } from './lib/raisedTitle';
 import { Panel, PanelGroup, PanelResizeHandle } from 'react-resizable-panels';
 import { HOLES, DAY_BACKDROPS, METER_BACKDROP, VIDEO_BOX, CAGE_BED, CAGE_SURFACE, cageBox, cagePlane } from './cage/cage';
+
+/** px the hero box grows to the LEFT while an effect / the Lab is shown. Must match the
+ *  40px in public/effects/shared/syn-violet.css and src/components/chainLab.css. */
+const CAGE_FX_BLEED = 40;
 import { GEMINI_MODEL_DEFAULT, MODULE_IDS, type AiErrorKind, type GeminiChoice, type KeyResponse, type LabHandle, type StatusResponse } from './ai/contract';
 import { AiError, aiGet, forgetChoice, forgetKey, getStoredChoice, getStoredKey, isHostRefusal, storeKey, validateKey } from './ai/client';
 
@@ -892,6 +896,17 @@ export default function App() {
 
   const heroBox = cageBox(HOLES.hero);
   const cageDivider = !isHeroFullscreen && (labVisible || !!openEffectId);
+  /* An effect / the Lab: the box reaches CAGE_FX_BLEED px further LEFT, into the black strip
+     between it and the cage material (63 px or more at every window size). The effect / the Lab
+     gives those pixels back as padding (syn-violet.css, chainLab.css), so its picture and controls
+     stay exactly where they were, and the canvas frame's violet LED glow spills into them and
+     fades out into the opening, instead of being cut by a hard vertical line at the box edge.
+     The right edge stays put. */
+  const heroStyle: React.CSSProperties = cageDivider ? {
+    ...heroBox,
+    left: `calc(${heroBox.left} - ${CAGE_FX_BLEED}px)`,
+    width: `calc(${heroBox.width} + ${CAGE_FX_BLEED}px)`,
+  } : heroBox;
 
   return (
     <div
@@ -977,12 +992,13 @@ export default function App() {
             system online
           </div>
 
+          {/* sun / moon and fullscreen: bare icons, no grey square behind them (hover lights the icon) */}
           <div className="flex items-center gap-1">
             <button
               type="button"
               title="Toggle day / night"
               onClick={() => setIsDayMode((v) => !v)}
-              className={`p-1.5 rounded-md transition-colors cursor-pointer ${isDayMode ? 'hover:bg-neutral-200 text-neutral-500' : 'hover:bg-ink-800 text-neutral-400'}`}
+              className={`p-1.5 rounded-md transition-colors cursor-pointer ${isDayMode ? 'text-neutral-500 hover:text-black' : 'text-neutral-400 hover:text-white'}`}
             >
               {isDayMode ? <Moon className="w-3.5 h-3.5" /> : <Sun className="w-3.5 h-3.5" />}
             </button>
@@ -993,7 +1009,7 @@ export default function App() {
               title={isHeroFullscreen ? 'Exit fullscreen (Esc)' : 'Fullscreen (Esc to exit)'}
               data-testid="hero-fullscreen"
               onClick={toggleHeroFullscreen}
-              className={`p-1.5 rounded-md transition-colors cursor-pointer ${isDayMode ? 'hover:bg-neutral-200 text-neutral-500' : 'hover:bg-ink-800 text-neutral-400'}`}
+              className={`p-1.5 rounded-md transition-colors cursor-pointer ${isDayMode ? 'text-neutral-500 hover:text-black' : 'text-neutral-400 hover:text-white'}`}
             >
               <FullscreenIcon exit={isHeroFullscreen} className="w-[22px] h-[22px] -m-[4px]" />
             </button>
@@ -1065,7 +1081,8 @@ export default function App() {
                   title={title}
                   className={`group flex flex-col items-center gap-1.5 w-full cursor-pointer transition-colors ${active ? 'text-violet-500' : isDayMode ? 'text-neutral-500 hover:text-black' : 'text-neutral-500 hover:text-white'}`}
                 >
-                  <span className={`${key === 'home' ? 'p-0.5' : 'p-2'} rounded-xl transition-colors ${active ? 'bg-violet-500/12 shadow-[0_0_12px_rgba(139,92,246,0.12)]' : 'group-hover:bg-white/5'}`}>
+                  {/* the logo stands on its own: no active / hover pill behind it */}
+                  <span className={key === 'home' ? 'p-0.5' : `p-2 rounded-xl transition-colors ${active ? 'bg-violet-500/12 shadow-[0_0_12px_rgba(139,92,246,0.12)]' : 'group-hover:bg-white/5'}`}>
                     {key === 'home' ? <HomeLogo isDayMode={isDayMode} /> : <Icon className="w-[18px] h-[18px]" />}
                   </span>
                   <span className="text-[8.5px] uppercase tracking-[0.12em] font-medium">{label}</span>
@@ -1182,7 +1199,7 @@ export default function App() {
                   <div
                     ref={heroRef}
                     className={`syn-hole relative rounded-2xl border ${isDayMode ? 'border-neutral-200 bg-white' : 'border-ink-700/60 bg-ink-900'} overflow-hidden flex flex-col${isHeroFullscreen ? ' syn-hero-fs' : ''}`}
-                    style={heroBox}
+                    style={heroStyle}
                     data-syn-cage-divider={cageDivider || undefined}
                   >
                     {/* the Lab, once opened, stays mounted for the session and is only

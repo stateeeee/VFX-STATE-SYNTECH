@@ -1,0 +1,302 @@
+/* Glass surfaces use the existing boxes, cover art, and controls. */
+@property --syn-glass-rim-turn {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: -62deg;
+}
+
+@keyframes syn-glass-rim-clockwise {
+  to { --syn-glass-rim-turn: 298deg; }
+}
+
+.syn-cage {
+  --glass-hi: 255 249 242;
+  --glass-lo: 1 1 4;
+  --glass-pane: 21 21 22;
+  --glass-ink: #eeebf2;
+  --glass-muted: #b2aeb3;
+  --glass-violet: 161 109 245;
+  --glass-violet-ink: #d9c2ff;
+  --glass-status-ink: #92f4ae;
+  --glass-online: #12cd68;
+  --glass-node-hi: #a9a5ac;
+  --glass-node-mid: #222124;
+  --glass-node-lo: #373538;
+  --glass-node-edge: #939095;
+  --glass-window: 29 28 30;
+  --glass-pill-edge: #706f72;
+  --glass-rim-shadow: 0 2px 8px rgb(var(--glass-lo) / .2);
+  --glass-bevel:
+    inset 1px 1px 1px rgb(var(--glass-hi) / .44),
+    inset -1px -1px 1px rgb(var(--glass-hi) / .12);
+  --glass-face: linear-gradient(153deg, rgb(var(--glass-hi) / .20), transparent 38%, rgb(var(--glass-hi) / .025) 77%, rgb(var(--glass-hi) / .10));
+  --glass-button: linear-gradient(145deg, rgb(var(--glass-hi) / .18), transparent 37%),
+    linear-gradient(0deg, rgb(var(--glass-hi) / .08), transparent 23%),
+    rgb(var(--glass-pane) / .6);
+  --glass-glass:
+    var(--glass-face),
+    linear-gradient(rgb(var(--glass-pane) / .24), rgb(var(--glass-pane) / .18));
+}
+
+.syn-cage.syn-day {
+  --glass-hi: 255 255 249;
+  --glass-lo: 79 67 58;
+  --glass-pane: 246 241 229;
+  --glass-ink: #30272d;
+  --glass-muted: #5e535c;
+  --glass-violet: 118 61 205;
+  --glass-violet-ink: #623497;
+  --glass-status-ink: #12642f;
+  --glass-node-hi: #fffdf7;
+  --glass-node-mid: #f2eadf;
+  --glass-node-lo: #d0c2c2;
+  --glass-node-edge: #918b88;
+  --glass-pill-edge: #b5ada7;
+  --glass-window: 243 235 245;
+  --glass-rim-shadow: 0 2px 8px rgb(var(--glass-lo) / .12);
+  --glass-bevel:
+    inset 1px 1px 0 rgb(var(--glass-hi) / .84),
+    inset -1px -1px 0 rgb(var(--glass-lo) / .14);
+  --glass-face: linear-gradient(155deg, rgb(var(--glass-hi) / .74), transparent 42%, rgb(var(--glass-lo) / .08));
+}
+
+/* The static reflection occupies the upper-left bevel. The rotating layer
+   is masked down to the perimeter and uses the same clockwise turn as Hydrogen. */
+.syn-cage [data-testid^="effect-card-"] {
+  isolation: isolate;
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+
+/* Keep the original photographic cover above a clear glass plate. */
+.syn-cage [data-testid^="effect-card-"] > .bg-black {
+  background: linear-gradient(32deg, rgb(198 198 198 / .05), transparent 45%);
+}
+
+.syn-cage [data-testid^="effect-card-"]::before,
+.syn-cage [data-testid^="effect-card-"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.syn-cage [data-testid^="effect-card-"] > span {
+  z-index: 1;
+  color: color-mix(in srgb, var(--glass-muted) 77%, #4c494b);
+}
+
+.syn-cage [data-testid^="effect-card-"]::before {
+  z-index: 1;
+  background:
+    radial-gradient(ellipse 76% 24px at 17% -1px, rgb(var(--glass-hi) / .15), transparent 82%),
+    radial-gradient(ellipse 80% 45% at 7% 110%, rgb(var(--glass-hi) / .04), transparent);
+}
+
+.syn-cage.syn-day [data-testid^="effect-card-"]::before {
+  background: radial-gradient(ellipse 76% 24px at 17% -1px, rgb(var(--glass-hi) / .85), transparent 82%),
+    linear-gradient(145deg, #fff9, #f5eee661);
+}
+
+.syn-cage [data-testid^="effect-card-"]::after {
+  z-index: 2;
+  inset: 0;
+  padding: 1px;
+  background: conic-gradient(from var(--syn-glass-rim-turn),
+    #fbf9f6 0deg, #b4b2b0 28deg, #53514f 63deg, #232323 104deg,
+    #383737 142deg, #858483 206deg, #464646 253deg, #262627 302deg, #686766 337deg, #fbf9f6 360deg);
+  mask: linear-gradient(#fff 0 0) content-box exclude, linear-gradient(#fff 0 0);
+  opacity: 1;
+}
+
+.syn-cage.syn-day [data-testid^="effect-card-"]::after {
+  background: conic-gradient(from var(--syn-glass-rim-turn), #fff 0deg, #dedbd8 54deg, #ada8a3 170deg, #f6f3ef 240deg, #fff);
+}
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .syn-cage [data-testid^="effect-card-"]:hover::after {
+    opacity: .94;
+    animation: syn-glass-rim-clockwise 2.4s linear infinite;
+  }
+}
+
+/* Edge stops of the node rim (night / day), read by the SVG gradients in NodalComposition. */
+.syn-cage {
+  --glass-edge-0: #e2dfe2;
+  --glass-edge-1: #98959a;
+  --glass-edge-2: #454447;
+  --glass-edge-3: #878489;
+}
+.syn-cage.syn-day {
+  --glass-edge-0: #ffffff;
+  --glass-edge-1: #c9c3bf;
+  --glass-edge-2: #8f8985;
+  --glass-edge-3: #bdb6b1;
+}
+
+/* Pills and buttons: the same material as the Gemini brand chip (.syn-gemini-brand):
+   translucent face, bevel highlights, a glint line, a soft rim shadow. */
+.syn-cage [data-testid="nodal-add"],
+.syn-cage [data-testid="nodal-status"],
+.syn-cage [data-testid="ai-status"] {
+  position: relative;
+  isolation: isolate;
+  min-height: 21px;
+  padding: 1px 7px;
+  border: 1px solid var(--glass-pill-edge);
+  border-radius: 6px;
+  background: var(--glass-button);
+  -webkit-backdrop-filter: blur(10px) saturate(1.2);
+  backdrop-filter: blur(10px) saturate(1.2);
+  box-shadow: var(--glass-bevel), var(--glass-rim-shadow);
+  font-size: 9px;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--glass-muted);
+}
+.syn-cage [data-testid="nodal-add"]:hover { color: var(--glass-violet-ink); border-color: rgb(var(--glass-violet) / .6); }
+.syn-cage [data-testid="nodal-add"]::before,
+.syn-cage [data-testid="nodal-status"]::before,
+.syn-cage [data-testid="ai-status"]::before {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  top: 1px;
+  left: 7px;
+  width: 36%;
+  height: 1px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, rgb(255 255 255 / .42), rgb(255 255 255 / .12) 70%, transparent);
+  pointer-events: none;
+}
+.syn-cage.syn-day [data-testid="nodal-add"]::before,
+.syn-cage.syn-day [data-testid="nodal-status"]::before,
+.syn-cage.syn-day [data-testid="ai-status"]::before {
+  background: linear-gradient(90deg, rgb(255 255 255 / .95), rgb(255 255 255 / .3) 70%, transparent);
+}
+
+.syn-cage [data-testid="nodal-status"]:has(> .bg-green-500),
+.syn-cage [data-testid="ai-status"]:has(> .bg-green-500) {
+  border-color: color-mix(in srgb, var(--glass-pill-edge) 55%, var(--glass-online));
+  background: var(--glass-face), linear-gradient(rgb(27 149 67 / .34), rgb(27 149 67 / .23));
+  box-shadow: var(--glass-bevel), 0 0 7px rgb(20 211 99 / .29);
+  color: var(--glass-status-ink);
+}
+.syn-cage [data-testid="nodal-status"] > .bg-green-500,
+.syn-cage [data-testid="ai-status"] > .bg-green-500 {
+  width: 6px;
+  height: 6px;
+  flex: 0 0 6px;
+  background: var(--glass-online);
+  box-shadow: 0 0 5px rgb(18 205 104 / .56);
+  animation: none;
+}
+
+/* Add Node dropdown: a glass sheet, items light up as glass on hover. */
+.syn-cage [data-testid="nodal-add-menu"] {
+  background: var(--glass-button);
+  -webkit-backdrop-filter: blur(14px) saturate(1.2);
+  backdrop-filter: blur(14px) saturate(1.2);
+  border-color: var(--glass-pill-edge);
+  box-shadow: var(--glass-bevel), 0 8px 22px rgb(var(--glass-lo) / .35);
+}
+.syn-cage.syn-day [data-testid="nodal-add-menu"] {
+  background: linear-gradient(155deg, rgb(255 255 249 / .9), rgb(246 241 229 / .82));
+}
+.syn-cage [data-testid="nodal-add-menu"] button {
+  border: 1px solid transparent;
+  color: var(--glass-ink);
+}
+.syn-cage [data-testid="nodal-add-menu"] button:hover {
+  background: var(--glass-face), rgb(var(--glass-violet) / .16);
+  border-color: var(--glass-pill-edge);
+  box-shadow: var(--glass-bevel);
+}
+
+/* API key card: form (no key) and active card (key set). */
+.syn-cage .syn-glass-card {
+  position: relative;
+  isolation: isolate;
+  background:
+    radial-gradient(ellipse 76% 38% at 12% -2%, rgb(159 98 220 / .36), transparent 79%),
+    radial-gradient(ellipse 78% 30% at 93% 103%, rgb(134 72 207 / .26), transparent 83%),
+    rgb(19 10 28 / .50);
+  -webkit-backdrop-filter: blur(10px) saturate(1.2);
+  backdrop-filter: blur(10px) saturate(1.2);
+  border-color: #604189;
+  border-top-color: #825aab;
+  border-bottom-color: #7243a5;
+  box-shadow: inset .5px .5px 1px rgb(200 150 250 / .38), 0 1px 2px #170d23;
+}
+.syn-cage.syn-day .syn-glass-card {
+  background:
+    radial-gradient(ellipse at left top, rgb(202 179 234 / .40), transparent 55%),
+    linear-gradient(155deg, #faf8fc, #f9f6fb 73%, #ede6f4);
+  border-color: #b5a1c5;
+  box-shadow: var(--glass-bevel), var(--glass-rim-shadow);
+}
+.syn-cage .syn-glass-field {
+  background: radial-gradient(ellipse 83% 98% at 0 0, rgb(var(--glass-hi) / .18), transparent 79%),
+    linear-gradient(165deg, rgb(var(--glass-window) / .70), rgb(var(--glass-window) / .82));
+  border-color: var(--glass-pill-edge);
+  box-shadow: var(--glass-bevel), var(--glass-rim-shadow);
+}
+.syn-cage .syn-glass-field:focus-within { border-color: rgb(var(--glass-violet) / .82); }
+.syn-cage [data-testid="ai-key-input"]::placeholder { color: var(--glass-muted); }
+.syn-cage [data-testid="ai-key-submit"] {
+  position: relative;
+  background: var(--glass-face), rgb(var(--glass-violet) / .4);
+  box-shadow: var(--glass-bevel), 0 0 0 1px rgb(var(--glass-violet) / .46);
+  color: var(--glass-ink);
+}
+.syn-cage [data-testid="ai-key-submit"]:hover:not(:disabled) {
+  background: var(--glass-face), rgb(var(--glass-violet) / .64);
+}
+
+/* Nodal node faces: only the face rect gets glass paint (gradients live in the
+   SVG <defs>); ports, accent bars, text and wires keep their own styles. */
+.syn-cage [data-testid="nodal-svg"] :is(
+  [data-testid="nodal-input"] > rect:first-child,
+  [data-testid="nodal-output"] > rect:first-child,
+  [data-testid^="nodal-node-"] > g > rect[rx="9"]
+) {
+  fill: url("#syn-glass-node-glass");
+  stroke: url("#syn-glass-node-edge") var(--glass-node-edge);
+  filter: url("#syn-glass-node-bevel");
+}
+.syn-cage [data-testid="nodal-svg"] [data-testid^="nodal-node-"][opacity="0.5"] { opacity: .72; }
+.syn-cage [data-testid="nodal-svg"] :is(
+  [data-testid="nodal-input"], [data-testid="nodal-output"], [data-testid^="nodal-node-"]
+) text[font-size="7.5"] {
+  fill: var(--glass-muted);
+}
+
+/* A polished shoulder refracts the actual pixels already painted behind it.
+   The central aperture is cut out of the lens. Its type and artwork stay sharp. */
+:is(.syn-glass-optic-host, .syn-glass-optic-anchor) { position: relative; }
+.syn-glass-optic-face { z-index: 1; }
+/* The same stacking, keyed on the faces themselves: React rewrites className on a
+   re-render (theme toggle, active card) and drops the classes installGlass() added,
+   which left the static key field UNDER its own lens. */
+.syn-cage :is([data-testid^="effect-card-"], [data-testid="nodal-add"], [data-testid="nodal-status"],
+  [data-testid="ai-status"], .syn-glass-card, .syn-glass-field) { position: relative; z-index: 1; }
+.syn-cage [data-testid="nodal-svg"] { z-index: 1; }
+.syn-glass-lens {
+  display: block;
+  position: absolute;
+  inset: auto;
+  z-index: 0;
+  margin: 0 !important;
+  border: 0;
+  box-sizing: border-box;
+  padding: var(--syn-glass-optical-width, 4px);
+  pointer-events: none;
+  -webkit-backdrop-filter: var(--syn-glass-optical-filter, none);
+  backdrop-filter: var(--syn-glass-optical-filter, none);
+  mask: linear-gradient(#fff 0 0) content-box exclude, linear-gradient(#fff 0 0);
+}
+.syn-glass-node-lens {
+  inset: auto;
+}

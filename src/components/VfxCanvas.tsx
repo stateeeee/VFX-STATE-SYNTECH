@@ -771,7 +771,8 @@ export default function VfxCanvas({
             // Layout placement parameters
             // ten hub labels share a short opening: in a small window they shrink with it (core label unchanged)
             const lk = isCore ? 1 : Math.max(0.7, Math.min(1, h / 520));
-            const labelYOffset = isCore ? -26 : 22 * lk;
+            // the core's name sits UNDER the white sphere (clear of its pulse), like the hubs' names
+            const labelYOffset = isCore ? node.size * 1.35 + 20 : 22 * lk;
             ctx.font = isCore ? 'bold 15px var(--font-mono)' : `bold ${(12 * lk).toFixed(1)}px var(--font-mono)`;
             ctx.fillStyle = isSelectedActive || isCore ? (isDayMode ? '#000000' : '#ffffff') : ACCENT;
             ctx.textAlign = 'center';

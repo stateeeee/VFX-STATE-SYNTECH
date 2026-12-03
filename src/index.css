@@ -464,6 +464,12 @@ body {
   border-radius: 16px;
 }
 
+/* An effect / the Lab in the hero: the box reaches into the black strip by the cage (CAGE_FX_BLEED,
+   App.tsx); its 1px left border would draw a thin line there, so the left side has none. */
+.syn-cage .syn-hole[data-syn-cage-divider] { border-left-color: transparent; background: #000; }
+/* …and behind the iframe the surface it fades into (the box's white / ink showed as a 1px column) */
+.syn-cage.syn-day .syn-hole[data-syn-cage-divider] { background: #fbfaf7; }
+
 /* Hero fullscreen (top-bar button): the browser already stretches the element to the
    screen (UA `:fullscreen` pins position/inset/size with !important), but the cage
    rule above still rounds it and keeps a 1px border. Fullscreen is the bare surface —

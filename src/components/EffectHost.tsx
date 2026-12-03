@@ -94,8 +94,15 @@ const EffectHost = forwardRef<EffectHostHandle, EffectHostProps>(function Effect
     iframeRef.current?.contentWindow?.postMessage({ type: 'syn:theme', payload: { mode: themeMode } }, '*');
   };
   useEffect(() => { postTheme(); }, [themeMode]);
-  const syncDivider = () => {
-    iframeRef.current?.contentDocument?.documentElement.toggleAttribute('data-syn-cage-divider', cageDivider);
+  const syncDivider = (force = false) => {
+    const win = iframeRef.current?.contentWindow;
+    const doc = iframeRef.current?.contentDocument;
+    if (!doc) return;
+    const was = doc.documentElement.hasAttribute('data-syn-cage-divider');
+    doc.documentElement.toggleAttribute('data-syn-cage-divider', cageDivider);
+    /* the attribute moves #canvas-area by the shell's left bleed (syn-violet.css) without the
+       window resizing: several effects only refit their canvas on 'resize', so tell them */
+    if (force || was !== cageDivider) win?.dispatchEvent(new Event('resize'));
   };
   useEffect(() => { syncDivider(); }, [cageDivider]);
 
@@ -104,14 +111,18 @@ const EffectHost = forwardRef<EffectHostHandle, EffectHostProps>(function Effect
      stacking a second set of chrome on top of a self-sufficient UI. The iframe
      fills the whole hero panel; the sidebar HOME button closes it (03-SPEC §2). */
   return (
-    <div className={`w-full h-full ${isDayMode ? 'bg-white' : 'bg-black'}`}>
+    <div className={`w-full h-full ${isDayMode ? 'bg-[#fbfaf7]' : 'bg-black'}`}>
       <iframe
         ref={iframeRef}
         src={iframeSrc + '/index.html'}
         className="w-full h-full border-none block"
         title={module?.name || 'Effect'}
         data-syn-theme={themeMode}
-        onLoad={() => { postTheme(); syncDivider(); }}
+        /* read by the effect at boot (syn-chrome.js / syn-extras.js): the shell's left bleed */
+        data-syn-cage-divider={cageDivider ? '' : undefined}
+        /* force: the attribute may already be on (set while the page was still loading, before
+           syn-violet.css applied), so the effect's boot fit used the old #canvas-area width */
+        onLoad={() => { postTheme(); syncDivider(true); }}
         allow="camera; microphone; autoplay"
         allowFullScreen
       />

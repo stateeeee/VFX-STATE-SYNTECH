@@ -39,8 +39,19 @@
   }
   var fe=frameEl();
   apply(fe?fe.getAttribute('data-syn-theme'):'night');
+  /* SYNTECH-UNIFORM — the effect in the app's hero opening: the shell puts data-syn-cage-divider
+     on the <iframe> (it widens the iframe to the left, syn-violet.css gives the room back).
+     Mirrored on <html> from the first instant, so the effect's first canvas fit already sees
+     the final #canvas-area; a later flip tells the effect to refit ('resize'). */
+  function cage(){
+    var on=!!(fe&&fe.hasAttribute('data-syn-cage-divider'));
+    if(root.hasAttribute('data-syn-cage-divider')===on) return;
+    if(on) root.setAttribute('data-syn-cage-divider',''); else root.removeAttribute('data-syn-cage-divider');
+    try{ window.dispatchEvent(new Event('resize')); }catch(e){}
+  }
+  cage();
   if(fe){
-    try{ new MutationObserver(function(){ apply(fe.getAttribute('data-syn-theme')); }).observe(fe,{attributes:true,attributeFilter:['data-syn-theme']}); }catch(e){}
+    try{ new MutationObserver(function(){ apply(fe.getAttribute('data-syn-theme')); cage(); }).observe(fe,{attributes:true,attributeFilter:['data-syn-theme','data-syn-cage-divider']}); }catch(e){}
   }
   window.addEventListener('message', function(ev){
     var d=ev.data;

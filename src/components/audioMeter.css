@@ -3,6 +3,10 @@
   background: #000;
   mask: url('/assets/meter-opening-mask.png') center / 100% 100% no-repeat;
 }
+/* Day: the opening is the app's day surface (CAGE_SURFACE), not black. No soft mask by day:
+   its feathered edge would show the black bed underneath as a dark ring; the frame image
+   already covers the plate's edges, as it does for the other day openings. */
+.syn-day .audio-meter-backdrop { background: #fbfaf7; mask: none; }
 
 .audio-meter-track {
   isolation: isolate;

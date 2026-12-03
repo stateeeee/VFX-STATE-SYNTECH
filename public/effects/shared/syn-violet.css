@@ -77,7 +77,8 @@
   --syn-violet-thumb: radial-gradient(circle at 36% 30%, #efe6ff, #b79cff 30%, #7c4dff 66%, #3b1d8a);
   --syn-violet-thumb-shadow: 0 0 7px rgba(167,139,250,.65), 0 2px 4px rgba(0,0,0,.70);
 
-  & :is(#topbar, .fxl-topbar) { background: var(--syn-glass); }
+  & :is(#topbar, .fxl-topbar) { background: #000; border-radius: 0; box-shadow: none; }
+  & :is(#topbar, .fxl-topbar)::before { background: none; }
 
   & :is(.logo, .fxl-logo) { color: var(--syn-silver); }
   & :is(#timecode, #syn-timer, .fxl-timecode, #fps-display, .fxl-fps) { color: var(--syn-silver-dim); }
@@ -319,3 +320,20 @@ html[data-syn-fx]:not([data-syn-theme="day"]) {
     & :is(#topbar, .fxl-topbar)::after, & :is(#frame-outline, .fxl-frame-outline) { animation: none; }
   }
 }
+
+/* The effect inside the app's hero opening (EffectHost sets data-syn-cage-divider on <html>):
+   the shell widens this iframe 40px to the LEFT, into the black strip next to the cage
+   (CAGE_FX_BLEED in src/App.tsx). #main gives the 40px back, so #canvas-area keeps its size and
+   place (the effects size their canvas from its clientWidth), the top bar's name stays put, and
+   the canvas frame's LED glow spills into the strip (clip-path opens the LEFT side only) and fades
+   out into the opening instead of being cut by a hard vertical line. */
+html[data-syn-cage-divider] #topbar { padding-left: 56px; }
+html[data-syn-cage-divider] #main {
+  padding-left: 40px;
+  background: linear-gradient(90deg, #000, var(--syn-violet-bg, #04020a) 40px);
+}
+html[data-syn-cage-divider][data-syn-theme="day"] #main { background: #fbfaf7; }
+html[data-syn-cage-divider] #canvas-area { overflow: visible; min-width: 0; clip-path: inset(0 0 0 -40px); }
+/* Bokeh's FULLSCREEN preview turns #glcanvas position:fixed (z 9999) inside #canvas-area: a
+   clip-path would clip it to the area and trap it under #fs-ov — back to the plain clip then. */
+html[data-syn-cage-divider] #canvas-area:has(.fs-active) { overflow: hidden; clip-path: none; }
