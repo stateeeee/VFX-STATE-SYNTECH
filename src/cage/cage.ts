@@ -54,6 +54,36 @@ export function cageBox(r: Hole, inset = 5, zIndex = 5): CSSProperties {
 }
 
 /**
+ * The Gemini panel box, bled out under the frame on the left, right and bottom.
+ *
+ * The cage artwork's organic opening is bigger than HOLES.gemini: its bounding
+ * box (HOLES.boxes.gemini) rests on the opening's outermost pixel, and the frame
+ * image (z 9) hides anything beyond it. The panel box therefore runs to that
+ * bounding box on three sides (so its header line, composer line and composer
+ * face reach the frame) while keeping its TOP exactly where cageBox puts it.
+ * No border: the 1px that used to sit inside is folded into the bleed amounts
+ * (and into the header's top padding), so no content moves.
+ */
+const GB = HOLES.boxes.gemini;
+const GEMINI_INSET = 5;
+const GEMINI_BORDER = 1;
+const gemTop = `calc(${pct(HOLES.gemini.y)} + ${GEMINI_INSET}px)`;
+export function geminiBleedBox(zIndex = 5): CSSProperties {
+  return {
+    position: 'fixed',
+    margin: 0,
+    zIndex,
+    left: pct(GB.x),
+    top: gemTop,
+    width: pct(GB.w),
+    height: `calc(${pct(GB.y + GB.h)} - ${gemTop})`,
+    '--gem-bleed-l': GEMINI_BLEED_L,
+    '--gem-bleed-r': GEMINI_BLEED_R,
+    '--gem-bleed-b': GEMINI_BLEED_B,
+  } as CSSProperties;
+}
+
+/**
  * A plane sitting BEHIND the cage, ending on material where the frame hides it.
  * Used for the day backdrops and the raw-video corner. No inset: these are the
  * openings' own bounding boxes, and each of their edges rests on the region's
@@ -95,7 +125,16 @@ export const GEMINI_FLOOR_Y = 0.9194;
  * How far the floor lies BELOW the bottom of the Gemini panel's scroll area
  * (positive) or above it (negative), as a CSS length. The panel box ends at
  * (y + h) * 100vh - 5px (cageBox inset), and its 1px border sits inside that.
+ * Since the bleed (geminiBleedBox) the box itself reaches further down under the
+ * frame, but the scroll areas take --gem-bleed-b back as a bottom margin, so their
+ * bottom is still exactly that old edge and this value is unchanged.
  * AiDirector's key form uses it to centre the card between the header's violet
  * line and the floor rather than between the line and the panel's own bottom.
  */
 export const GEMINI_FLOOR_BELOW_SCROLL = `calc(${((GEMINI_FLOOR_Y - (HOLES.gemini.y + HOLES.gemini.h)) * 100).toFixed(4)}vh + 6px)`;
+
+/** Distance from the bbox edge to the OLD panel content edge (inset + border). */
+const gemEdge = GEMINI_INSET + GEMINI_BORDER;
+export const GEMINI_BLEED_L = `calc(${((HOLES.gemini.x - GB.x) * 100).toFixed(4)}vw + ${gemEdge}px)`;
+export const GEMINI_BLEED_R = `calc(${((GB.x + GB.w - (HOLES.gemini.x + HOLES.gemini.w)) * 100).toFixed(4)}vw + ${gemEdge}px)`;
+export const GEMINI_BLEED_B = `calc(${((GB.y + GB.h - (HOLES.gemini.y + HOLES.gemini.h)) * 100).toFixed(4)}vh + ${gemEdge}px)`;

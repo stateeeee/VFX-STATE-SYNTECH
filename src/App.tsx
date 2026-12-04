@@ -31,7 +31,7 @@ import type { AudioEngine } from './engine/AudioEngine';
 import { gelMaterialTile } from './lib/gelTexture';
 import { mountTitle } from './lib/raisedTitle';
 import { Panel, PanelGroup, PanelResizeHandle } from 'react-resizable-panels';
-import { HOLES, DAY_BACKDROPS, METER_BACKDROP, VIDEO_BOX, CAGE_BED, CAGE_SURFACE, cageBox, cagePlane } from './cage/cage';
+import { HOLES, DAY_BACKDROPS, METER_BACKDROP, VIDEO_BOX, CAGE_BED, CAGE_SURFACE, cageBox, cagePlane, geminiBleedBox } from './cage/cage';
 
 /** px the hero box grows to the LEFT while an effect / the Lab is shown. Must match the
  *  40px in public/effects/shared/syn-violet.css and src/components/chainLab.css. */
@@ -1339,8 +1339,8 @@ export default function App() {
 
                     <Panel defaultSize={45} minSize={20}>
                       <div
-                        className={`syn-hole rounded-2xl border ${isDayMode ? 'border-neutral-200 bg-white' : 'border-ink-700/60 bg-ink-900'} flex flex-col relative overflow-hidden`}
-                        style={cageBox(HOLES.gemini)}
+                        className={`syn-hole ${isDayMode ? 'bg-white' : 'bg-ink-900'} flex flex-col relative overflow-hidden`}
+                        style={geminiBleedBox()}
                       >
                         <AiDirector
                           isDayMode={isDayMode}

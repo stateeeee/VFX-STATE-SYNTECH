@@ -29,6 +29,35 @@ lighting, frame cost and the platform traps, harness playbook, open items).
 
 ## Next step
 
+**SESSIONE 2026-12-04 — BRAIN GRAPH = RESA B DELLO STUDIO (SOLO SCRITTE), CHAT GEMINI FINO ALLA CORNICE. FATTO.**
+Operatore: *"Nel brain graph elimina il rettangolo che racchiude la scritta, lascia solo la scritta … la versione giorno e
+notte erano già state fatte … cartella Studio Riccardo … nella sezione Gemini … la linea orizzontale viola … deve toccare i
+bordi della cornice, sia a destra che a sinistra … dove bisogna scrivere il prompt non devono esserci questi bordi bianchi …
+il viola dello sfondo … a destra, a sinistra e in basso toccare la cornice … pusha su main"*. (La foto allegata non è
+arrivata: riferimento = resa **B** dello Studio, `Riccardo/anteprime/brain-led/B.png` + lo Studio dal vivo giorno/notte.)
+Orchestrazione: Sonnet (`syn-builder` ×2 in parallelo: brain graph; Gemini), Haiku (`syn-scout`: lint / build / suite),
+revisione Opus (`syn-reviewer`) sull'intero diff — un FAIL (2 difetti) corretto, poi PASS.
+- **Brain graph:** l'app disegnava ancora il grafo vecchio (etichette in pillole con bordo, `var(--font-mono)` ignorato dal
+  canvas, etichette sovrapposte, ventagli lunghi, stelle). Il renderer approvato dello Studio è ora nell'app:
+  `Riccardo/studio/brain.js` → `src/components/brainGraph.js` (git mv, solo il percorso d'import cambiato;
+  `Riccardo/studio/brain.js` resta come re-export di una riga, lo Studio funziona uguale). `VfxCanvas.tsx` è un involucro
+  sottile come `GraphStudy` di `grafo.jsx`: `mountBrain(canvas, 'orbite', { material: GRAPH_MATERIAL })`, ostacoli = il
+  wordmark, clic su un hub apre l'effetto, trascinamento hub→hub collega la catena, sfondo/griglia di prima su un canvas
+  sotto. Etichette solo testo (JetBrains Mono 600 con alone), "VFX / Syntech" sotto la sfera, posizionate senza
+  sovrapporsi. Con *prefers-reduced-motion* il fotogramma fermo si ridisegna su catena / effetto attivo / trascinamento /
+  font caricati (revisione Opus). Nota: i 10 hub sono quelli del renderer B (= i 10 ModuleId); un 11° effetto andrà
+  aggiunto a `brainGraph.js`. `tools/verify/verify-graph-highlight.js` misura il renderer vecchio (obsoleto).
+- **Gemini:** il riquadro del pannello era più piccolo dell'apertura della cornice (≈33px a sinistra, ≈24 a destra, ≈10
+  sotto a 1600×953): lì si vedeva il fondo avorio (giorno) / il nero (notte). `geminiBleedBox()` (`src/cage/cage.ts`)
+  porta il box ai bordi dell'apertura (`HOLES.boxes.gemini`) a sinistra, destra e in basso (alto invariato), senza bordo;
+  `--gem-bleed-l/r/b` ridanno lo spazio: padding per intestazione e composer (linee e viola del composer arrivano sotto la
+  cornice), margin per le aree che scorrono (la scrollbar resta dentro l'apertura — revisione Opus). Chip, Active, bolle,
+  campo, invio e scheda della chiave restano allo stesso pixel (±0,1px).
+- **Verifiche:** `npm run lint` pulito, build OK, `verify-ui-cage` 18/18, `verify-audio-meter` 24/24, drag-to-link e clic
+  sugli hub provati in Chromium, tavole PRIMA/DOPO (brain graph giorno/notte + 3 chat × giorno/notte) mandate all'operatore.
+
+### Sessione precedente
+
 **SESSIONE 2026-12-03 (sera) — GIORNO BIANCO, LIQUID GLASS OVUNQUE, BORDO SINISTRO DEGLI EFFETTI SFUMATO. FATTO.**
 Operatore: *"di giorno la sezione dell'audio … sfondo bianco … pannello Gemini … sfondo bianco nella chat … liquid glass su
 Add Node, Active, sui nodi … Active di Gemini … effetti nella selezione verticale … API Key / Forget Key / Free key … il sole

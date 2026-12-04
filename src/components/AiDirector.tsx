@@ -825,8 +825,13 @@ export default function AiDirector(props: AiDirectorProps) {
     <div className={`syn-gemini-panel flex-1 flex flex-col h-full w-full overflow-hidden ${panelInk}`} data-theme={isDayMode ? 'day' : 'night'}>
       {/* Header */}
       <div
-        className={`px-4 pb-2 border-b flex items-center justify-between shrink-0 ${isDayMode ? 'border-[#8b5cf6]/30 bg-white' : 'border-[#8b5cf6]/40 bg-ink-900'}`}
-        style={{ paddingTop: `calc(0.875rem + ${((HOLES.nodes.y - HOLES.gemini.y) * 100).toFixed(4)}vh + 1px)` }}
+        className={`pb-2 border-b flex items-center justify-between shrink-0 ${isDayMode ? 'border-[#8b5cf6]/30 bg-white' : 'border-[#8b5cf6]/40 bg-ink-900'}`}
+        style={{
+          // the panel has no border now (its 1px is folded into the +2px) and bleeds under the frame: the bleed vars give the space back
+          paddingTop: `calc(0.875rem + ${((HOLES.nodes.y - HOLES.gemini.y) * 100).toFixed(4)}vh + 2px)`,
+          paddingLeft: 'calc(1rem + var(--gem-bleed-l, 0px))',
+          paddingRight: 'calc(1rem + var(--gem-bleed-r, 0px))',
+        }}
       >
         <div className="syn-gemini-brand flex items-center gap-1 px-2 py-1">
           <div className="flex items-center justify-center shrink-0">
@@ -1013,8 +1018,14 @@ function KeyForm({ k, status, error, errorMessage, model, onSubmitKey }: { k: In
     // side that is short of the floor. my-auto (not justify-center) so a window
     // too small for the card scrolls instead of clipping its top.
     <div
-      className="flex-1 overflow-y-auto flex flex-col px-4 custom-scrollbar"
+      className="flex-1 overflow-y-auto flex flex-col custom-scrollbar"
       style={{
+        // the bleed (cage.ts geminiBleedBox) as margin: the scrollbar stays inside the cage opening
+        marginLeft: 'var(--gem-bleed-l, 0px)',
+        marginRight: 'var(--gem-bleed-r, 0px)',
+        marginBottom: 'var(--gem-bleed-b, 0px)',
+        paddingLeft: '1rem',
+        paddingRight: '1rem',
         paddingTop: `calc(1rem + max(0px, ${GEMINI_FLOOR_BELOW_SCROLL}))`,
         paddingBottom: `calc(1rem + max(0px, -1 * ${GEMINI_FLOOR_BELOW_SCROLL}))`,
       }}
@@ -1310,10 +1321,17 @@ function ActiveCard({ k, isDay, model, warning, source, onForgetKey, onChoice }:
   return (
     // the key form's centring: between the header's line and the cage's floor
     <div
-      className="flex-1 overflow-y-auto flex flex-col px-4 custom-scrollbar"
-      style={picking ? { paddingTop: 8, paddingBottom: 8 } : {
-        paddingTop: `calc(1rem + max(0px, ${GEMINI_FLOOR_BELOW_SCROLL}))`,
-        paddingBottom: `calc(1rem + max(0px, -1 * ${GEMINI_FLOOR_BELOW_SCROLL}))`,
+      className="flex-1 overflow-y-auto flex flex-col custom-scrollbar"
+      style={{
+        marginLeft: 'var(--gem-bleed-l, 0px)',
+        marginRight: 'var(--gem-bleed-r, 0px)',
+        marginBottom: 'var(--gem-bleed-b, 0px)',
+        paddingLeft: '1rem',
+        paddingRight: '1rem',
+        ...(picking ? { paddingTop: 8, paddingBottom: 8 } : {
+          paddingTop: `calc(1rem + max(0px, ${GEMINI_FLOOR_BELOW_SCROLL}))`,
+          paddingBottom: `calc(1rem + max(0px, -1 * ${GEMINI_FLOOR_BELOW_SCROLL}))`,
+        }),
       }}
     >
       {!picking ? (
