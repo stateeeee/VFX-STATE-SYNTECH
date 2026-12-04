@@ -29,6 +29,24 @@ lighting, frame cost and the platform traps, harness playbook, open items).
 
 ## Next step
 
+**SESSIONE 2026-12-04 (notte) — VARIANTI DEL BRAIN GRAPH DA SCEGLIERE. IN CORSO.**
+Operatore: *"crea più animazioni del brain graph possibile … Non mettere niente su main, crea una cartella a parte, così che
+dopo, quando ne sceglierò uno, eliminiamo questa cartella e teniamo solo quello che abbiamo scelto."*
+- Cartella temporanea **`brain-varianti/`** (nessun file dell'app toccato): `kit.js` (tutto ciò che è comune, fedele alla resa
+  B: etichette, catena, hitTest, nucleo, sfere), una variante per file in `varianti/NN-nome.js` (registro automatico), galleria
+  `index.html` + `galleria.js`, server `npx --no-install vite --config brain-varianti/vite.config.mjs` → galleria
+  `http://127.0.0.1:5298/brain-varianti/`, app vera con variante `http://127.0.0.1:5298/?brain=<id>` (scambio dell'import solo
+  in quel server, `app-switch.js`). Istruzioni in `brain-varianti/README.md`.
+- Orchestrazione: 8 `syn-architect` in parallelo (blocchi 03–82 per tema: cosmo, audio/trap, tech, organico, geometria,
+  eleganti, cinema, trap culture) + regista (00–02, 83–90). Interrotti dal limite di 5 ore e ripresi.
+- **Checkpoint**: questo commit salva il lavoro a metà (37 varianti); la revisione Opus (`syn-reviewer`) del checkpoint è in
+  corso e le sue correzioni andranno nel commit successivo. Lint pulito.
+- **Prossimo passo**: finire i blocchi, QA completo, revisione Opus sull'intero `brain-varianti/`, fogli riassuntivi. Dopo la
+  scelta dell'operatore: portare la variante in `src/components/`, cambiare una chiamata in `VfxCanvas.tsx`, eliminare
+  `brain-varianti/`.
+
+### Sessione precedente
+
 **SESSIONE 2026-12-04 — BRAIN GRAPH = RESA B DELLO STUDIO (SOLO SCRITTE), CHAT GEMINI FINO ALLA CORNICE. FATTO.**
 Operatore: *"Nel brain graph elimina il rettangolo che racchiude la scritta, lascia solo la scritta … la versione giorno e
 notte erano già state fatte … cartella Studio Riccardo … nella sezione Gemini … la linea orizzontale viola … deve toccare i

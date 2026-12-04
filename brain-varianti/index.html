@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="it">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>VFX Syntech · Brain Graph — varianti</title>
+    <link rel="stylesheet" href="/effects/vendor/fonts/shell.css" />
+    <link rel="stylesheet" href="./galleria.css" />
+  </head>
+  <body>
+    <header class="bar">
+      <div class="brand">
+        <span class="mark">VFX Syntech</span>
+        <span class="title">Brain Graph · <b id="count">0</b> varianti</span>
+      </div>
+      <div class="tools">
+        <input id="search" type="search" placeholder="Cerca (nome, tag…)" autocomplete="off" />
+        <button id="only-fav" class="pill" aria-pressed="false" title="Mostra solo i preferiti">★ Preferiti <b id="fav-count">0</b></button>
+        <button id="chain" class="pill" aria-pressed="false" title="Mostra una catena di esempio">Catena demo</button>
+        <button id="theme" class="pill" title="Giorno / notte (tasto D)">☾ Notte</button>
+        <label class="pill size" title="Grandezza delle tessere">
+          <span>Tessere</span>
+          <input id="size" type="range" min="260" max="720" step="20" value="420" />
+        </label>
+      </div>
+    </header>
+    <p class="hint">
+      Clic su una tessera = anteprima grande come nell'app (scritta VFX Syntech, mouse, clic e trascinamento fra hub).
+      ★ = segna le preferite (restano salvate). Tasti nella vista grande: ← → cambia, D giorno/notte, C catena, Esc chiude.
+    </p>
+    <main id="grid" class="grid"></main>
+
+    <div id="viewer" class="viewer" hidden>
+      <div class="stage-wrap">
+        <div class="stage" id="stage">
+          <canvas class="backdrop" id="viewer-backdrop" aria-hidden="true"></canvas>
+          <canvas class="graph" id="viewer-canvas"></canvas>
+          <div class="wordmark" id="wordmark">
+            <h1>VFX</h1>
+            <h1>Syntech</h1>
+          </div>
+        </div>
+      </div>
+      <div class="viewer-bar">
+        <button class="pill" id="prev" title="Precedente (←)">←</button>
+        <div class="viewer-info">
+          <div><span class="num" id="v-num"></span> <b id="v-name"></b> <span class="tags" id="v-tags"></span></div>
+          <div class="desc" id="v-desc"></div>
+          <div class="desc status" id="v-status"></div>
+        </div>
+        <button class="pill star" id="v-fav" title="Preferito">☆</button>
+        <a class="pill" id="v-app" target="_blank" rel="noopener" title="Apre l'app vera con questa variante">Prova nell'app ↗</a>
+        <button class="pill" id="v-chain" title="Catena demo (C)">Catena</button>
+        <button class="pill" id="v-theme" title="Giorno / notte (D)">☾</button>
+        <button class="pill" id="next" title="Successiva (→)">→</button>
+        <button class="pill" id="close" title="Chiudi (Esc)">✕</button>
+      </div>
+    </div>
+
+    <script type="module" src="./galleria.js"></script>
+  </body>
+</html>
