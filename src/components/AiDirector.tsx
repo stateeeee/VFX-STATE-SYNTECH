@@ -884,9 +884,9 @@ type TabProps = AiDirectorProps & {
 };
 
 const ROLE_INTRO: Record<GeminiMode, string> = {
-  art_director: 'Show me a clip or photo and tell me the look you want. I can read the source and suggest effect chains.',
-  agent: 'Tell me how you want the Lab chain to look or move. I can adjust its controls and build a cue timeline for a clip.',
-  optimizer: 'Tell me what concerns you about the Lab output. I can check the picture and performance and suggest fixes you can review.',
+  art_director: 'I analyze your footage frame by frame and suggest the best effects to apply.',
+  agent: 'I apply the effects requested by the user or by Gemini Art Director.',
+  optimizer: 'I optimize all parameters, correcting any errors or bugs before export.',
 };
 
 interface RoleTurn { prompt: string; reply: string | null; failed?: boolean }
@@ -1125,7 +1125,7 @@ function IntentField({ testid, value, onChange, disabled, visible }: { testid: s
       <textarea
         ref={ref}
         data-testid={testid}
-        aria-label="Write prompt"
+        aria-label="Write a prompt"
         rows={1}
         maxLength={INTENT_MAX}
         value={value}
@@ -1138,7 +1138,7 @@ function IntentField({ testid, value, onChange, disabled, visible }: { testid: s
             e.currentTarget.form?.requestSubmit();
           }
         }}
-        placeholder="Write prompt"
+        placeholder="Write a prompt"
         disabled={disabled}
         className="custom-scrollbar"
       />
@@ -1448,24 +1448,6 @@ function ActiveCard({ k, isDay, model, warning, source, onForgetKey, onChoice }:
   );
 }
 
-/* ── "this role works in the Lab" ────────────────────────────── */
-
-function NeedsLab({ k, what, openEffectId, hasSource, onOpenLab }: { k: Ink; what: string; openEffectId: ModuleId | null; hasSource: boolean; onOpenLab: () => void }) {
-  // an open effect carries over as the chain (MODULE_IDS: all ten can be Lab nodes)
-  const fx = openEffectId && (MODULE_IDS as readonly string[]).includes(openEffectId) ? effectName(openEffectId) : null;
-  return (
-    <div className={k.card}>
-      <p className={k.text}>
-        The {what} works in the Lab, on the INPUT node's source.
-        {fx ? ` ${fx} opens there as the chain — the clip and settings loaded inside ${fx} stay in the effect.` : ''}
-      </p>
-      <button type="button" data-testid="ai-open-lab" onClick={onOpenLab} disabled={!hasSource} className={`${k.secondary} self-start`}>
-        <ChevronRight className="w-3 h-3" /> Open in Lab
-      </button>
-    </div>
-  );
-}
-
 /** "Direction: <title>" + a small × — the Art Director's chosen proposal.
  *  `onNext` adds a small 'Agent →' (the Art Director tab: the next step). */
 function DirectionLine({ k, direction, from, onClear, testid, onNext }: { k: Ink; direction: ArtDirection | null; from: string | null; onClear: () => void; testid: string; onNext?: () => void }) {
@@ -1745,11 +1727,7 @@ function ArtDirectorTab({ k, visible, surface, labRef, compSource, graphChain, o
             <span className={k.sub}>{sends}</span>
             {meta && <span className={`${k.sub} opacity-70`}>{RETENTION_TEXT}</span>}
           </div>
-        ) : (
-          <span data-testid="ai-ad-hint" className={k.sub}>
-            Load a clip or photo on the INPUT node{surface === 'lab' ? ' or start the webcam' : ' or start the webcam in the Lab'}.
-          </span>
-        )}
+        ) : null}
 
 
       </div>
@@ -1894,7 +1872,7 @@ function CueList({ k, cues, grid, chain, struck }: { k: Ink; cues: Cue[]; grid: 
   );
 }
 
-function AgentTab({ k, visible, surface, labRef, compSource, openEffectId, onOpenLab, onUseChain, reportError, direction, directionFrom, onClearDirection, desk }: TabProps) {
+function AgentTab({ k, visible, surface, labRef, compSource, onUseChain, reportError, direction, directionFrom, onClearDirection, desk }: TabProps) {
   const [intent, setIntent] = useState('');
   const [out, setOut] = useState<AgentOut | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -1909,7 +1887,6 @@ function AgentTab({ k, visible, surface, labRef, compSource, openEffectId, onOpe
   const videoSrc = ctx?.sourceKind === 'video' && compSource?.kind === 'video' ? compSource : null;
   const meta = uploadMetaOf(videoSrc);
   const cached = useCachedUpload(meta, `${b.busy}|${visible}`);
-  const hasSource = !!compSource || (labRef.current?.sourceKind() ?? 'none') !== 'none';
   const silent = !!videoSrc && desk.silentClips.has(videoSrc.url);
   const exporting = !!handle && desk.exportLab === handle;
   useEffect(() => {
@@ -2273,9 +2250,7 @@ function AgentTab({ k, visible, surface, labRef, compSource, openEffectId, onOpe
         </form>
       }
     >
-      {visible && !inLab ? (
-        <NeedsLab k={k} what="Agent" openEffectId={openEffectId} hasSource={hasSource} onOpenLab={onOpenLab} />
-      ) : (
+      {visible && !inLab ? null : (
         <div className="flex flex-col gap-2.5">
           {b.busy && <div ref={busyRef}><BusyLine label={b.label} elapsed={b.elapsed} /></div>}
           {exporting && <span data-testid="ai-agent-export" className={k.amber}>{EXPORT_TEXT}</span>}

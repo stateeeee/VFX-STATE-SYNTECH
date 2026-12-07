@@ -503,7 +503,7 @@ or making a post-export restore use the current preview size). Rules:
 - ~~No new effects beyond the original five in the Lab~~ — superseded 2026-10-28 (LAB v2):
   all ten effects (the five originals plus INVISIBLE, TIME MACHINE, QUADTREE, POINTCLOUD,
   PAINTING) are Lab nodes, chainable from the node graph, the brain-graph hub drag,
-  saved compositions and Gemini "Open in Lab" (`isLabModule` = `MODULE_IDS`, all ten).
+  saved compositions and the Art Director's "Use" on a proposal (`isLabModule` = `MODULE_IDS`, all ten).
 
 ## 9. Gemini panel (Art Director · Agent · Optimizer)
 
@@ -745,14 +745,13 @@ the recording's own load never shows up as a performance problem.
   source video's own soundtrack drives the analysers. Clip is disabled for a
   photo or the webcam (Track or Mic instead).
 
-### 9.10 Lab-only roles: Open in Lab
+### 9.10 Lab-only roles
 
-- Outside the Lab, the Agent and Optimizer tabs say they work in the Lab on
-  the INPUT node's source and offer **Open in Lab** (`ai-open-lab`), enabled
-  once a clip or photo is loaded (the webcam is started from inside the Lab).
-- From an open standalone effect, Open in Lab carries that effect over as a
-  one-node chain. The clip and settings loaded INSIDE the effect stay in the
-  effect, and the panel says so.
+- Outside the Lab, the Agent tab shows only its intro message ("I apply the
+  effects requested by the user or by Gemini Art Director.") and its composer,
+  disabled until the Lab is open (operator 2026-12-07: no "Open in Lab" card,
+  no explanatory sentence). The Lab is opened from the left rail or by the Art
+  Director's "Use" on a proposal.
 
 ### 9.11 Photo source
 

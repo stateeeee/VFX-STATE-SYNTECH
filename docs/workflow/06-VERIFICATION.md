@@ -52,8 +52,7 @@ Useful checks (the shell already ships `data-testid`s — keep them working):
 - `source-file`, `chain-file`, `hero-video`, `hero-image` (a still photo on
   Home) — source loading
 - Gemini panel: `ai-status` (STANDBY / ACTIVE pill), `ai-key-input`,
-  `ai-key-submit`, `ai-key-error`, `ai-key-forget`, `ai-pick-<mode>`,
-  `ai-open-lab`; Art Director `ai-ad-intent`, `ai-ad-run`, `ai-ad-result`,
+  `ai-key-submit`, `ai-key-error`, `ai-key-forget`, `ai-pick-<mode>`; Art Director `ai-ad-intent`, `ai-ad-run`, `ai-ad-result`,
   `ai-ad-stale`, `ai-ad-proposal-<i>` (`data-in-use` on the chosen one),
   `ai-ad-apply-<i>`, `ai-ad-direction(-next/-clear)`; Agent
   `ai-agent-intent`, `ai-agent-run`, `ai-agent-note`, `ai-agent-export`,

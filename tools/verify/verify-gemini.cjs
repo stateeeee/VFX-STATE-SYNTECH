@@ -669,11 +669,11 @@ process.on('SIGINT', async () => { await cleanup(); process.exit(130); });
       const clicked = await domClick(page, `nav-gemini-${m}`);
       const on = await onTab(page, title, 5000);
       const cardGone = await gone(page, 'ai-active-card');
-      // PR #14: outside the Lab the Agent still offers 'Open in Lab'; the Optimizer shows its chat (intro + send)
-      const body = m === 'art_director' ? await visible(page, 'ai-ad-run', 5000) : m === 'agent' ? await visible(page, 'ai-open-lab', 5000) : await visible(page, 'ai-opt-run', 5000);
+      // PR #14: outside the Lab the Agent shows only its intro and a disabled send; the Optimizer shows its chat (intro + send)
+      const body = m === 'art_director' ? await visible(page, 'ai-ad-run', 5000) : m === 'agent' ? await visible(page, 'ai-agent-run', 5000) : await visible(page, 'ai-opt-run', 5000);
       check(` rail nav-gemini-${m} opens ${title} (title, its tab, the card gone)`, clicked && on && cardGone && body, `clicked=${clicked} title=${on} cardGone=${cardGone} tab=${body}`);
       if (m === 'agent') {
-        check(" …on Home it is 'Open in Lab', off until the INPUT node has a source", await page.evaluate(() => document.querySelector('[data-testid="ai-open-lab"]').disabled));
+        check(' …on Home the Agent shows its intro and a disabled send (no Open in Lab card)', await page.evaluate(() => document.querySelector('[data-testid="ai-agent-run"]').disabled && !document.querySelector('[data-testid="ai-open-lab"]') && /I apply the effects requested/.test(document.body.textContent)));
       }
       await domClick(page, `nav-gemini-${m}`); // the rail toggles back to the card
       check(` …a second click on nav-gemini-${m} is back to the card`, await visible(page, 'ai-active-card', 5000));
@@ -815,7 +815,7 @@ process.on('SIGINT', async () => { await cleanup(); process.exit(130); });
     check(" 'Use this chain' became the direction: 'Direction: Notte analogica' + a clear ×", dir === 'Direction: Notte analogica' && !(await gone(page, 'ai-opt-direction-clear')), dir);
     const pt = await panelAll(page);
     check(' Optimizer keeps its introduction and omits the preflight copy',
-      pt.includes('Tell me what concerns you about the Lab output. I can check the picture and performance and suggest fixes you can review.')
+      pt.includes('I optimize all parameters, correcting any errors or bugs before export.')
       && !/No music on:|Sends:|judges the Lab as it is/.test(pt));
     const send = await page.locator(sel('ai-opt-run')).evaluate(el => ({
       name: el.getAttribute('aria-label'),

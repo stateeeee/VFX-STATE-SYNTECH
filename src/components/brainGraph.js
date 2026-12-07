@@ -5,8 +5,8 @@ import {
 
 const TAU = 2 * Math.PI;
 const labels = [
-  'ANALOG', 'ANAMORPHIC', 'BLOB REVEAL', 'BLOB TRACKER', 'BOKEH',
-  'INVISIBLE', 'PAINTING', 'POINTCLOUD', 'QUADTREE', 'TIME MACHINE',
+  'Analog', 'Anamorphic', 'Blob Reveal', 'Blob Tracker', 'Bokeh',
+  'Invisible', 'Painting', 'Pointcloud', 'Quadtree', 'Time Machine',
 ];
 const ids = [
   'analog', 'anamorphic_lab', 'blob_reveal', 'blob_tracker', 'bokeh',
@@ -449,94 +449,27 @@ function drawHubs(ctx, hubs, radius, variant, color, day, activeModule, material
   });
 }
 
-function drawLabels(ctx, center, hubs, radius, coreRadius, width, height, color, day, variant, obstacles, previousPositions, blend = 1) {
-  const fontSize = clamp(radius * 0.074, 8.5, 11.5);
-  ctx.font = `600 ${fontSize}px "JetBrains Mono", monospace`;
+function drawLabels(ctx, hubs, radius, coreRadius, variant, day) {
+  // Same font and size as the "Syntech" text under the core sphere; each label sits directly below its hub.
+  const fontSize = coreRadius * 0.27;
+  const size = clamp(radius * 0.047, 3.5, 8.5);
+  ctx.font = `600 ${fontSize}px "Space Grotesk", sans-serif`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  const taken = [];
-  const boxes = [];
-  hubs.forEach((hub) => {
+  ctx.lineWidth = 2.6;
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = day ? 'rgba(251,250,247,.91)' : 'rgba(15,10,21,.90)';
+  ctx.fillStyle = day ? '#482961' : '#dfd3eb';
+  return hubs.map((hub) => {
+    const dotRadius = variant !== 'pianeti' && variant !== 'orbite' ? size * (0.61 + hub.depth * 0.15) + 2 : size;
     const halfWidth = ctx.measureText(hub.label).width / 2 + 3;
     const halfHeight = fontSize * 0.64 + 1.5;
-    const direction = variant === 'sfera' ? Math.atan2(hub.y - center.y, hub.x - center.x) : hub.angle;
-    const offsets = [0, 0.34, -0.34, 0.65, -0.65, 1.04, -1.04, 1.57, -1.57, Math.PI];
-    const fits = (x, y) => {
-      if (x - halfWidth < 0 || x + halfWidth > width || y - halfHeight < 0 || y + halfHeight > height) return false;
-      if (obstacles.some(({ x: left, y: top, w, h }) =>
-        x + halfWidth > left && x - halfWidth < left + w &&
-        y + halfHeight > top && y - halfHeight < top + h)) return false;
-      const nearestX = Math.max(0, Math.abs(x - center.x) - halfWidth);
-      const nearestY = Math.max(0, Math.abs(y - center.y) - halfHeight);
-      if (Math.hypot(nearestX, nearestY) < coreRadius + 5) return false;
-      if (taken.some((box) => box && Math.abs(x - box.x) < halfWidth + box.halfWidth &&
-        Math.abs(y - box.y) < halfHeight + box.halfHeight)) return false;
-      return !hubs.some((node) => node !== hub && Math.abs(x - node.x) < halfWidth + 6 &&
-        Math.abs(y - node.y) < halfHeight + 6);
-    };
-    const prior = previousPositions?.[hub.index];
-    let position = prior && fits(hub.x + prior.dx, hub.y + prior.dy)
-      ? { x: hub.x + prior.dx, y: hub.y + prior.dy, halfWidth, halfHeight, callout: prior.callout }
-      : undefined;
-    for (const distance of [12, 22, 34, 49, 65, 84]) {
-      if (position) break;
-      for (const offset of offsets) {
-        const dx = Math.cos(direction + offset);
-        const dy = Math.sin(direction + offset);
-        const x = clamp(hub.x + dx * (distance + halfWidth * Math.abs(dx)), halfWidth + 3, width - halfWidth - 3);
-        const y = clamp(hub.y + dy * (distance + halfHeight * Math.abs(dy)), halfHeight + 3, height - halfHeight - 3);
-        if (!fits(x, y)) continue;
-        position = { x, y, halfWidth, halfHeight, callout: Math.abs(offset) >= 1.57 };
-        break;
-      }
-      if (position) break;
-    }
-    if (!position) {
-      let shortest = Infinity;
-      for (let y = halfHeight + 3; y <= height - halfHeight - 3; y += 12) {
-        for (let x = halfWidth + 3; x <= width - halfWidth - 3; x += 12) {
-          const distance = Math.hypot(x - hub.x, y - hub.y);
-          if (distance >= shortest || !fits(x, y)) continue;
-          position = { x, y, halfWidth, halfHeight, callout: true };
-          shortest = distance;
-        }
-      }
-    }
-    taken.push(position ?? null);
-    if (!position) {
-      if (previousPositions) previousPositions[hub.index] = null;
-      boxes.push(null);
-      return;
-    }
-    let { x, y } = position;
-    if (previousPositions) {
-      const dx = x - hub.x;
-      const dy = y - hub.y;
-      const shownX = prior ? prior.shownX + (dx - prior.shownX) * blend : dx;
-      const shownY = prior ? prior.shownY + (dy - prior.shownY) * blend : dy;
-      previousPositions[hub.index] = { dx, dy, shownX, shownY, callout: position.callout };
-      x = hub.x + shownX;
-      y = hub.y + shownY;
-    }
-    boxes.push({ x, y, halfWidth, halfHeight });
-    const anchor = { x: clamp(hub.x, x - halfWidth, x + halfWidth), y: clamp(hub.y, y - halfHeight, y + halfHeight) };
-    const gap = Math.hypot(anchor.x - hub.x, anchor.y - hub.y);
-    const hasCallout = position.callout || variant === 'sfera' || Math.hypot(x - hub.x, y - hub.y) > halfWidth + 16;
-    const shade = previousPositions ? 0.32 * clamp((gap - 12) / 16, 0, 1) : (hasCallout ? 0.43 : 0);
-    if (shade > 0) {
-      const from = Math.hypot(hub.x - center.x, hub.y - center.y) > coreRadius
-        ? hub
-        : { x: center.x + Math.cos(direction) * (coreRadius + 2), y: center.y + Math.sin(direction) * (coreRadius + 2) };
-      line(ctx, from, anchor, color(shade), 0.6);
-    }
-    ctx.lineWidth = 2.6;
-    ctx.lineJoin = 'round';
-    ctx.strokeStyle = day ? 'rgba(251,250,247,.91)' : 'rgba(15,10,21,.90)';
-    ctx.fillStyle = day ? '#482961' : '#dfd3eb';
+    const x = hub.x;
+    const y = hub.y + dotRadius + 4 + fontSize * 0.5;
     ctx.strokeText(hub.label, x, y);
     ctx.fillText(hub.label, x, y);
+    return { x, y, halfWidth, halfHeight };
   });
-  return boxes;
 }
 
 function spring(point, offset, pointer, reach, strength, steps) {
@@ -558,12 +491,11 @@ function spring(point, offset, pointer, reach, strength, steps) {
 
 /**
  * Mount a transparent BrainGraph proposal. With animate disabled, draw(t) renders a fixed frame.
- * A preview recording can pass the time between frames to draw(t, elapsedSeconds)
- * to ease its labels at the same pace as the live view.
+ * draw(t, elapsedSeconds): elapsedSeconds is kept for old callers and has no effect (labels follow their hubs, no easing).
  * getWiring supplies current module IDs in chain / activeModule and CSS pixels in drag.x / drag.y.
- * getObstacles supplies label exclusion rectangles in canvas-local CSS pixels.
+ * getObstacles is accepted for compatibility; labels now follow their hubs and no longer avoid obstacles.
  */
-export function mountBrain(canvas, variant, { day = false, animate = true, getWiring, getObstacles, material } = {}) {
+export function mountBrain(canvas, variant, { day = false, animate = true, getWiring, getObstacles: _getObstacles, material } = {}) {
   if (!['pianeti', 'sfera', 'orbite'].includes(variant)) throw new RangeError(`Unknown BrainGraph variant: ${variant}`);
   const ctx = canvas.getContext('2d');
   const view = canvas.ownerDocument.defaultView;
@@ -574,7 +506,6 @@ export function mountBrain(canvas, variant, { day = false, animate = true, getWi
   const offsets = labels.map(makeOffset);
   const satelliteOffsets = clusters.map((cluster) => cluster.map(makeOffset));
   let targets = [];
-  const labelPositions = [];
   let lean = 0;
   const color = (alpha) => day ? `rgba(97,48,156,${alpha})` : `rgba(180,136,248,${alpha})`;
   const start = view.performance.now();
@@ -582,7 +513,7 @@ export function mountBrain(canvas, variant, { day = false, animate = true, getWi
   let previous = start;
   let destroyed = false;
 
-  function paint(time, steps, interactive, smoothLabels = interactive) {
+  function paint(time, steps, interactive) {
     const { width, height } = canvas.getBoundingClientRect();
     if (width <= 0 || height <= 0) return;
     const dpr = view.devicePixelRatio || 1;
@@ -673,10 +604,7 @@ export function mountBrain(canvas, variant, { day = false, animate = true, getWi
     } else {
       core(ctx, center.x, center.y, coreRadius, day, time, !orbital);
     }
-    const obstacles = getObstacles?.() ?? [];
-    const labelBlend = smoothLabels ? 1 - Math.exp(-steps * 0.20) : 1;
-    const boxes = drawLabels(ctx, center, hubs, radius, coreRadius, width, height, color, day, variant,
-      obstacles, lanes ? labelPositions : null, labelBlend);
+    const boxes = drawLabels(ctx, hubs, radius, coreRadius, variant, day);
     targets = hubs.map((hub, index) => ({
       id: ids[index], x: hub.x, y: hub.y, depth: hub.depth, label: boxes[index],
       occluded: Math.hypot(hub.x - center.x, hub.y - center.y) < coreRadius,
@@ -684,7 +612,7 @@ export function mountBrain(canvas, variant, { day = false, animate = true, getWi
   }
 
   function draw(timeSeconds = 0, elapsedSeconds = 0) {
-    if (!destroyed) paint(timeSeconds, elapsedSeconds * 60, false, elapsedSeconds > 0);
+    if (!destroyed) paint(timeSeconds, elapsedSeconds * 60, false);
   }
 
   function tick(now) {

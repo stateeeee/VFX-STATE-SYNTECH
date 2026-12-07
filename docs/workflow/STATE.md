@@ -29,6 +29,44 @@ lighting, frame cost and the platform traps, harness playbook, open items).
 
 ## Next step
 
+**SESSIONE 2026-12-07 — ETICHETTE DEL BRAIN GRAPH IN "Title Case" SOTTO I PALLINI, TESTI GEMINI NUOVI, LIQUID GLASS ANCHE DI GIORNO. FATTO.**
+Operatore: *"ho creato varie varianti … nella cartella brain-varianti/, non me ne piace neanche una, eliminale tutte … i nomi dei 10
+effetti … prima lettera maiuscola … font e grandezza … identico alla scritta Syntech … sotto al pallino, sempre … Art Director … I
+analyze your footage frame by frame and suggest the best effects to apply … elimina … load … lab … Agent … I apply the effects
+requested by the user or by Gemini Art Director … elimina … the agent … source … Optimizer … I optimize all parameters, correcting
+any errors or bugs before export … Write a prompt … di giorno Liquid Glass come di notte … pusha su main"*. Risposte alle domande:
+eliminare il branch delle varianti; per l'Agent fuori dal Lab togliere **tutto** il riquadro (frase + Open in Lab); "il bottone di
+fianco ad Active" = la pillola del ruolo (Gemini / Art Director / Agent / Optimizer).
+Orchestrazione: Sonnet (`syn-builder` ×2 in parallelo: brain graph; pannello Gemini), revisione Opus (`syn-reviewer`) sull'intero diff.
+- **brain-varianti/**: non è mai stata su main, esisteva solo sul branch `claude/bold-hypatia-bvn45l` (checkpoint 8028389). La
+  sessione cloud non può cancellare branch remoti (il proxy permette push solo al proprio branch e a main): **l'operatore lo cancella
+  da GitHub** (Branches → cestino). Main è pulito.
+- **Brain graph** (`src/components/brainGraph.js`): etichette "Analog, Anamorphic, Blob Reveal, Blob Tracker, Bokeh, Invisible,
+  Painting, Pointcloud, Quadtree, Time Machine"; font = quello di "Syntech" (`600 coreRadius*0.27px "Space Grotesk"`); ogni
+  etichetta centrata **sotto** il suo pallino (raggio del pallino a riposo + 4px), giorno e notte. Tolti la ricerca di posizione
+  libera, gli ostacoli (il wordmark), le linee di richiamo e lo smoothing: quando due pianeti si incrociano le scritte possono
+  sovrapporsi per un attimo (conseguenza voluta di "sempre sotto"). `getObstacles` resta accettato da `mountBrain` ma non è più usato.
+- **Gemini** (`AiDirector.tsx`): i tre messaggi preimpostati nuovi; via "Load a clip or photo … in the Lab." (Art Director); via
+  il componente `NeedsLab` (Agent fuori dal Lab: resta solo il messaggio, campo disattivato come prima); "Write a prompt" (placeholder
+  + aria-label). `tools/verify/verify-gemini.cjs` aggiornato (Agent su Home: niente `ai-open-lab`, `ai-agent-run` disattivato; nuovo
+  testo dell'Optimizer).
+- **Liquid Glass di giorno** (`geminiPanel.css`): bolle (messaggio del ruolo + messaggio utente) e pillola del ruolo con la stessa
+  costruzione della notte (riflesso radiale, lucentezza diagonale, luce interna in alto, linea in basso, ombra; pillola con
+  backdrop-blur e striscia bianca `::before`), ritinte per il bianco. La notte non cambia.
+- **Verifiche:** lint pulito, build, tavole PRIMA/DOPO (brain graph, 3 ruoli, pillola Gemini, giorno/notte), chat dimostrative vere
+  nell'app (Art Director su una foto → "Use" → Lab → Agent) con un Gemini finto che risponde testi realistici (nessuna chiave reale),
+  video di 5 s del brain graph giorno/notte (orologio finto di Playwright, 30 fps). Revisione Opus: PASS al secondo giro (sotto).
+- **Revisione Opus:** primo giro FAIL (di giorno `border-color` cancellava il bordo sinistro viola e il rosso delle risposte fallite;
+  variabili doppie) → corretto (`border-left-color` / `border-right-color` + regola `data-failed` di giorno), poi **PASS** al secondo giro.
+  Pulizie: `hasSource` dell'Agent tolto, commento di `draw()`, §9.10 di 03-SPEC-SHELL e 06-VERIFICATION aggiornati.
+  **Open items (innocui, da pulire):** `openEffectId` / `onOpenLab` di `AiDirector` e `openGeminiLab` in `App.tsx` non servono più;
+  `VfxCanvas.tsx` misura ancora gli ostacoli del wordmark per `getObstacles` (ignorato); verify-gemini step 12 si aspetta
+  `gemini-4-neon` come modello consigliato ma il server dice `gemini-4-carbon` (logica non toccata qui).
+- **Prossimo passo:** aspettare il giudizio dell'operatore su etichette e Liquid Glass di giorno; se le sovrapposizioni delle scritte
+  quando due pianeti si incrociano danno fastidio, proporre una dissolvenza della scritta dietro (senza spostarla dal pallino).
+
+### Sessione precedente
+
 **SESSIONE 2026-12-04 — BRAIN GRAPH = RESA B DELLO STUDIO (SOLO SCRITTE), CHAT GEMINI FINO ALLA CORNICE. FATTO.**
 Operatore: *"Nel brain graph elimina il rettangolo che racchiude la scritta, lascia solo la scritta … la versione giorno e
 notte erano già state fatte … cartella Studio Riccardo … nella sezione Gemini … la linea orizzontale viola … deve toccare i
