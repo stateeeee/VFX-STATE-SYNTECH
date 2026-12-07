@@ -1,6 +1,9 @@
 const TAU = Math.PI * 2;
-const CYCLE = 3.8;
-export const GRAPH_LOOP_SECONDS = CYCLE * 4;
+// Operator 2026-12-07: slower and more natural. The heartbeat keeps its shape and range
+// (same contraction / expansion timing) but rests twice as long between beats (3.8 s -> 7.6 s);
+// planets, satellites and the white pulses travel three times slower (one orbit 15.2 s -> 45.6 s).
+const CYCLE = 7.6;
+export const GRAPH_LOOP_SECONDS = CYCLE * 6;
 
 export function graphLoopPhase(time: number) {
   return (time % GRAPH_LOOP_SECONDS) * TAU / GRAPH_LOOP_SECONDS;
@@ -125,7 +128,7 @@ export function coreBeat(time: number) {
 }
 
 function routeTiming(index: number) {
-  return { start: RELEASE + (index % 5) * 0.025, duration: 1.35 + (index % 3) * 0.13 };
+  return { start: RELEASE + (index % 5) * 0.025, duration: 2.7 + (index % 3) * 0.26 };
 }
 
 export function orbitArrival(time: number, index: number) {

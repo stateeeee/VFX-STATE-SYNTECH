@@ -778,7 +778,9 @@ process.on('SIGINT', async () => { await cleanup(); process.exit(130); });
       text: document.querySelector('[data-testid="ai-ad-result"]')?.textContent || '',
     }));
     check(' 3 proposal cards rendered, the dropped one absent', ui.apply === 3 && ui.text.includes('MOCK-WHY-0') && !ui.text.includes('MOCK-WHY-DROPPED'), `cards=${ui.apply}`);
-    check(' Read card rendered (subject, palette)', /una figura sola/.test(ui.text) && /ambra/.test(ui.text));
+    // the read is a separate Art Director chat bubble, not a card inside the result
+    const lead = await page.evaluate(() => { const l = document.querySelectorAll('[data-testid="ai-ad-lead"]'); return l.length ? l[l.length - 1].textContent || '' : ''; });
+    check(' the read is an Art Director chat bubble (subject, palette), the READ card is gone', /una figura sola/i.test(lead) && /ambra/.test(lead) && !/\b(Subject|Setting|Mood|Motion|and|tones|The music|Key moments)\b/.test(lead) && !/>Read</.test(await page.evaluate(() => document.querySelector('[data-testid="ai-ad-result"]')?.innerHTML || '')), lead);
 
     const opened = await openLabVia(page, () => domClick(page, 'ai-ad-apply-0'));
     check(" 'Use this chain' opens the Lab", opened);
@@ -926,7 +928,7 @@ process.on('SIGINT', async () => { await cleanup(); process.exit(130); });
     check(' with videoMetadata (fps sampling)', !!fd && fd.videoMetadata && typeof fd.videoMetadata.fps === 'number' && fd.videoMetadata.fps > 0, short(fd && fd.videoMetadata));
     check(' and no inline frames on top (only what is needed)', m1.media.length === 0, `${m1.media.length} inline`);
     check(' context asks to watch AND listen', /watch it AND listen to it/.test(m1.text));
-    check(' result card shows the music read', await page.evaluate(() => /120 BPM/.test(document.querySelector('[data-testid="ai-ad-result"]')?.textContent || '')));
+    check(' the Art Director bubble tells the music read', await page.evaluate(() => { const l = document.querySelectorAll('[data-testid="ai-ad-lead"]'); return /120 BPM/.test(l.length ? l[l.length - 1].textContent || '' : ''); }));
     check(' the new read is current: no stale line, its buttons on', (await gone(page, 'ai-ad-stale')) && (await disabled(page, 'ai-ad-apply-0')) === false);
     const cache = await page.evaluate(() => localStorage.getItem('syntech.geminiFiles') || '');
     check(' upload cached in localStorage (no key inside)', cache.includes(ups[0] ? ups[0].uri : '#') && !cache.includes(GOOD), short(cache, 120));

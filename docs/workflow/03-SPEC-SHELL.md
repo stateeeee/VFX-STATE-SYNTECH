@@ -543,8 +543,8 @@ writes back (reads, proposals, summaries, findings) is in Italian.
   AI Studio link under it — and in the place of Connect the **model button**
   (`ai-model-button`): the model's short name only ("HYDROGEN") + a chevron.
   It opens the picker (§9.14). The three role buttons are gone: roles are
-  picked only in the left rail. The header icon is the single four-point
-  star (lucide `Sparkle`).
+  picked only in the left rail. The header icon is the original full-colour
+  Gemini logo (`GeminiMark`, `public/assets/gemini.png`, operator 2026-12-07).
 - A role call that comes back `invalid_key` or `no_key` (key revoked
   mid-session) drops the panel back to STANDBY and locks the rail again.
 
@@ -621,7 +621,11 @@ the recording's own load never shows up as a performance problem.
 
 - **Art Director** (`ai-ad-run` → `ai-ad-result`): a read — subject,
   setting, mood, palette, motion, and music (energy, tempo feel, timestamped
-  moments; null when nothing can be heard) — and 1–3 proposals, each a title,
+  moments; null when nothing can be heard) — shown NOT as a card but as a
+  second Art Director chat bubble (`ai-ad-lead`, same look as the intro
+  bubble) in plain sentences without field labels, right after the user's
+  prompt and before the proposals reply (`RoleTurn.lead`, kept in the role's
+  sessionStorage history) — and 1–3 proposals, each a title,
   a chain of 1–3 effects in render order, why, and audioIdea. The server
   makes every chain renderable: valid ids (any of the ten), no repeats, at
   most three. In the iframe Lab any order renders; the prompt says which

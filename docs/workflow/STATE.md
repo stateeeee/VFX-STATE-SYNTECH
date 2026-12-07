@@ -29,6 +29,42 @@ lighting, frame cost and the platform traps, harness playbook, open items).
 
 ## Next step
 
+**SESSIONE 2026-12-07 (2° giro) — BRAIN GRAPH PIÙ LENTO, LOGO GEMINI ORIGINALE, "READ" DELL'ART DIRECTOR COME MESSAGGIO. FATTO.**
+Operatore: *"I video … del brain graph sono troppo veloci … fammi vedere la velocità base … la scritta che cambia colore deve
+tornare alla velocità di prima … la pulsazione deve essere uguale a quella di prima a livello di range … passava molto più tempo
+… queste palline si muovono … troppo veloce … deve sembrare davvero molto più lento … più naturale, più fluido … In art director
+… read, subject, settings, mood, elimina quel riquadro … un secondo messaggio, separato … chat stile whatsapp … il logo Gemini …
+il logo originale … mantieni la stessa grandezza"*. Orchestrazione: Sonnet (`syn-builder`: chat dell'Art Director), regista
+(tempi del grafo, logo, video), revisione Opus (`syn-reviewer`).
+- **Diagnosi del "troppo veloce":** il video di 5 s del giro prima era a velocità reale per il canvas (orologio finto di Playwright),
+  ma le animazioni CSS (gradiente della scritta VFX Syntech, 6 s, mai cambiato) giravano sul tempo reale del compositor mentre
+  ogni fotogramma impiegava ~0,3 s → scritta ~10× più veloce nel video. Lo script ora mette in pausa le animazioni CSS e le
+  porta avanti con lo stesso tempo del canvas: il nuovo video "velocità base" è fedele all'app.
+- **Brain graph più lento** (`src/components/brainGraphAppearance.ts`): battito del nucleo ogni **7,6 s** (era 3,8; forma e
+  ampiezza della pulsazione identiche, solo più pausa); un giro d'orbita di pianeti e mini-sfere **45,6 s** (era 15,2, 3× più
+  lento; `GRAPH_LOOP_SECONDS = CYCLE * 6`); gli impulsi bianchi nucleo→pianeta viaggiano in 2,7–3,2 s (erano 1,35–1,6). Vale
+  anche per lo Studio Riccardo (stesso modulo): il suo README parla ancora di 15,2 / 3,8 s.
+- **Logo Gemini** (`src/components/GeminiMark.tsx`): il contorno animato è sostituito dal logo originale a colori
+  (`public/assets/gemini.png`, 128 px trasparente, ricavato da `Riccardo/marchio/gemini.png`), stessa misura `w-3 h-3`, giorno e
+  notte; CSS `.syn-gemini-mark` tolto da `index.css`. Scritta "Gemini" invariata.
+- **Art Director** (`AiDirector.tsx`): niente più riquadro READ; quello che Gemini vede è una seconda bolla "ART DIRECTOR" uguale
+  all'introduzione, subito dopo il prompt dell'utente (`RoleTurn.lead`, `readAsMessage`, `data-testid="ai-ad-lead"`), in frasi
+  senza etichette; salvata nello storico di sessione. Poi la bolla delle proposte e le card con Use, come prima.
+  `verify-gemini.cjs` e 03-SPEC-SHELL §9.6 aggiornati.
+- **Revisione Opus:** primo giro FAIL — Gemini scrive i campi in italiano (`ai-roles.ts` ITALIAN) e la bolla aggiungeva parole
+  inglesi ("… ambra and bianco tones", "The music:", "Key moments:") → ora nessuna parola aggiunta: frasi di Gemini, colori
+  separati da " · ", musica "♪ …", momenti "0:02 … · 0:04 …"; niente punto doppio dopo ?/!/…; senza proposte valide la risposta
+  dice "No effect chain fits this source — try another request." invece di ripetere il mood; 03-SPEC-SHELL §9.1 (icona = logo
+  Gemini). Secondo giro: **PASS**. (Il Gemini finto usato solo per le demo di questa sessione, fuori dal repo, ora risponde in
+  italiano come quello vero; `tools/verify/mock-gemini.cjs` era già in italiano.) **Open item:** `sentence()` di
+  `readAsMessage` lascia "Cupo,." se un campo finisce con virgola/punto e virgola e non mette la maiuscola dopo «; raro.
+- **Verifiche:** lint, build, video notte "velocità base" (5 s) e "nuova" (5 s + 15 s), tavole PRIMA/DOPO (logo giorno/notte, chat
+  Art Director giorno/notte) mandate all'operatore. Revisione Opus: FAIL → correzioni → PASS (sopra).
+- **Prossimo passo:** giudizio dell'operatore sulla nuova velocità (se serve, i tre numeri sono in cima a
+  `brainGraphAppearance.ts`: `CYCLE`, `CYCLE * 6`, durata degli impulsi in `routeTiming`).
+
+### Sessione precedente
+
 **SESSIONE 2026-12-07 — ETICHETTE DEL BRAIN GRAPH IN "Title Case" SOTTO I PALLINI, TESTI GEMINI NUOVI, LIQUID GLASS ANCHE DI GIORNO. FATTO.**
 Operatore: *"ho creato varie varianti … nella cartella brain-varianti/, non me ne piace neanche una, eliminale tutte … i nomi dei 10
 effetti … prima lettera maiuscola … font e grandezza … identico alla scritta Syntech … sotto al pallino, sempre … Art Director … I

@@ -889,7 +889,7 @@ const ROLE_INTRO: Record<GeminiMode, string> = {
   optimizer: 'I optimize all parameters, correcting any errors or bugs before export.',
 };
 
-interface RoleTurn { prompt: string; reply: string | null; failed?: boolean }
+interface RoleTurn { prompt: string; reply: string | null; failed?: boolean; /** an extra bubble of the role before the reply (Art Director: what it sees) */ lead?: string }
 interface RoleContext { source: string | null; lab: LabHandle | null; prompt: string; reply: string }
 
 function useRoleChat(role: GeminiMode, error: string | null) {
@@ -898,19 +898,19 @@ function useRoleChat(role: GeminiMode, error: string | null) {
     try {
       const value: unknown = JSON.parse(sessionStorage.getItem(storageKey) ?? '[]');
       return Array.isArray(value)
-        ? value.filter((turn): turn is RoleTurn => typeof turn?.prompt === 'string' && typeof turn?.reply === 'string').slice(-30)
+        ? value.filter((turn): turn is RoleTurn => typeof turn?.prompt === 'string' && typeof turn?.reply === 'string' && (turn.lead === undefined || typeof turn.lead === 'string')).slice(-30)
         : [];
     } catch { return []; }
   });
   const pending = useRef<Omit<RoleContext, 'reply'> | null>(null);
   const last = useRef<RoleContext | null>(null);
 
-  function finish(reply: string, failed = false) {
+  function finish(reply: string, failed = false, lead?: string) {
     if (!pending.current) return;
     if (!failed) last.current = { ...pending.current, reply };
     pending.current = null;
     setTurns((previous) => previous.map((turn, index) =>
-      index === previous.length - 1 ? { ...turn, reply, failed } : turn));
+      index === previous.length - 1 ? { ...turn, reply, failed, ...(lead ? { lead } : {}) } : turn));
   }
 
   useEffect(() => {
@@ -981,6 +981,12 @@ function RoleChat({ role, visible, turns, boxRef, composer, detail, children }: 
                 <span className="sr-only">You</span>
                 <p>{turn.prompt}</p>
               </div>
+              {turn.lead && (
+                <div className="syn-gemini-message" data-testid="ai-ad-lead">
+                  <span className="syn-gemini-speaker">{MODE_TITLE[role]}</span>
+                  <p>{turn.lead}</p>
+                </div>
+              )}
               {turn.reply && (
                 <div className="syn-gemini-message" data-failed={turn.failed || undefined}>
                   <span className="syn-gemini-speaker">{MODE_TITLE[role]}</span>
@@ -1510,6 +1516,30 @@ function sourceIdOf(src: CompSource | null, webcam: boolean, labKind: string): S
   return labKind !== 'none' ? { id: `lab:${labKind}`, name: `the Lab's ${labKind}` } : null;
 }
 
+/** What the Art Director sees, as one chat message of plain sentences: only what
+ *  Gemini returned, no field labels and no glue words — Gemini writes these fields in
+ *  Italian (ai-roles.ts ITALIAN), so the message adds no language of its own. */
+function readAsMessage(read: ArtDirectorResult['read']): string {
+  const bare = (t: string | undefined | null) => (t ?? '').trim().replace(/[.\s]+$/u, '');
+  const sentence = (t: string | undefined | null) => {
+    const v = bare(t);
+    if (!v) return '';
+    return `${v.charAt(0).toUpperCase()}${v.slice(1)}${/[.!?…]$/u.test(v) ? '' : '.'}`;
+  };
+  const parts = [read.subject, read.setting, read.mood, read.motion].map(sentence);
+  const palette = (read.palette ?? []).map(bare).filter(Boolean);
+  const lines = [parts.filter(Boolean).join(' ')];
+  if (palette.length) lines.push(palette.join(' · '));
+  const m = read.music;
+  if (m) {
+    const music = [m.energy, m.tempoFeel].map(bare).filter(Boolean).join(', ');
+    if (music) lines.push(`♪ ${music}`);
+    const moments = (m.moments ?? []).map((x) => [bare(x.at), bare(x.label)].filter(Boolean).join(' ')).filter(Boolean);
+    if (moments.length) lines.push(moments.join(' · '));
+  }
+  return lines.filter(Boolean).join('\n');
+}
+
 /** An Art Director result, with the source it is a read of. */
 interface AdOut { result: ArtDirectorResult; source: SourceId | null }
 
@@ -1605,7 +1635,11 @@ function ArtDirectorTab({ k, visible, surface, labRef, compSource, graphChain, o
       }
       b.step('Gemini is watching…');
       const res = await aiPost<ArtDirectorResult>('/api/gemini/art-director', req);
-      chat.finish(res.proposals.map((proposal) => `${proposal.title} (${chainLabel(proposal.chain)})`).join(' · ') || res.read.mood || res.read.subject || "I analyzed the source.");
+      chat.finish(
+        res.proposals.map((proposal) => `${proposal.title} (${chainLabel(proposal.chain)})`).join(' · ') || 'No effect chain fits this source — try another request.',
+        false,
+        readAsMessage(res.read) || undefined,
+      );
       setOut({ result: res, source: readOf });
     } catch (e) {
       // Google deleted the cached upload, or refuses its type: forget it, so
@@ -1644,36 +1678,6 @@ function ArtDirectorTab({ k, visible, surface, labRef, compSource, graphChain, o
               </span>
             )}
             <div className={stale ? 'flex flex-col gap-2 opacity-50' : 'contents'}>
-              <div className={k.card}>
-                <span className={k.head}>Read</span>
-                {([['Subject', read.subject], ['Setting', read.setting], ['Mood', read.mood], ['Motion', read.motion]] as const).map(([l, v]) =>
-                  v ? (
-                    <p key={l} className={k.text}><span className={k.label}>{l} </span>{v}</p>
-                  ) : null,
-                )}
-                {read.palette?.length > 0 && (
-                  <div className="flex flex-wrap gap-1">
-                    {read.palette.map((c, i) => (
-                      <span key={i} className={`${k.pillBase} ${k.grey}`}>{c}</span>
-                    ))}
-                  </div>
-                )}
-                {read.music && (
-                  <div className="flex flex-col gap-1">
-                    <p className={k.text}>
-                      <span className={k.label}>Music </span>{read.music.energy}{read.music.tempoFeel ? ` · ${read.music.tempoFeel}` : ''}
-                    </p>
-                    {read.music.moments?.length > 0 && (
-                      <ul className="flex flex-col gap-0.5">
-                        {read.music.moments.map((m, i) => (
-                          <li key={i} className={k.sub}><b className={k.amberInk}>{m.at}</b> {m.label}</li>
-                        ))}
-                      </ul>
-                    )}
-                  </div>
-                )}
-              </div>
-
               {out.result.proposals.map((p, i) => {
                 const chain = p.chain.filter((id): id is ModuleId => (MODULE_IDS as readonly string[]).includes(id));
                 const inUse = !!chosen && chosen.out === out && chosen.idx === i && direction === chosen.direction;

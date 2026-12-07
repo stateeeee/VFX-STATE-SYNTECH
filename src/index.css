@@ -34,7 +34,7 @@
   --syn-led-2: #22d3ee;
   --syn-led-3: #ec4899;
   --syn-led-4: #e8c000;
-  /* Google's four Gemini colours (GeminiMark's cycling outline) */
+  /* Google's four Gemini colours (kept as tokens; GeminiMark is now the original logo image) */
   --syn-gemini-green: #34a853;
   --syn-gemini-yellow: #fbbc04;
   --syn-gemini-red: #ea4335;
@@ -480,20 +480,8 @@ body {
   border-width: 0;
 }
 
-/* GeminiMark (src/components/GeminiMark.tsx): Google's Gemini colours turning
-   clockwise around the spark outline. The stops run against the turn
-   (green, blue, red, yellow) so a fixed point of the outline sees
-   green → yellow → red → blue → green (operator, 2026-11-19). */
-@property --syn-gm-a { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
-.syn-gemini-mark {
-  display: inline-block;
-  background: conic-gradient(from var(--syn-gm-a), var(--syn-gemini-green), var(--syn-gemini-blue), var(--syn-gemini-red), var(--syn-gemini-yellow), var(--syn-gemini-green));
-  -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat;
-  -webkit-mask-size: 100% 100%; mask-size: 100% 100%;
-  animation: syn-gm-turn 4s linear infinite;
-}
-@keyframes syn-gm-turn { to { --syn-gm-a: 360deg; } }
-@media (prefers-reduced-motion: reduce) { .syn-gemini-mark { animation: none; } }
+/* GeminiMark (src/components/GeminiMark.tsx) is now the original full-colour logo image
+   (public/assets/gemini.png), no CSS needed (operator, 2026-12-07). */
 
 /* The Gemini panel's model button (HYDROGEN…): a white (night: dark) face with a violet LED
    running round its outline — a bright arc sweeping the ring over a soft glow (operator,
