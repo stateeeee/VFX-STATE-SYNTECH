@@ -1,0 +1,74 @@
+{
+  "manifest_version": "0.3",
+  "name": "vfx-syntech",
+  "display_name": "VFX SYNTECH",
+  "version": "0.1.0",
+  "description": "Preview and render the ten real VFX SYNTECH music-video effects on your own footage, from a chat.",
+  "long_description": "VFX SYNTECH applies professional, audio/video-reactive effects (VHS and analog glitch, anamorphic cinema grade, bokeh, blob tracker, quadtree, point cloud, painting, time displacement, invisibility, blob reveal) to your videos and photos. Ask in plain words for a look (for example a VHS trap hook), see a preview frame in the chat, then render a full-resolution PNG or an MP4 with the original audio. Everything runs on your computer: nothing is uploaded. Rendering uses Google Chrome or Microsoft Edge (or a Chromium you point to); without a GPU it takes about one second per frame at 1080p.",
+  "author": { "name": "State" },
+  "homepage": "https://github.com/stateeeee/VFX-STATE-SYNTECH",
+  "support": "https://github.com/stateeeee/VFX-STATE-SYNTECH/issues",
+  "license": "UNLICENSED",
+  "keywords": ["vfx", "video", "music-video", "effects", "glitch", "vhs", "trap", "render"],
+  "icon": "icon.png",
+  "server": {
+    "type": "node",
+    "entry_point": "bin/launch.mjs",
+    "mcp_config": {
+      "command": "node",
+      "args": [
+        "${__dirname}/bin/launch.mjs",
+        "--roots",
+        "${user_config.media_folders}"
+      ],
+      "env": {
+        "VFX_SYNTECH_OUTPUT_DIR": "${user_config.output_dir}",
+        "VFX_SYNTECH_CHROMIUM": "${user_config.chromium_path}"
+      }
+    }
+  },
+  "user_config": {
+    "media_folders": {
+      "type": "directory",
+      "title": "Folders with your footage",
+      "description": "The server may only read videos, photos and audio from these folders. Add the folders where your clips live.",
+      "multiple": true,
+      "required": true,
+      "default": ["${HOME}/Movies", "${HOME}/Videos", "${HOME}/Pictures"]
+    },
+    "output_dir": {
+      "type": "directory",
+      "title": "Folder for the renders",
+      "description": "Finished PNG / MP4 files are saved here.",
+      "required": true,
+      "default": "${HOME}/VFX-Syntech-Renders"
+    },
+    "chromium_path": {
+      "type": "file",
+      "title": "Browser executable (optional)",
+      "description": "Leave empty to use Google Chrome or Microsoft Edge automatically. Set it only if rendering says that no browser was found.",
+      "required": false
+    }
+  },
+  "tools": [
+    { "name": "list_effects", "description": "The ten effects: what each does, what drives it, where it goes in a chain, render cost" },
+    { "name": "get_effect", "description": "Every parameter of one effect (key, range, default, options)" },
+    { "name": "list_media", "description": "Videos, photos and audio the server may read" },
+    { "name": "analyze_audio", "description": "BPM and energy sections (intro, build, drop) of a track or clip, for beat-synced looks" },
+    { "name": "preview_frame", "description": "Render one frame through an effect chain and see it in the chat" },
+    { "name": "render_image", "description": "Full-resolution PNG / JPEG / PDF of a photo or a video frame" },
+    { "name": "render_video", "description": "Offline MP4 render of a whole video (or an animated photo) with audio-reactive effects" },
+    { "name": "get_job", "description": "Wait for / check a video render job" },
+    { "name": "list_jobs", "description": "Recent render jobs and their status" },
+    { "name": "cancel_job", "description": "Stop a running render" },
+    { "name": "save_preset", "description": "Save an effect chain as a named look" },
+    { "name": "list_presets", "description": "List saved looks" },
+    { "name": "get_preset", "description": "Show a saved look" },
+    { "name": "delete_preset", "description": "Delete a saved look" }
+  ],
+  "tools_generated": false,
+  "compatibility": {
+    "platforms": ["darwin", "win32", "linux"],
+    "runtimes": { "node": ">=20.11.0" }
+  }
+}

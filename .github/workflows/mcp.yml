@@ -1,0 +1,53 @@
+# VFX SYNTECH — the MCP server (mcp/), checked on GitHub's machines.
+#
+# Every push that touches the MCP (or the effects it renders) runs:
+#   - the type check (npm run lint) and the unit + security tests (npm test)
+#   - npm audit on the MCP's production dependencies
+#   - `doctor`: a real headless render of one effect with the runner's Chrome
+# See docs/workflow/14-MCP.md.
+name: MCP server
+
+on:
+  push:
+    branches: [main, "claude/**"]
+    paths:
+      - "mcp/**"
+      - "public/effects/**"
+      - "src/lab/beatgrid.ts"
+      - ".claude-plugin/**"
+      - ".github/workflows/mcp.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: mcp-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Lint + tests + render check
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: mcp
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mcp/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      - run: npm audit --omit=dev --audit-level=high
+      - run: npm run build
+      - name: Real render with the runner's Chrome
+        run: node dist/index.js doctor
+        env:
+          VFX_SYNTECH_BROWSER_CHANNEL: chrome
+          VFX_SYNTECH_DATA_DIR: ${{ runner.temp }}/vfx-data
+          VFX_SYNTECH_OUTPUT_DIR: ${{ runner.temp }}/vfx-out

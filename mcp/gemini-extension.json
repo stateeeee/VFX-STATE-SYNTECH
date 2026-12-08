@@ -1,0 +1,27 @@
+{
+  "name": "vfx-syntech",
+  "version": "0.1.0",
+  "description": "VFX SYNTECH for Gemini CLI: preview and render the ten real music-video effects (VHS glitch, anamorphic grade, bokeh, tracker, quadtree...) on your footage.",
+  "contextFileName": "GEMINI.md",
+  "settings": [
+    {
+      "name": "Media folders",
+      "description": "Folders the server may read footage from, separated by commas. Leave empty for Movies, Videos, Pictures, Music (Desktop, Downloads and Documents only if you add them).",
+      "envVar": "VFX_SYNTECH_ROOTS",
+      "sensitive": false
+    },
+    {
+      "name": "Renders folder",
+      "description": "Where finished PNG / MP4 files are saved (default: ~/VFX-Syntech-Renders).",
+      "envVar": "VFX_SYNTECH_OUTPUT_DIR",
+      "sensitive": false
+    }
+  ],
+  "mcpServers": {
+    "vfx-syntech": {
+      "command": "node",
+      "args": ["${extensionPath}${/}bin${/}launch.mjs"],
+      "cwd": "${extensionPath}"
+    }
+  }
+}

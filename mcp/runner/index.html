@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<!-- VFX SYNTECH MCP — headless render runner. Loaded ONLY inside the MCP's own sandboxed Chromium, on a virtual
+     origin every request of which is answered from disk by the MCP (nothing reaches the network). It chains the
+     REAL effects (one iframe per node, public/effects/<id>/index.html) through their SynFx offline API, exactly
+     like the Lab's export (src/lab/offline.ts). -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' blob: data:; script-src 'self' 'unsafe-inline' 'unsafe-eval' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self' blob: data:; connect-src 'self' blob: data:; worker-src 'self' blob:; frame-src 'self'">
+<title>VFX SYNTECH MCP runner</title>
+<style>
+  html, body { margin: 0; background: #000; overflow: hidden; }
+  #nodes { position: absolute; inset: 0; }
+  #nodes iframe { position: absolute; left: 0; top: 0; width: 1280px; height: 800px; border: 0; }
+  #src { position: absolute; left: 0; top: 0; width: 64px; height: 36px; opacity: 0.01; }
+</style>
+</head>
+<body>
+<div id="nodes"></div>
+<video id="src" muted playsinline preload="auto"></video>
+<input id="in" type="file" multiple hidden>
+<script src="/effects/shared/syn-export.js"></script>
+<script src="/effects/shared/syn-still.js"></script>
+<script src="/runner/beatgrid.js"></script>
+<script src="/runner/runner.js"></script>
+</body>
+</html>

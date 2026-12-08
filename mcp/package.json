@@ -1,0 +1,43 @@
+{
+  "name": "vfx-syntech-mcp",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@modelcontextprotocol/server": "2.4.0",
+    "playwright-core": "1.63.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "22.19.1",
+    "tsx": "4.21.0",
+    "typescript": "5.8.3"
+  },
+  "description": "MCP server for VFX SYNTECH: drive the ten real audio/video-reactive effects from Claude, ChatGPT, Gemini and any MCP client",
+  "author": "State",
+  "license": "UNLICENSED",
+  "bin": {
+    "vfx-syntech-mcp": "dist/index.js"
+  },
+  "main": "dist/index.js",
+  "engines": {
+    "node": ">=20.11"
+  },
+  "files": [
+    "dist",
+    "bin",
+    "runner",
+    "catalog",
+    "skills",
+    "README.md",
+    "SECURITY.md"
+  ],
+  "scripts": {
+    "dev": "tsx src/index.ts",
+    "start": "node dist/index.js",
+    "build": "tsc -p tsconfig.build.json",
+    "lint": "tsc --noEmit -p tsconfig.json",
+    "test": "node --import tsx --test test/*.test.ts",
+    "catalog": "tsx scripts/gen-catalog.ts"
+  }
+}

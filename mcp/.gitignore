@@ -1,0 +1,9 @@
+# generated / installed
+node_modules/
+dist/
+build/
+.install.lock/
+# the packaged copy of the app's public/effects (made by scripts/pack.mjs; the repo uses ../public/effects)
+/effects/
+*.mcpb
+*.log

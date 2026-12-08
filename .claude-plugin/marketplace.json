@@ -1,0 +1,15 @@
+{
+  "name": "vfx-syntech",
+  "description": "VFX SYNTECH: real audio/video-reactive music-video effects for Claude.",
+  "owner": { "name": "State", "url": "https://github.com/stateeeee" },
+  "plugins": [
+    {
+      "name": "vfx-syntech",
+      "source": "./",
+      "description": "Preview and render the ten VFX SYNTECH effects on your footage (MCP server + director skill). First start installs dependencies automatically.",
+      "version": "0.1.0",
+      "category": "video",
+      "tags": ["vfx", "music-video", "trap", "glitch", "mcp"]
+    }
+  ]
+}

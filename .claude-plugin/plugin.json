@@ -1,0 +1,41 @@
+{
+  "name": "vfx-syntech",
+  "displayName": "VFX SYNTECH",
+  "version": "0.1.0",
+  "description": "Apply the ten real VFX SYNTECH effects (VHS/analog glitch, anamorphic cinema grade, bokeh, blob tracker, quadtree, point cloud, painting...) to music-video footage: preview, render PNG/MP4, beat-synced looks for trap, rap, drill and hyperpop.",
+  "author": { "name": "State" },
+  "homepage": "https://github.com/stateeeee/VFX-STATE-SYNTECH",
+  "repository": "https://github.com/stateeeee/VFX-STATE-SYNTECH",
+  "license": "UNLICENSED",
+  "keywords": ["vfx", "music-video", "video", "effects", "trap", "glitch", "mcp"],
+  "skills": ["./mcp/skills"],
+  "mcpServers": {
+    "vfx-syntech": {
+      "command": "node",
+      "args": ["${CLAUDE_PLUGIN_ROOT}/mcp/bin/launch.mjs"],
+      "env": {
+        "VFX_SYNTECH_ROOTS": "${user_config.media_folders}"
+      }
+    }
+  },
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/mcp/bin/launch.mjs\" --setup-background"
+          }
+        ]
+      }
+    ]
+  },
+  "userConfig": {
+    "media_folders": {
+      "type": "string",
+      "title": "Media folders (optional)",
+      "description": "Folders the server may read footage from, separated by commas (e.g. /Users/me/Movies,/Volumes/SSD/clips). Leave empty to use Movies, Videos, Pictures and Music (add Desktop, Downloads or Documents here only if you need them).",
+      "required": false
+    }
+  }
+}

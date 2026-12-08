@@ -31,6 +31,7 @@ done, what is next, and every decision made so far. Then follow
 | `11-EXPORT-STILLS-LAB.md` | Photo export PNG · JPEG · PDF (SynStill, real alpha, native size) + the Lab's offline frame-by-frame render (SynFx) |
 | `12-PREVIEW-QUALITY.md` | Live preview like Premiere "Auto": screen-resolution canvas (never above the source), video uploaded only on new frames, 120/144 Hz cap, Lab at the source fps (SynView) |
 | `13-EXPORT-PANEL.md` | One EXPORT panel everywhere (QUALITY 0–100 · FOTO · VIDEO), true-alpha PNG (SynFx.matte, A = max(M,U)), MP4 from a photo, REC SCREEN, synced LEDs |
+| `14-MCP.md` | **The MCP server** (`mcp/`): the real effects as tools for Claude / ChatGPT / Gemini / Cursor / Codex, local (stdio) + remote (HTTP + OAuth 2.1), plugin / .mcpb / Docker; threat model in `mcp/SECURITY.md` |
 | `DESKTOP.md` | The double-click desktop app (Electron): how it is built, tested, delivered |
 
 ## Commands
@@ -82,6 +83,8 @@ src/engine/VideoAnalyzer.ts     ★ STUB — motion / brightness signals
 src/engine/ParamBus (params.ts) ★ partial — base + modulation routing
 src/engine/PersonMask.ts        ★ STUB — MediaPipe selfie segmentation service
 src/effects-registry.ts         ModuleId → iframe src mapping
+mcp/                            The MCP server: own package (npm ci / lint / test inside mcp/), headless render of the real effects — 14-MCP.md
+.claude-plugin/                 Claude Code plugin + marketplace (skill + MCP server from mcp/)
 public/effects/<id>/index.html  The 10 standalone effect apps (SOURCE OF TRUTH for effect look)
 public/effects/shared/          syn-chrome.css/.js — Bokeh's chrome + day theme, shared by all 10 (§5.1); syn-extras.js — work timer + timeline;
                                 syn-lab.js — the Lab chain link (window.SynLab, §5.2);

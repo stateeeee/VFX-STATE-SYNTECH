@@ -29,6 +29,41 @@ lighting, frame cost and the platform traps, harness playbook, open items).
 
 ## Next step
 
+**SESSIONE 2026-12-08 — MCP DI VFX SYNTECH (Claude, ChatGPT, Gemini, Cursor, Codex). FATTO.**
+Operatore: *"Vorrei creare un MCP che davvero posso collegare a Claude, così da non farti neanche usare la mia app o non
+dover neanche installare l'app … Deve essere sicuro a prova di hacker perché potrebbe potenzialmente uscire sul mercato …
+Quando è finito, pusha su main."* Scelte dell'operatore: locale **e** online pronto, OAuth integrato, 3 dipendenze approvate
+(`@modelcontextprotocol/server`, `zod`, `playwright-core`, solo dentro `mcp/`), nessun'altra modifica all'app.
+Orchestrazione: regista (motore + server stdio + test di sicurezza), `syn-architect` Opus (HTTP + OAuth 2.1 + upload),
+`syn-builder` Sonnet ×2 (catalogo + `analyze_audio`; skill, plugin, .mcpb, Gemini, Docker, README), revisione Opus (`syn-reviewer`).
+Tutto in `docs/workflow/14-MCP.md`; modello di minaccia in `mcp/SECURITY.md`.
+- **Come funziona:** `mcp/` è un pacchetto a sé. Apre i 10 effetti VERI (`public/effects`, non toccati) in Chromium headless
+  su un'origine virtuale che non esiste in rete (ogni altra richiesta bloccata), li concatena con `SynLab`/`SynFx` come il Lab
+  ed esporta con `SynExport` (MP4) e `SynStill` (PNG con alpha vera / JPEG / PDF). Stesso look dell'app per costruzione.
+- **14 strumenti:** list_effects, get_effect, list_media, analyze_audio (BPM + sezioni col beatgrid dell'app), preview_frame
+  (immagine in chat), render_image, render_video (job in background, audio originale, anche foto → MP4), get_job/list_jobs/
+  cancel_job, preset ×4; + `create_upload_link` in remoto. Risorse `syntech://guide`, `syntech://effects/{id}`; 2 prompt.
+- **Distribuzione:** plugin Claude Code (`.claude-plugin/`, con la skill "regista" + 15 ricette di look), estensione Claude
+  Desktop `.mcpb` (`node mcp/scripts/pack.mjs`), estensione Gemini CLI, Cursor/Codex via config, Docker per claude.ai/ChatGPT.
+  Il launcher `mcp/bin/launch.mjs` installa da solo le dipendenze al primo avvio (`npm ci --ignore-scripts`).
+- **Sicurezza:** l'AI chiamante è trattata come ostile. Locale: lettura solo nelle cartelle consentite (default Movies, Videos,
+  Pictures, Music — Scrivania/Download/Documenti esclusi apposta), realpath, niente file nascosti, tipo dai byte, nessuna
+  sovrascrittura (O_EXCL|O_NOFOLLOW), nessun "oracolo" sull'esistenza dei file. Remoto: OAuth 2.1 (PKCE S256, DCR, CIMD con
+  fetch anti-SSRF, rotazione e revoca), passphrase del proprietario o inviti (`invite create`), utenti isolati, upload con link
+  monouso, download firmati, limiti di frequenza, header rigidi, segreti solo come hash, log oscurati.
+- **Verificato:** 47 test (43 ok, 4 saltati di proposito), `npm audit` 0, lint `mcp` e app puliti; prova reale via MCP:
+  anteprima 0,6 s, PNG trasparente 1920×1440, MP4 1080p con audio, clip da **397 MB** renderizzata; pagine OAuth/upload in
+  Chrome vero; `.mcpb` impacchettato e avviato; `claude plugin validate .` ok. CI nuova: `.github/workflows/mcp.yml`.
+- **Revisione Opus:** primo giro FAIL — (1) un test non aggiornato; (2) i file oltre ~75 MB facevano crashare la pagina
+  (passavano interi dal protocollo DevTools) → ora `setInputFiles` con il percorso, letti dal disco senza copia. Più: tag
+  della passphrase derivato da scrypt, `…_PASSPHRASE_FILE`, quota upload contando i byte in arrivo, cartelle di default
+  ristrette, chiavi dei preset controllate sul catalogo, race nel rinnovo dei token, pulizia dei job per utente.
+  Secondo giro: **PASS** (bug confermati risolti, clip da 397 MB provata anche dal revisore). Dopo il PASS: uscita del
+  server con tetto di 5 s se Chromium si blocca. **Open item (rischio basso):** con più upload in parallelo dello stesso
+  utente la quota di byte può essere superata al massimo della dimensione degli upload finiti nel frattempo.
+- **Non verificato qui:** build Docker (niente daemon), launcher su Windows, installazioni reali in Claude Desktop / claude.ai /
+  ChatGPT / Cursor / Codex. **Prossimo passo:** provarle sul Mac dell'operatore e mettere online l'immagine dietro TLS.
+
 **SESSIONE 2026-12-07 (2° giro) — BRAIN GRAPH PIÙ LENTO, LOGO GEMINI ORIGINALE, "READ" DELL'ART DIRECTOR COME MESSAGGIO. FATTO.**
 Operatore: *"I video … del brain graph sono troppo veloci … fammi vedere la velocità base … la scritta che cambia colore deve
 tornare alla velocità di prima … la pulsazione deve essere uguale a quella di prima a livello di range … passava molto più tempo

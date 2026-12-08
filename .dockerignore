@@ -1,0 +1,34 @@
+# Docker build context = repo root (docker build -f mcp/Dockerfile .). Keep it small and free of secrets.
+.git
+.github
+**/node_modules
+**/dist
+**/build
+dist-desktop
+release
+coverage
+__SCRATCH__
+Riccardo
+tools/frame/out
+.env
+.env.*
+!.env.example
+*.log
+.DS_Store
+**/.DS_Store
+# the app's own sources are not needed by the MCP image (only public/effects and mcp/ are)
+src
+server.ts
+ai-provider.ts
+ai-roles.ts
+desktop
+docs
+assets
+*.md
+!mcp/**/*.md
+mcp/test
+mcp/scripts
+mcp/mcpb
+mcp/docs
+mcp/effects
+mcp/.install.lock
