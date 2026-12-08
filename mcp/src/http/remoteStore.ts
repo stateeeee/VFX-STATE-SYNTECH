@@ -8,7 +8,7 @@
  * ownerKey = first 16 hex of sha256(owner): an owner never names a directory, and never reaches another owner's.
  * IDs are 18 random bytes, base64url (24 chars), checked against a strict regex BEFORE any path is built.
  * Everything expires after 24 h (hourly sweeper). Renders are downloaded through HMAC-signed, expiring URLs
- * (/files/<id>?exp=&sig=) — the signature is the capability; an index id → file is kept in memory.
+ * (/files/<id>/<exp>/<sig>/<name>) — the signature is the capability; an index id → file is kept in memory.
  */
 import crypto from 'node:crypto';
 import fsp from 'node:fs/promises';
@@ -82,7 +82,14 @@ export class RemoteMediaStore implements MediaStore {
   private index = new Map<string, string>();
   private timer: NodeJS.Timeout | null = null;
 
-  constructor(private cfg: Config, private secret: Buffer) {
+  /** global byte budget over uploads + renders */
+  readonly maxDiskBytes: number;
+  /** per-guest byte quota over renders (the owner is unlimited) */
+  readonly guestRenderBytes: number;
+
+  constructor(private cfg: Config, private secret: Buffer, budget: { maxDiskBytes?: number; guestRenderBytes?: number } = {}) {
+    this.maxDiskBytes = budget.maxDiskBytes ?? 20 * 1024 ** 3;
+    this.guestRenderBytes = budget.guestRenderBytes ?? 2 * 1024 ** 3;
     this.uploadsDir = path.join(cfg.dataDir, 'uploads');
     this.rendersDir = path.join(cfg.dataDir, 'renders');
   }
@@ -107,9 +114,11 @@ export class RemoteMediaStore implements MediaStore {
     return hmac(this.secret, `${id}.${exp}`);
   }
 
-  signedUrl(id: string, expiresMs: number): { url: string; exp: number } {
+  signedUrl(id: string, expiresMs: number, name = 'render'): { url: string; exp: number } {
     const exp = Math.floor(Math.min(expiresMs, Date.now() + URL_TTL_S * 1000) / 1000);
-    return { url: `${this.cfg.http.publicUrl}/files/${id}?exp=${exp}&sig=${this.sign(id, exp)}`, exp };
+    /* exp + signature travel in the PATH (query strings land in proxy access logs); the trailing name is cosmetic */
+    const tail = encodeURIComponent(name.replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 80) || 'render');
+    return { url: `${this.cfg.http.publicUrl}/files/${id}/${exp}/${this.sign(id, exp)}/${tail}`, exp };
   }
 
   /** Verifies a download request; returns the file path + meta, or null (the caller answers 403/404). */
@@ -174,6 +183,11 @@ export class RemoteMediaStore implements MediaStore {
     const dir = this.ownerDir('renders', owner);
     await fsp.mkdir(dir, { recursive: true, mode: 0o700 });
     await this.enforceCount(dir, MAX_RENDERS_PER_OWNER - 1);
+    const size = (await fsp.lstat(tmpFile)).size;
+    if (owner !== 'owner' && (await this.dirBytes(dir)) + size > this.guestRenderBytes) {
+      throw new PathDenied(`Your render storage is full (${Math.round(this.guestRenderBytes / 1048576)} MB). Renders are deleted 24 hours after they are made.`);
+    }
+    if ((await this.diskUsed()) + size > this.maxDiskBytes) throw new PathDenied('The server storage is full. Try again later.');
     const id = randomId(18);
     const dest = path.join(dir, `${id}.${ext}`);
     await createExclusive(dest);
@@ -190,7 +204,7 @@ export class RemoteMediaStore implements MediaStore {
       throw e;
     }
     this.index.set(id, dest);
-    const { url } = this.signedUrl(id, meta.expires);
+    const { url } = this.signedUrl(id, meta.expires, name);
     return { id, url, expiresAt: new Date(Math.min(meta.expires, Date.now() + URL_TTL_S * 1000)).toISOString(), uri: url /* the signed https link itself: clients open it directly (an MP4 inlined as a base64 resource would be far too big) */, mime: meta.mime, bytes, name };
   }
 
@@ -216,10 +230,32 @@ export class RemoteMediaStore implements MediaStore {
     if (!ID_RE.test(id)) return null;
     const meta = await readMeta(path.join(this.ownerDir('renders', owner), `${id}.json`));
     if (!meta || meta.expires < Date.now()) return null;
-    return this.signedUrl(id, meta.expires).url;
+    return this.signedUrl(id, meta.expires, meta.name).url;
   }
 
   /* ---------------- uploads ---------------- */
+
+  /** Total bytes of the regular files directly in `dir` (partial uploads included). */
+  async dirBytes(dir: string): Promise<number> {
+    let names: string[] = [];
+    try { names = await fsp.readdir(dir); } catch { return 0; }
+    let total = 0;
+    for (const n of names) {
+      try { const st = await fsp.lstat(path.join(dir, n)); if (st.isFile()) total += st.size; } catch { /* gone */ }
+    }
+    return total;
+  }
+
+  /** Bytes on disk under uploads/ + renders/ (all owners): the global budget's current usage. */
+  async diskUsed(): Promise<number> {
+    let total = 0;
+    for (const root of [this.uploadsDir, this.rendersDir]) {
+      let owners: string[] = [];
+      try { owners = await fsp.readdir(root); } catch { continue; }
+      for (const o of owners) if (/^[0-9a-f]{16}$/.test(o)) total += await this.dirBytes(path.join(root, o));
+    }
+    return total;
+  }
 
   /** Bytes + count an owner currently keeps in uploads (quota check). */
   async uploadUsage(owner: string): Promise<{ count: number; bytes: number }> {

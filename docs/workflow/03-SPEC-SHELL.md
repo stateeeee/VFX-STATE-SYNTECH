@@ -10,6 +10,17 @@ code differs, THIS SPEC WINS. Anything not covered here: keep current behavior.
   Next to the day/night toggle: the hero fullscreen button (YouTube-style
   corner icons); in fullscreen a matching exit button sits bottom-right of the
   hero, Esc also exits.
+  Next to fullscreen: the **MCP** label (2026-12-08, same colour and size as
+  the two icons, uppercase, `data-testid="top-mcp"`). It opens the MCP guide
+  (`src/components/McpGuide.tsx`): a black dialog with white text in BOTH
+  themes — 1 the server link with one-click Copy, 2 the steps for every AI all
+  visible at once, no tabs (Claude first and once: website + phone + desktop
+  app share one connector; then ChatGPT, Gemini, Claude Code, Cursor, VS Code)
+  with the things to click shown as chips, 3 the personal access code the buyer
+  receives with the app (no free trial), 4 how to use it.
+  The link is `MCP_SERVER_URL` in `src/mcp-config.ts` (one place; only an
+  https URL counts): empty = "Coming soon" and the URL copy buttons disabled.
+  Esc / ✕ / backdrop close it. Check: `tools/verify/verify-mcp-guide.cjs`.
 - **Node graph** (NodalComposition): click selects an effect node, Delete /
   Backspace removes it, Esc / click elsewhere deselects, double-click opens the
   Lab, the ✕ still removes.

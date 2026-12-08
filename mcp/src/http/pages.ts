@@ -51,7 +51,7 @@ ${v.error ? `<p class="err" role="alert">${esc(v.error)}</p>` : ''}
 <form method="post" action="/oauth/authorize" autocomplete="off">
 <input type="hidden" name="pid" value="${esc(v.pid)}">
 <input type="hidden" name="csrf" value="${esc(v.csrf)}">
-<label for="secret">Owner passphrase or invite code</label>
+<label for="secret">Owner passphrase or access code</label>
 <input id="secret" name="secret" type="password" required maxlength="512" autofocus autocomplete="current-password">
 <div class="row"><button type="submit" name="action" value="deny">Deny</button><button class="primary" type="submit" name="action" value="allow">Allow</button></div>
 </form>`;

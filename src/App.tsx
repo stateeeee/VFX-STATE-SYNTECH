@@ -24,6 +24,7 @@ import EffectHost, { EffectHostHandle } from './components/EffectHost';
 import ChainLab from './components/ChainLab';
 import { presetChain, readPresets } from './lab/presets';
 import StatePet from './components/StatePet';
+import McpGuide from './components/McpGuide';
 import AiDirector, { CompSource, GeminiMode, GeminiStatus } from './components/AiDirector';
 import NodalComposition, { CompEffect, EFFECT_META, WireMap } from './components/NodalComposition';
 import AudioMeter, { capturedSource, engineSource, heroSource, type MeterSource } from './components/AudioMeter';
@@ -268,6 +269,7 @@ export default function App() {
   // icon stays honest when the browser (not the button) leaves fullscreen.
   const heroRef = useRef<HTMLDivElement | null>(null);
   const [isHeroFullscreen, setIsHeroFullscreen] = useState(false);
+  const [mcpOpen, setMcpOpen] = useState(false);
   useEffect(() => {
     const sync = () => {
       const d = document as FsDoc;
@@ -1013,6 +1015,18 @@ export default function App() {
             >
               <FullscreenIcon exit={isHeroFullscreen} className="w-[22px] h-[22px] -m-[4px]" />
             </button>
+
+            {/* MCP: opens the setup guide to connect the app's effects to an AI */}
+            <button
+              type="button"
+              title="Connect VFX SYNTECH to your AI (MCP)"
+              aria-haspopup="dialog"
+              data-testid="top-mcp"
+              onClick={() => setMcpOpen(true)}
+              className={`px-1.5 py-1.5 rounded-md transition-colors cursor-pointer font-sans text-[12px] leading-[14px] font-bold uppercase tracking-wider ${isDayMode ? 'text-neutral-500 hover:text-black' : 'text-neutral-400 hover:text-white'}`}
+            >
+              MCP
+            </button>
           </div>
         </div>
 
@@ -1444,6 +1458,7 @@ export default function App() {
           </PanelGroup>
         </div>
       </div>
+      {mcpOpen && <McpGuide onClose={() => setMcpOpen(false)} />}
     </div>
   );
 }

@@ -27,16 +27,54 @@ import type { EffectId } from '../catalog/effects.js';
 export const ORIGIN = 'https://engine.vfx-syntech.invalid';
 
 export type ParamValue = number | boolean | string;
-export interface ChainNode { effect: EffectId; params?: Record<string, ParamValue> }
+/** at `at` seconds these params are set and stay until another cue changes them (baseline = the node's params) */
+export interface Cue { at: number; params: Record<string, ParamValue> }
+/** one link of the chain; from / to / fade / cues = MCP v2 (time windows + the Lab's cue timeline) */
+export interface ChainNode {
+  effect: EffectId;
+  params?: Record<string, ParamValue>;
+  /** seconds: the node is ACTIVE for from <= t < to, bypassed outside (default 0 … end of the media) */
+  from?: number;
+  to?: number;
+  /** 0..5 s cross-fade in at `from` (> 0) and out at a `to` before the end */
+  fade?: number;
+  cues?: Cue[];
+}
 export interface ParamReport { key: string; value?: number; note?: string; reason?: string }
-export interface NodeReport { id: EffectId; applied: ParamReport[]; rejected: ParamReport[] }
+export interface CueReport { at: number; applied: ParamReport[]; rejected: ParamReport[] }
+export interface NodeReport { id: EffectId; applied: ParamReport[]; rejected: ParamReport[]; cues?: CueReport[] }
 export interface Progress { phase: string; done: number; total: number }
+/** output framing for the runner: aspect = W/H (null = the source's own), fit crop | bars, focus 0..1 */
+export interface Framing { aspect: number | null; fit: 'crop' | 'bars'; fx: number; fy: number }
 
-export interface PreviewResult { dataUrl: string; width: number; height: number; sourceWidth: number; sourceHeight: number; duration: number }
-export interface StillResult { format: string; width: number; height: number; alpha: boolean; bytes: number; seconds: number }
+export interface ProbeResult {
+  kind: 'image' | 'video' | 'audio';
+  width?: number; height?: number; duration: number; fps?: number; num?: number; den?: number; frames?: number;
+  fpsSource?: string; hasAudio: boolean | null;
+}
+export interface PreviewResult {
+  dataUrl: string; width: number; height: number; sourceWidth: number; sourceHeight: number; duration: number;
+  /** the media time the frame was taken at (a video's middle when none was given) */
+  time: number;
+  /** per node: 1 = active, 0 = bypassed (outside its window), in between = cross-fading */
+  active: number[];
+}
+export interface SheetResult { dataUrl: string; width: number; height: number; times: number[]; sourceWidth: number; sourceHeight: number; duration?: number }
+export interface ImageStats { mean_luma: number; clipped_pct: number; crushed_pct: number }
+export interface CheckResult {
+  dataUrl: string; width: number; height: number; time: number; duration: number; sourceWidth: number; sourceHeight: number;
+  active: number[]; cropArea: number;
+  /** mean_abs_diff: mean |out - src| per channel (0..255); changed_pct: % of pixels whose largest channel difference is
+   *  over 24/255 (a thin overlay moves few pixels a lot: a low mean, a real share here); max_diff: the largest one */
+  stats: { source: ImageStats; output: ImageStats; mean_abs_diff: number | null; changed_pct?: number | null; max_diff?: number | null };
+  full: { frameMs: number; width: number; height: number; chainWidth: number; chainHeight: number } | null;
+}
+export interface StillResult { format: string; width: number; height: number; alpha: boolean; bytes: number; seconds: number; time?: number; active?: number[] }
 export interface VideoResult {
   codec?: string; audioCodec?: string; width?: number; height?: number; fps?: number; frames?: number; bytes?: number;
   seconds?: number; renderFps?: number; warnings?: string[]; error?: string; stopped?: boolean; colour?: string;
+  /** the source's length (video: the element's duration; photo: the requested seconds) and the frames it should give */
+  sourceDuration?: number; expectedFrames?: number; watermark?: boolean;
 }
 
 const MIME: Record<string, string> = {
@@ -56,44 +94,97 @@ function sandboxOn(cfg: Config): boolean {
   return !(process.platform === 'linux' && typeof process.getuid === 'function' && process.getuid() === 0);
 }
 
+/** the engine said no right away (queue full, one task per owner, waited too long): the caller should retry later */
+export class EngineBusy extends Error {}
+/** the job ran past its time limit and was stopped */
+export class EngineTimeout extends Error {}
+/** an MP4 render that failed; `encoded` = frames handed to the encoder before it failed */
+export class RenderFailure extends Error {
+  constructor(message: string, readonly encoded: number) { super(message); }
+}
+
+/** owners served first when the engine is contended (the stdio user and the HTTP owner; guests after them) */
+export function priorityOf(owner: string | undefined): number {
+  return owner === 'local' || owner === 'owner' ? 0 : 1;
+}
+
+/** at most this many tasks wait for a slot; more get EngineBusy at once (audit: an unbounded FIFO piled up work) */
+export const MAX_WAITING = 8;
+/** an interactive task (a tool call) waits at most this long for a slot */
+const MAX_WAIT_MS = 150_000;
+/** slots of the light lane (probes: a page and a <video>, no effect loaded) */
+const LIGHT_SLOTS = 2;
+
+interface Waiter { prio: number; go: () => void }
+
+/** counting semaphore with a bounded, prioritised wait list; a released slot is HANDED to the next waiter */
 class Semaphore {
-  private queue: (() => void)[] = [];
+  private queue: Waiter[] = [];
   private active = 0;
   constructor(private max: number) {}
   get waiting() { return this.queue.length; }
-  async acquire(signal?: AbortSignal): Promise<() => void> {
-    if (signal?.aborted) throw new Error('cancelled');
-    if (this.active < this.max) { this.active++; return () => this.release(); }
+  get busy() { return this.active >= this.max; }
+  async acquire(o: { signal?: AbortSignal; prio?: number; maxWaiting?: number; maxWaitMs?: number } = {}): Promise<() => void> {
+    if (o.signal?.aborted) throw new Error('cancelled');
+    if (this.active < this.max && !this.queue.length) { this.active++; return this.releaser(); }
+    if (o.maxWaiting !== undefined && this.queue.length >= o.maxWaiting) throw new EngineBusy(busyMessage(this.queue.length));
     await new Promise<void>((resolve, reject) => {
-      const go = () => { signal?.removeEventListener('abort', onAbort); resolve(); };
-      const onAbort = () => { this.queue = this.queue.filter((f) => f !== go); reject(new Error('cancelled while waiting')); };
-      this.queue.push(go);
-      signal?.addEventListener('abort', onAbort, { once: true });
+      let timer: NodeJS.Timeout | undefined;
+      const w: Waiter = { prio: o.prio ?? 1, go: () => { cleanup(); resolve(); } };
+      const drop = () => { this.queue = this.queue.filter((x) => x !== w); };
+      const onAbort = () => { drop(); cleanup(); reject(new Error('cancelled while waiting')); };
+      const cleanup = () => { o.signal?.removeEventListener('abort', onAbort); if (timer) clearTimeout(timer); };
+      /* after every waiter of the same or a higher priority (FIFO within a priority) */
+      let at = this.queue.length;
+      while (at > 0 && this.queue[at - 1]!.prio > w.prio) at--;
+      this.queue.splice(at, 0, w);
+      o.signal?.addEventListener('abort', onAbort, { once: true });
+      if (o.maxWaitMs) timer = setTimeout(() => { drop(); cleanup(); reject(new EngineBusy(busyMessage(this.queue.length + 1))); }, o.maxWaitMs);
     });
-    this.active++;
-    return () => this.release();
+    return this.releaser(); /* the slot was handed over: active already counts it */
+  }
+  private releaser(): () => void {
+    let done = false;
+    return () => { if (!done) { done = true; this.release(); } };
   }
   private release() {
-    this.active--;
     const next = this.queue.shift();
-    if (next) next();
+    if (next) next.go(); else this.active--;
   }
+}
+
+function busyMessage(waiting: number): string {
+  const s = Math.min(120, Math.max(10, waiting * 15));
+  return `the render engine is busy, retry in ${s} s`;
 }
 
 export class RenderEngine {
   private browser: Browser | null = null;
   private launching: Promise<Browser> | null = null;
   private idleTimer: NodeJS.Timeout | null = null;
+  /** the RENDER lane: background render_video jobs (VFX_SYNTECH_MAX_JOBS) */
   private readonly sem: Semaphore;
+  /** the INTERACTIVE lane: tool calls waiting for their answer (previews, inspect, variants, check, stills;
+   *  VFX_SYNTECH_MAX_INTERACTIVE). A long render never holds one of these slots, so one customer's 4-hour render
+   *  cannot starve everyone's previews (review 2026-12-08). Own bounded, prioritised wait list. */
+  private readonly interactiveSem: Semaphore;
+  /** short, cheap jobs (the up-front probe of render_video) never queue behind a long render */
+  private readonly lightSem = new Semaphore(LIGHT_SLOTS);
+  /** owners with an interactive task queued or running */
+  private readonly interactive = new Set<string>();
   private running = 0;
   readonly tmpDir: string;
 
   constructor(private cfg: Config) {
     this.sem = new Semaphore(cfg.limits.maxConcurrentJobs);
+    this.interactiveSem = new Semaphore(cfg.limits.maxInteractiveJobs);
     this.tmpDir = path.join(cfg.dataDir, 'tmp');
   }
 
   get queueLength(): number { return this.sem.waiting; }
+
+  /** the most browser contexts this engine ever has open at once: render lane + interactive lane + light lane */
+  get maxContexts(): number { return this.cfg.limits.maxConcurrentJobs + this.cfg.limits.maxInteractiveJobs + LIGHT_SLOTS; }
 
   private async launch(): Promise<Browser> {
     if (this.browser?.isConnected()) return this.browser;
@@ -152,9 +243,36 @@ export class RenderEngine {
     if (b) await b.close().catch(() => {});
   }
 
-  /** Runs `fn` with a fresh, locked-down job page. Concurrency-limited, time-limited, always cleaned up. */
-  async run<T>(fn: (job: EngineJob) => Promise<T>, opts: { signal?: AbortSignal; timeoutMs?: number } = {}): Promise<T> {
-    const release = await this.sem.acquire(opts.signal);
+  /** Throws EngineBusy when no more work can be queued (render_video asks BEFORE reserving a quota-limited render). */
+  assertCapacity(): void {
+    if (this.sem.busy && this.sem.waiting >= MAX_WAITING) throw new EngineBusy(busyMessage(this.sem.waiting));
+  }
+
+  /** Runs `fn` with a fresh, locked-down job page. Concurrency-limited, time-limited, always cleaned up.
+   *  Three lanes, so the browser contexts open at once are bounded by maxContexts:
+   *  light: a short job that loads no effect (probe) — its own small lane, so it never waits for a long render.
+   *  interactive: a tool call waiting for its answer — the INTERACTIVE lane (never occupied by a render), at most ONE
+   *  per owner at a time, a bounded wait list and a bounded wait; `signal` (the MCP request's) drops it from the
+   *  queue, or stops it, when the caller goes away.
+   *  otherwise: the RENDER lane (render_video's background jobs, doctor).
+   *  owner: who it is for (priority: the local user and the HTTP owner first, in every lane). */
+  async run<T>(fn: (job: EngineJob) => Promise<T>, opts: { signal?: AbortSignal; timeoutMs?: number; light?: boolean; owner?: string; interactive?: boolean } = {}): Promise<T> {
+    const gate = opts.interactive && opts.owner !== undefined ? opts.owner : null;
+    if (gate !== null) {
+      if (this.interactive.has(gate)) throw new EngineBusy('busy: one preview at a time, retry in a few seconds');
+      this.interactive.add(gate);
+    }
+    let release: () => void;
+    try {
+      const lane = opts.light ? this.lightSem : opts.interactive ? this.interactiveSem : this.sem;
+      release = await lane.acquire({
+        signal: opts.signal, prio: priorityOf(opts.owner),
+        ...(opts.interactive ? { maxWaiting: MAX_WAITING, maxWaitMs: MAX_WAIT_MS } : {}),
+      });
+    } catch (e) {
+      if (gate !== null) this.interactive.delete(gate);
+      throw e;
+    }
     this.running++;
     let ctx: BrowserContext | null = null;
     let timer: NodeJS.Timeout | null = null;
@@ -173,7 +291,7 @@ export class RenderEngine {
       await job.open();
       const timeoutMs = opts.timeoutMs ?? this.cfg.limits.jobTimeoutMs;
       const stop = new Promise<never>((_, reject) => {
-        timer = setTimeout(() => { job?.abort(); reject(new Error(`the render took longer than the limit (${Math.round(timeoutMs / 60000)} min) and was stopped`)); }, timeoutMs);
+        timer = setTimeout(() => { job?.abort(); reject(new EngineTimeout(`the render took longer than the limit (${Math.round(timeoutMs / 60000)} min) and was stopped`)); }, timeoutMs);
         opts.signal?.addEventListener('abort', () => { onAbort(); reject(new Error('cancelled')); }, { once: true });
       });
       stop.catch(() => {});
@@ -184,6 +302,7 @@ export class RenderEngine {
       if (ctx) await ctx.close().catch(() => {});
       this.running--;
       release();
+      if (gate !== null) this.interactive.delete(gate);
       this.armIdle();
     }
   }
@@ -191,6 +310,8 @@ export class RenderEngine {
 
 export class EngineJob {
   private page!: Page;
+  /** frames handed to the encoder by the current / last MP4 render (as last seen) */
+  encoded = 0;
   private files: string[] = [];
   private attached = 0;
   private temps: string[] = [];
@@ -268,7 +389,11 @@ export class EngineJob {
   }
 
   async load(chain: ChainNode[]): Promise<NodeReport[]> {
-    const spec = chain.map((n) => ({ id: n.effect, params: n.params ?? {} }));
+    const spec = chain.map((n) => ({
+      id: n.effect, params: n.params ?? {},
+      ...(n.from !== undefined ? { from: n.from } : {}), ...(n.to !== undefined ? { to: n.to } : {}),
+      ...(n.fade !== undefined ? { fade: n.fade } : {}), ...(n.cues?.length ? { cues: n.cues } : {}),
+    }));
     return this.page.evaluate((s) => (window as any).MCPRunner.load(s), spec) as Promise<NodeReport[]>;
   }
 
@@ -276,9 +401,37 @@ export class EngineJob {
     return this.page.evaluate((i) => (window as any).MCPRunner.params(i), id) as Promise<unknown[]>;
   }
 
-  async preview(o: { input: string; kind: string; time: number; maxSide: number }): Promise<PreviewResult> {
+  /** time: seconds into a video (null = the middle); frame: output framing (null = the source's own).
+   *  A VIDEO is previewed like the MP4 renders it: Lab mode, warmed up on the frames just before `time`.
+   *  audio: the video's own soundtrack may drive the effects (false when it is too long to decode — musicSkip);
+   *  audioMaxSeconds: the runner re-checks the element's duration against it. watermark: drawn last (video, coded). */
+  async preview(o: {
+    input: string; kind: string; time: number | null; maxSide: number; frame?: Framing | null;
+    audio?: boolean; audioMaxSeconds?: number; watermark?: boolean;
+  }): Promise<PreviewResult> {
     await this.attachInputs();
     return this.page.evaluate((x) => (window as any).MCPRunner.preview(x), o) as Promise<PreviewResult>;
+  }
+
+  /** size / duration / frame rate / frame count / soundtrack of an input; nothing rendered */
+  async probe(o: { input: string; kind: string }): Promise<ProbeResult> {
+    await this.attachInputs();
+    return this.page.evaluate((x) => (window as any).MCPRunner.probe(x), o) as Promise<ProbeResult>;
+  }
+
+  /** contact sheet of a video (N labelled frames) or the photo itself, as one JPEG */
+  async sheet(o: { input: string; kind: string; frames: number; sheetWidth: number }): Promise<SheetResult> {
+    await this.attachInputs();
+    return this.page.evaluate((x) => (window as any).MCPRunner.sheet(x), o) as Promise<SheetResult>;
+  }
+
+  /** SOURCE | OUTPUT at `time` + image statistics (+ one timed full-size frame when timing) */
+  async check(o: {
+    input: string; kind: string; time: number | null; maxSide: number; frame: Framing | null; timing: boolean;
+    audioInput?: string; fps?: number; seconds?: number; watermark?: boolean; audio?: boolean; audioMaxSeconds?: number;
+  }): Promise<CheckResult> {
+    await this.attachInputs();
+    return this.page.evaluate((x) => (window as any).MCPRunner.check(x), o) as Promise<CheckResult>;
   }
 
   /** beat grid of the input's soundtrack (BPM, beats, bars, energy sections) */
@@ -289,7 +442,9 @@ export class EngineJob {
 
   async progress(): Promise<Progress> {
     try {
-      return await this.page.evaluate(() => (window as any).MCPRunner.progress()) as Progress;
+      const p = await this.page.evaluate(() => (window as any).MCPRunner.progress()) as Progress & { encoded?: number };
+      if (typeof p.encoded === 'number' && p.encoded > this.encoded) this.encoded = p.encoded;
+      return { phase: p.phase, done: p.done, total: p.total };
     } catch {
       return { phase: 'unknown', done: 0, total: 0 };
     }
@@ -318,7 +473,7 @@ export class EngineJob {
     return { result, file };
   }
 
-  async still(o: { input: string; kind: string; format: string; quality: number; time: number }): Promise<{ result: StillResult; file: string }> {
+  async still(o: { input: string; kind: string; format: string; quality: number; time: number; frame?: Framing | null; watermark?: boolean }): Promise<{ result: StillResult; file: string }> {
     const r = await this.withDownload(
       () => this.page.evaluate((x) => (window as any).MCPRunner.still(x), o) as Promise<StillResult>,
       () => false,
@@ -328,21 +483,38 @@ export class EngineJob {
   }
 
   private async mp4(fn: string, o: object): Promise<{ result: VideoResult; file: string }> {
-    const r = await this.withDownload(
-      () => this.page.evaluate(([f, x]) => (window as any).MCPRunner[f as string](x), [fn, o] as const) as Promise<VideoResult>,
-      (res) => !!res.error || !!res.stopped,
-    );
-    if (r.result.error) throw new Error(r.result.error);
-    if (r.result.stopped || !r.file) throw new Error('the render was stopped');
-    return { result: r.result, file: r.file };
+    this.encoded = 0;
+    /* keep `encoded` fresh (the refund rule needs it even if the page dies mid-render) */
+    const tick = setInterval(() => { void this.progress(); }, 1000);
+    tick.unref();
+    try {
+      const r = await this.withDownload(
+        () => this.page.evaluate(([f, x]) => (window as any).MCPRunner[f as string](x), [fn, o] as const) as Promise<VideoResult & { encoded?: number }>,
+        (res) => !!res.error || !!res.stopped,
+      );
+      if (typeof r.result.encoded === 'number') this.encoded = Math.max(this.encoded, r.result.encoded);
+      if (r.result.error) throw new RenderFailure(r.result.error, this.encoded);
+      if (r.result.stopped || !r.file) throw new Error('the render was stopped');
+      return { result: r.result, file: r.file };
+    } finally {
+      clearInterval(tick);
+    }
   }
 
-  video(o: { input: string; audioInput?: string; audio: boolean; quality: number; maxSeconds: number }) {
+  video(o: { input: string; audioInput?: string; audio: boolean; quality: number; maxSeconds: number; frame?: Framing | null; watermark?: boolean }) {
     return this.mp4('video', o);
   }
 
-  photoVideo(o: { input: string; audioInput?: string; seconds: number; fps: number; quality: number }) {
+  photoVideo(o: { input: string; audioInput?: string; seconds: number; fps: number; quality: number; frame?: Framing | null; watermark?: boolean }) {
     return this.mp4('photoVideo', o);
+  }
+
+  /** writes bytes (e.g. a preview JPEG) to a private temp file of this job, deleted when the job ends */
+  async tempFile(data: Buffer): Promise<string> {
+    const file = path.join(this.tmpDir, `out-${crypto.randomBytes(12).toString('hex')}`);
+    this.temps.push(file);
+    await fsp.writeFile(file, data, { mode: 0o600, flag: 'wx' });
+    return file;
   }
 
   async dispose(): Promise<void> {

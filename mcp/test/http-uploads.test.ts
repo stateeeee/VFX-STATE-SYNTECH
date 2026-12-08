@@ -9,7 +9,7 @@ import { INIT, SECRET, login, mcp, raw, startHarness, type Harness } from './htt
 
 /** the HMAC key the server derives from VFX_SYNTECH_SECRET (store.ts loadSecret) */
 const KEY = crypto.createHash('sha256').update('vfx-syntech-secret\0' + SECRET).digest();
-const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(120, 7)]);
+const PNG = Buffer.concat([Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64'), Buffer.alloc(60, 7)]);
 const sig = (id: string, exp: number) => crypto.createHmac('sha256', KEY).update(`${id}.${exp}`).digest('base64url');
 
 async function uploadLink(h: Harness, access: string, purpose?: string): Promise<{ url: URL; id: string; token: string; ref: string }> {
@@ -110,11 +110,12 @@ describe('uploads', () => {
     const saved = await store.saveOutput('owner', 'My Render <final>', 'png', tmp);
     // the resource_link URI IS the signed https download link (clients open it directly)
     assert.equal(saved.uri, saved.url);
-    assert.match(saved.uri, /^http:\/\/127\.0\.0\.1:\d+\/files\/[A-Za-z0-9_-]{24}\?exp=\d+&sig=/);
+    assert.match(saved.uri, /^http:\/\/127\.0\.0\.1:\d+\/files\/[A-Za-z0-9_-]{24}\/\d+\/[A-Za-z0-9_-]+\/My_Render_final\.png$/);
     assert.equal(saved.mime, 'image/png');
     assert.equal(saved.bytes, PNG.length);
     const u = new URL(saved.url!);
     assert.equal(u.origin, h.base);
+    assert.equal(u.search, '', 'no signature in the query string');
     const ok = await raw(h, 'GET', u.pathname + u.search);
     assert.equal(ok.status, 200);
     assert.ok(ok.buf.equals(PNG));
@@ -123,18 +124,19 @@ describe('uploads', () => {
     assert.equal(ok.headers['x-content-type-options'], 'nosniff');
     assert.equal(ok.headers['cache-control'], 'no-store');
     const id = saved.id!;
-    const exp = Number(u.searchParams.get('exp'));
-    const s = u.searchParams.get('sig')!;
+    const [, , , expStr, s] = u.pathname.split('/') as [string, string, string, string, string];
+    const exp = Number(expStr);
     const flip = s.slice(0, -1) + (s.endsWith('A') ? 'B' : 'A');
-    assert.equal((await raw(h, 'GET', `/files/${id}?exp=${exp}&sig=${flip}`)).status, 403, 'tampered signature');
-    assert.equal((await raw(h, 'GET', `/files/${id}?exp=${exp + 1}&sig=${s}`)).status, 403, 'tampered expiry');
-    assert.equal((await raw(h, 'GET', `/files/${id}?exp=${exp}`)).status, 403, 'no signature');
+    assert.equal((await raw(h, 'GET', `/files/${id}/${exp}/${flip}/x`)).status, 403, 'tampered signature');
+    assert.equal((await raw(h, 'GET', `/files/${id}/${exp + 1}/${s}/x`)).status, 403, 'tampered expiry');
+    assert.equal((await raw(h, 'GET', `/files/${id}?exp=${exp}&sig=${s}`)).status, 404, 'old query-string form is rejected');
+    assert.equal((await raw(h, 'GET', `/files/${id}/${exp}`)).status, 404, 'no signature');
     const other = 'B'.repeat(24);
-    assert.equal((await raw(h, 'GET', `/files/${other}?exp=${exp}&sig=${s}`)).status, 403, 'signature of another id');
+    assert.equal((await raw(h, 'GET', `/files/${other}/${exp}/${s}/x`)).status, 403, 'signature of another id');
     const past = Math.floor(Date.now() / 1000) - 10;
-    assert.equal((await raw(h, 'GET', `/files/${id}?exp=${past}&sig=${sig(id, past)}`)).status, 403, 'expired');
+    assert.equal((await raw(h, 'GET', `/files/${id}/${past}/${sig(id, past)}/x`)).status, 403, 'expired');
     const forged = sig(other, exp);
-    assert.equal((await raw(h, 'GET', `/files/${other}?exp=${exp}&sig=${forged}`)).status, 404, 'valid signature, unknown id');
+    assert.equal((await raw(h, 'GET', `/files/${other}/${exp}/${forged}/x`)).status, 404, 'valid signature, unknown id');
     assert.ok(exp - Date.now() / 1000 <= 24 * 3600 + 5, 'signed URL lifetime ≤ 24 h');
   });
 

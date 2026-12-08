@@ -19,7 +19,7 @@ describe('oauth', () => {
       const j = JSON.parse(r.body);
       assert.equal(j.resource, `${h.base}/mcp`);
       assert.deepEqual(j.authorization_servers, [h.base]);
-      assert.deepEqual(j.scopes_supported, ['vfx:render']);
+      assert.deepEqual(j.scopes_supported, ['vfx:render', 'offline_access']);
       assert.deepEqual(j.bearer_methods_supported, ['header']);
     }
     const r = await raw(h, 'GET', '/.well-known/oauth-authorization-server');
@@ -292,7 +292,7 @@ describe('oauth', () => {
     }
     assert.equal(rc, 0);
     const code = /(syni_[A-Za-z0-9_-]{32})/.exec(printed)?.[1];
-    const id = /Invite ([A-Za-z0-9_-]+) created/.exec(printed)?.[1];
+    const id = /Access code ([A-Za-z0-9_-]+) created/.exec(printed)?.[1];
     assert.ok(code && id, printed);
     const fs = await import('node:fs');
     const stored = fs.readFileSync(`${h.dataDir}/oauth.json`, 'utf8');

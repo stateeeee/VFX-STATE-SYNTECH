@@ -29,11 +29,25 @@ Two transports, one tool set:
 
 ## 2. Tools, resources, prompts
 
-Tools: `list_effects`, `get_effect`, `list_media`, `analyze_audio`, `preview_frame` (image in chat), `render_image`
-(png · jpeg · pdf, true alpha), `render_video` (background job, MP4 at source fps, source audio; photo → MP4),
-`get_job`, `list_jobs`, `cancel_job`, `save_preset`, `list_presets`, `get_preset`, `delete_preset`; http only:
-`create_upload_link`. Resources: `syntech://guide`, `syntech://effects/{id}`. Prompts: `direct_music_video`,
-`beat_synced_look`. Exports keep the app's rule: long side ≥ 1920 px.
+Tools (17 + 1 over HTTP), in the order the AI uses them:
+- footage: `list_media` (local) / `create_upload_link` (http only — chat attachments never reach an MCP server);
+- ART DIRECTOR: `inspect_media` (contact sheet with timestamps + size / aspect / fps / duration + BPM, sections, drops +
+  the owner's limits), `list_effects`, `get_effect`, `analyze_audio`, `preview_variants` (2–3 looks A/B/C in ONE call,
+  small JPEGs saved for the user — the AI shows them and asks the user to pick before any video render);
+- AGENT: `preview_frame`; chain nodes take `from` / `to` / `fade` (effect only in a time window, bypassed outside,
+  cover-fit when the node changes size) and `cues` (param changes at times, the Lab's cue semantics);
+  every render tool takes `aspect` ('21:9', '9:16', '2.39:1', '1:1', '4:5', any W:H) + `fit` ('crop' before the chain /
+  'bars' after it) + `focus_x` / `focus_y`;
+- OPTIMIZER: `check_render` (exactly the render_video arguments → SOURCE | OUTPUT image, verdict ok / improve / broken,
+  error / warning / tip issues with fixes — rejected or clamped params, effect doing nothing, blown / crushed, chain order,
+  audio off, windows / cues outside the clip, quality, limits — and the plan: final size, frames, same length, a timed
+  render estimate);
+- export: `render_image` (png · jpeg · pdf, true alpha), `render_video` (background job, every source frame at the source
+  fps, source audio; photo → MP4; result `duration_source` / `duration_output` / `same_length`), `get_job`, `list_jobs`,
+  `cancel_job`; `save_preset`, `list_presets`, `get_preset`, `delete_preset`.
+Resources: `syntech://guide`, `syntech://effects/{id}`. Prompts: `direct_music_video`, `three_looks`, `beat_synced_look`.
+The server INSTRUCTIONS (src/server.ts) carry the whole Art Director → 3 previews → Agent → Optimizer → export flow, so
+clients without the skill (ChatGPT, Gemini, Cursor, Copilot) follow it too. Exports keep the app's rule: long side ≥ 1920 px.
 
 ## 3. Files
 
@@ -42,13 +56,18 @@ mcp/bin/launch.mjs          zero-dependency launcher: Node check, first-run `npm
 mcp/src/index.ts            entry: stdio | http | doctor | invite …
 mcp/src/config.ts           every VFX_SYNTECH_* variable, safe defaults, validation
 mcp/src/server.ts           buildServer(deps, owner): registers the tools for ONE owner ('local' or the OAuth subject)
-mcp/src/tools/*.ts          one file per tool family; common.ts = schemas, safe() error wrapper, chain resolution
+mcp/src/tools/*.ts          one file per tool family; common.ts = schemas (chain node windows/cues, framing), limits, budget;
+                            inspect.ts (inspect_media), variants.ts (preview_variants), check.ts (check_render, optimizerIssues)
+mcp/src/policy.ts           RenderPolicy contract: per-owner limits (videos left, max seconds, watermark); none in stdio
 mcp/src/engine/engine.ts    RenderEngine (browser lifecycle, per-job context, route allowlist) + EngineJob
-mcp/src/engine/jobs.ts      background jobs per owner (ids job_<12>), wait/cancel/limits
+mcp/src/engine/jobs.ts      background jobs per owner (ids job_<12>), wait/cancel/limits, onEnd (refund rule)
 mcp/src/security/paths.ts   root allowlist, realpath, hidden segments, O_EXCL|O_NOFOLLOW output files
-mcp/src/media/{sniff,store}.ts  magic-byte sniffing; MediaStore interface + LocalMediaStore
+mcp/src/media/{sniff,store}.ts  magic-byte sniffing (HEIC = refused image); MediaStore interface + LocalMediaStore
+mcp/src/media/probe.ts      bounded header parsing in Node: image size (bombs > 8192 px / 50 MP refused), audio/video duration
+                            (audio > 15 min refused), video codec (HEVC refused with the iPhone fix)
 mcp/src/http/*.ts           server (routing, Host/Origin, bearer, limits), oauth (AS), clients (DCR/CIMD/SSRF-safe fetch),
-                            store (oauth.json), remoteStore (uploads/renders per owner, signed URLs), uploads, pages, admin (invites)
+                            store (oauth.json), remoteStore (uploads/renders per owner, signed URLs in the path, disk budget),
+                            uploads, pages, admin (access codes + optional limit flags), policy.ts (GuestPolicy: the optional per-code limits)
 mcp/runner/                 index.html + runner.js (MCPRunner) + beatgrid.js (built from src/lab/beatgrid.ts by scripts/build-runner.mjs)
 mcp/catalog/params.json     every parameter of the ten effects (scripts/gen-catalog.ts reads the effect HTMLs) + guide.md
 mcp/skills/vfx-syntech/     the director skill (SKILL.md + references/looks.md, workflow.md)
@@ -57,7 +76,8 @@ mcp/gemini-extension.json + GEMINI.md   Gemini CLI extension
 .claude-plugin/             Claude Code plugin + marketplace (source = repo root, skill + MCP server + SessionStart setup hook)
 mcp/Dockerfile, .dockerignore           remote image (build context = repo root)
 mcp/README.md (IT), docs/clients.md (IT), SECURITY.md   user docs + threat model
-mcp/test/*.test.ts          security, OAuth, uploads, HTTP harness (node:test)
+mcp/test/*.test.ts          security, OAuth, uploads, HTTP harness, policy, media guards, presets, engine v2 (node:test;
+                            the real-engine test runs when VFX_SYNTECH_CHROMIUM + ffmpeg are present)
 .github/workflows/mcp.yml   lint + tests + npm audit + real headless render on every push touching mcp/ or effects
 ```
 
@@ -89,10 +109,46 @@ Root shortcuts: `npm run mcp:lint`, `npm run mcp:test`. The root `tsconfig.json`
 ## 6. Security
 
 Full threat model and controls: `mcp/SECURITY.md`. Summary: the calling AI is untrusted; local reads only inside
-an allowlist (realpath, no hidden segments, magic bytes, no existence oracle); outputs never overwrite; Chromium
-per-job context on a virtual origin with every other request aborted; remote = OAuth 2.1 (PKCE S256, DCR, CIMD
-with SSRF-safe fetch, rotation, revocation), owner passphrase or invites, per-owner isolation, one-time upload
-links (token in the fragment), signed downloads, rate limits, strict headers, hashed secrets, redacted logs.
+an allowlist (realpath, no hidden segments, magic bytes, no existence oracle; Photos libraries and Screenshots folders
+never readable); outputs never overwrite; Chromium per-job context on a virtual origin with every other request
+aborted; remote = OAuth 2.1 (PKCE S256, DCR, CIMD with SSRF-safe fetch, rotation, revocation), owner passphrase or
+invites, per-owner isolation, one-time upload links (token in the fragment), signed downloads (signature in the path),
+rate limits, strict headers, hashed secrets, redacted logs.
+
+Hardening of 2026-12-08 (public release):
+- passphrase / invite brute force: the failure is counted BEFORE the scrypt check, one check in flight per IP and
+  page, at most 2 in the whole server; the global lockout needs ≥ 3 distinct IPs (one attacker cannot lock the owner
+  out); `X-Forwarded-For` is read only from `VFX_SYNTECH_TRUSTED_PROXIES`;
+- engine admission: one interactive task per owner, a bounded queue (8, then "busy, retry"), owner/local first,
+  every task aborts when the client goes away;
+- engine lanes (review 2026-12-08: one customer's 4-hour render starved everyone's previews — B's preview gave up
+  after 150 s "busy"): three lanes, each its own bounded, prioritised semaphore — RENDER (`render_video` jobs,
+  `VFX_SYNTECH_MAX_JOBS`, default 1), INTERACTIVE (preview_frame / preview_variants / inspect_media / check_render /
+  render_image / analyze_audio, `VFX_SYNTECH_MAX_INTERACTIVE`, default 1, 1–4; a render never holds one of its slots)
+  and LIGHT (the up-front probe, 2). Browser contexts open at once ≤ MAX_JOBS + MAX_INTERACTIVE + 2
+  (`RenderEngine.maxContexts`). RAM: ≈ 1.1 GB for the browser with one page, ≈ +0.2–0.7 GB per busy context with
+  effects (measured: an analog render context = 1.28 GB in all, + a blob_tracker preview context beside it = 1.98 GB) —
+  size a remote server for ~1.5 GB × (MAX_JOBS + MAX_INTERACTIVE);
+- music analysis guard (review 2026-12-08: a 10.7 MB webm with 3 h of Opus took Chromium from 1 to 6.2 GB in one
+  inspect_media): decoding a soundtrack costs ~384 KB per second of sound whatever the file size, so `musicSkip`
+  (src/tools/common.ts) lets inspect_media / analyze_audio / check_render decode it (beat grid, the effects' audio in
+  previews and checks) only when the longest known duration (Node header, browser probe) is ≤ 15 min, or the length
+  is unknown and the file ≤ 50 MB; otherwise `found:false, reason:'too_long'` + a note. Videos stay renderable up to
+  the server limit; an `audio_input` longer than 15 min is refused by render_video / check_render;
+- media bombs: image size / pixels, audio and video duration and video codec are read in Node before Chromium sees
+  the file (HEVC and HEIC refused with the iPhone fix: "Most Compatible" / export as H.264);
+- budgets: a render is refused up front when frames × chain cost is beyond the server budget; disk budget for uploads
+  + renders (`VFX_SYNTECH_MAX_DISK_GB`, per guest `VFX_SYNTECH_GUEST_RENDER_GB`, 507 when full);
+- presets: one private file per owner (no cross-owner reads, caps 200 owner / 20 guest).
+
+Personal access codes (http only, `src/http/policy.ts` → `RenderPolicy`): the app is paid, so there is no free trial; the
+code a customer gets with the app (`vfx-syntech-mcp invite create [--days D] [--uses N] [--label X]`, default 365 days,
+20 sign-ins, link shown in the app's MCP button) is UNLIMITED: no video quota, no watermark, only the server limits
+(600 s per video, 240 min job time, 2 GB input; every one an env override). Optional per-code limits
+(`--videos N --max-seconds S --watermark`): the quota is reserved atomically AFTER every up-front check and refunded
+only when a render fails with 0 frames encoded (never on timeout or cancel); the watermark is a centred, uncroppable
+"VFX SYNTECH" on videos and stills from a video. Previews / stills / check_render never count; the owner and local
+(stdio) use never have limits or watermark.
 
 ## 7. Verified (2026-12-08)
 
@@ -114,7 +170,10 @@ ChatGPT / Cursor / Codex (their exact config formats are documented in `mcp/docs
 
 ## 8. Next
 
+- Deploy the remote image behind TLS, put its `/mcp` URL in `src/mcp-config.ts` (`MCP_SERVER_URL`) — the app's
+  MCP guide then shows the live link — and connect claude.ai (web + phone) and ChatGPT; tune `VFX_SYNTECH_MAX_*`.
 - Try the real installs on the operator's Mac (Claude Desktop `.mcpb`, Claude Code plugin) and Windows.
-- Deploy the remote image behind TLS and connect claude.ai + ChatGPT; tune `VFX_SYNTECH_MAX_*` on real hardware.
-- Optional: GPU Chromium on the server (renders are ~1 fps on CPU at 1080p).
-- Optional: cue timelines (the Lab's §9.15) as a `render_video` argument, now that `analyze_audio` gives the grid.
+- The repo is public: the effects can be downloaded for free. Decide before the social launch (private repo + a
+  published image, or accept it).
+- Optional: GPU Chromium on the server (renders are ~1 fps on CPU at 1080p; painting is much slower).
+- Optional: warm temporal effects before `from` (blob_tracker starts ~1 s late in a window).

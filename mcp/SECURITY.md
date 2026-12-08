@@ -27,7 +27,7 @@ the caller is hostile.
 | Hidden material (`.git`, `.env`, `.config`, `.ssh` under an allowed root) | Any path segment starting with `.` below the root is refused. |
 | Feeding a non-media file to the browser | File type is decided by **magic bytes** (PNG, JPEG, WebP, GIF, MP4/MOV/M4A, WebM/MKV, WAV, FLAC, OGG, MP3), never by the name. |
 | Overwriting / clobbering files | Renders are only written in the output folder, with server-chosen names (`[A-Za-z0-9_-]` + timestamp), opened `O_CREAT | O_EXCL | O_NOFOLLOW`, mode `0600`. An existing file is never replaced. |
-| Huge inputs | Size cap (`VFX_SYNTECH_MAX_INPUT_MB`, 2048 local / 512 remote), video length cap, chain length cap, one render at a time by default, job timeout. |
+| Huge inputs | Size cap (`VFX_SYNTECH_MAX_INPUT_MB`, 2048), video length cap, chain length cap, one render at a time by default, job timeout. |
 
 ### 2. The render engine (headless Chromium)
 
@@ -60,11 +60,11 @@ the caller is hostile.
   `169.254.x` fails), IP literals and `.local` / `.internal`-style hosts refused, no redirects,
   5 s timeout, 10 KB body cap.
 - **Who signs in:** the owner (passphrase, `VFX_SYNTECH_OWNER_PASSPHRASE`, ≥ 16 characters) or a
-  guest with an **invite code** (`invite create --days N --uses N --label X`; default 7 days,
-  5 sign-ins; revocable). Each invite is its own isolated user (`guest:<id>`).
+  customer with a personal **access code** (`invite create --days N --uses N --label X`; default 365 days,
+  20 sign-ins; revocable). Each code is its own isolated user (`guest:<id>`).
 - **Tokens:** access 1 h, refresh 30 days with **rotation**; reusing an old refresh token revokes the
-  whole family. Tokens are bound to client, resource and subject. Revoking or expiring an invite kills
-  that guest's sessions within about a second; changing the owner passphrase ends every owner session.
+  whole family. Tokens are bound to client, resource and subject. Revoking or expiring an access code kills
+  that customer's sessions within about a second; changing the owner passphrase ends every owner session.
 - **Brute force:** 5 wrong tries per IP per 15 min locks that IP; each sign-in page dies after 5 tries;
   a global back-off (1 s doubling up to 5 min) slows distributed guessing. Rate limits per IP on every
   route and per user on `/mcp`.
@@ -78,8 +78,8 @@ Nothing reversible is stored.
   gives no fast way to test guesses. The variable is dropped from `process.env` at start — that does **not** erase it
   from `/proc/<pid>/environ` or `docker inspect`: in production pass it as a file with
   `VFX_SYNTECH_OWNER_PASSPHRASE_FILE` (e.g. a Docker secret).
-- Invite codes, authorization codes, access and refresh tokens → stored only as **SHA-256** hashes;
-  comparisons are constant-time. An invite code is printed once.
+- Access codes, authorization codes, access and refresh tokens → stored only as **SHA-256** hashes;
+  comparisons are constant-time. An access code is printed once.
 - Signing key for download links: `VFX_SYNTECH_SECRET` (dropped from `process.env` like the passphrase), or a
   random key generated in `<dataDir>/secret` (mode `0600`).
 - `oauth.json`, `presets.json`: mode `0600`, written to a temp file and renamed (atomic).
@@ -140,9 +140,21 @@ Nothing reversible is stored.
 1. Put it behind TLS (Caddy / nginx) and set `VFX_SYNTECH_PUBLIC_URL=https://…`.
 2. Use a long, unique owner passphrase (a sentence of 5+ words), passed as a file with
    `VFX_SYNTECH_OWNER_PASSPHRASE_FILE`. To rotate it, restart with a new value: every owner session ends.
-3. Give collaborators **invites**, never the passphrase. `invite list` / `invite revoke <id>`.
+3. Give customers and collaborators **access codes**, never the passphrase. `invite list` / `invite revoke <id>`.
 4. Keep `/data` on a private volume; back it up only to encrypted storage.
 5. Update the image regularly (Chromium security fixes).
+
+## Per-code limits (optional)
+
+An access code is unlimited by default: no video quota, no per-code length cap (the server's own limit applies),
+no watermark. A single code can be restricted at creation with
+`invite create [--videos N] [--max-seconds S] [--watermark]` (the watermark is a centred "VFX SYNTECH", so it
+cannot be cropped out). Previews, stills and inspections never count. When a quota is set, the count is kept in
+`oauth.json` and reserved atomically before a render starts (parallel requests cannot overspend it); a render that
+fails for a server-side reason gives its reservation back, once. A revoked or expired code ends the customer's
+access immediately. The owner (passphrase) is unlimited. `invite list` shows `videos used/granted` (or "videos
+unlimited"), the length cap and the watermark. The OAuth scope `offline_access` is accepted for clients that require it; every grant carries
+`vfx:render` regardless, and refresh tokens are issued either way.
 
 ## Reporting a vulnerability
 

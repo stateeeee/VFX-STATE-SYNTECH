@@ -825,8 +825,9 @@ export default function AiDirector(props: AiDirectorProps) {
     <div className={`syn-gemini-panel flex-1 flex flex-col h-full w-full overflow-hidden ${panelInk}`} data-theme={isDayMode ? 'day' : 'night'}>
       {/* Header */}
       <div
-        className={`pb-2 border-b flex items-center justify-between shrink-0 ${isDayMode ? 'border-[#8b5cf6]/30 bg-white' : 'border-[#8b5cf6]/40 bg-ink-900'}`}
+        className="flex items-center justify-between shrink-0"
         style={{
+          paddingBottom: 'calc(0.5rem + 1px)', // keeps the 1px the removed divider took
           // the panel has no border now (its 1px is folded into the +2px) and bleeds under the frame: the bleed vars give the space back
           paddingTop: `calc(0.875rem + ${((HOLES.nodes.y - HOLES.gemini.y) * 100).toFixed(4)}vh + 2px)`,
           paddingLeft: 'calc(1rem + var(--gem-bleed-l, 0px))',

@@ -8,7 +8,7 @@ import { READ_ONLY, json, safe } from './common.js';
 export function registerEffectTools(server: McpServer, ctx: ToolCtx): void {
   server.registerTool('list_effects', {
     title: 'List the VFX SYNTECH effects',
-    description: 'The ten real effects of VFX SYNTECH: what each does, when a music video wants it, what drives it (audio / beat / motion / person mask), where it sits in a chain, its render cost and its most important parameters. Start here.',
+    description: 'ART DIRECTOR / AGENT: the ten real effects of VFX SYNTECH — what each does, when a music video wants it, what drives it (audio / beat / motion / person mask), where it sits in a chain, its render cost and its key parameters. Use it to pick the 3 directions for preview_variants.',
     inputSchema: z.object({}),
     annotations: READ_ONLY,
   }, safe('list_effects', async () => {
@@ -19,7 +19,7 @@ export function registerEffectTools(server: McpServer, ctx: ToolCtx): void {
 
   server.registerTool('get_effect', {
     title: 'Describe one effect and its parameters',
-    description: 'Every parameter of one effect (key, label, panel group, type, range, step, default, options), exactly as the effect\'s own panel exposes it. Use these keys in a chain\'s params. Optionally filter by panel group.',
+    description: 'AGENT: every parameter of one effect (key, label, panel group, type, range, step, default, options), exactly as the effect\'s own panel exposes it. Only these keys work in a chain node\'s params and cues. Optionally filter by panel group.',
     inputSchema: z.object({
       effect: z.enum(EFFECT_IDS),
       group: z.string().max(64).optional().describe('only parameters of this panel group (case-insensitive substring)'),

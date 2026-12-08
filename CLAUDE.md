@@ -73,6 +73,7 @@ src/lab/cues.ts                 Cue timeline helpers (state at t, snapping, lane
 src/lab/offline.ts              Lab offline export: shared-engine loader, OfflineChain (SynFx node by node), native photo decode
 src/components/EffectHost.tsx   Full-screen iframe host for one standalone effect
 src/components/IntroSplash.tsx  Desktop-app opening: logo → pet video + LOADING 0–100% (browser: ?intro)
+src/components/McpGuide.tsx     Top-bar "MCP" label → black guide: the server link (src/mcp-config.ts MCP_SERVER_URL) + steps per AI
 src/components/AiDirector.tsx   Gemini panel: key form, model + effort picker, Art Director / Agent / Optimizer, Apply/Undo
 src/ai/contract.ts              Panel ⇄ server wire format: types, safety lists, LabHandle
 src/ai/client.ts                Panel → /api/gemini/*: key header, AiError, upload cache

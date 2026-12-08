@@ -58,6 +58,7 @@ export async function startHarness(opts: HttpServerOptions & { maxInputMb?: numb
     env,
     rateLimits: { ipCapacity: 10_000, ipPerSec: 1000, authorizeCapacity: 1000, registerCapacity: 1000, tokenCapacity: 1000, badTokenCapacity: 1000, uploadCapacity: 1000, ...opts.rateLimits },
     cimdFetcher: opts.cimdFetcher,
+    trustedProxies: opts.trustedProxies, maxDiskBytes: opts.maxDiskBytes, guestRenderBytes: opts.guestRenderBytes,
   });
   return {
     cfg, port, base, dataDir,

@@ -9,6 +9,10 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self' blob: data:; script-src 'self' 'unsafe-inline' 'unsafe-eval' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self' blob: data:; connect-src 'self' blob: data:; worker-src 'self' blob:; frame-src 'self'">
 <title>VFX SYNTECH MCP runner</title>
 <style>
+  /* the runner's own text (contact-sheet times, SOURCE / OUTPUT labels, the optional watermark): the app's vendored
+     fonts, so every machine draws the same letters (no dependency on the system's fonts) */
+  @font-face { font-family: 'MCPMark'; font-style: normal; font-weight: 700; src: url(/effects/vendor/fonts/space-grotesk-700-latin.woff2) format('woff2'); }
+  @font-face { font-family: 'MCPLabel'; font-style: normal; font-weight: 600; src: url(/effects/vendor/fonts/inter-600-latin.woff2) format('woff2'); }
   html, body { margin: 0; background: #000; overflow: hidden; }
   #nodes { position: absolute; inset: 0; }
   #nodes iframe { position: absolute; left: 0; top: 0; width: 1280px; height: 800px; border: 0; }

@@ -2,7 +2,7 @@
  *
  * <dataDir>/oauth.json (0600, written atomically: temp file with O_EXCL + rename, writes serialized):
  *   clients   registered public clients (DCR), capped at MAX_CLIENTS, least-recently-used evicted
- *   invites   guest invite codes — ONLY their SHA-256 is stored; the code itself is printed once by the admin CLI
+ *   invites   personal access codes (invites) — ONLY their SHA-256 is stored; the code itself is printed once by the admin CLI
  *   families  refresh-token families — ONLY SHA-256 of the current token and of the rotated-out ones (reuse detection)
  * Access tokens and authorization codes live in memory only (short-lived; a restart simply makes clients refresh).
  *
@@ -43,6 +43,25 @@ export interface InviteRec {
   maxUses: number;
   uses: number;
   revoked?: boolean;
+  /** optional per-code limits. Absent = unlimited (the default access code of a paying customer). */
+  videos?: number;
+  videosUsed: number;
+  maxSeconds?: number;
+  /** burn a centred "VFX SYNTECH" mark into videos (opt-in, default off) */
+  watermark: boolean;
+}
+
+function nat(v: unknown, def: number, min: number, max: number): number {
+  return typeof v === 'number' && Number.isInteger(v) && v >= min && v <= max ? v : def;
+}
+
+/** Optional limits stay absent unless valid; bad values are dropped. Watermark is opt-in. */
+function sanitizeInvite(v: InviteRec): InviteRec {
+  const { videos: _v, maxSeconds: _m, ...rest } = v;
+  const out: InviteRec = { ...rest, videosUsed: nat(v.videosUsed, 0, 0, 1_000_000), watermark: v.watermark === true };
+  if (typeof v.videos === 'number' && nat(v.videos, -1, 0, 1000) >= 0) out.videos = v.videos;
+  if (typeof v.maxSeconds === 'number' && nat(v.maxSeconds, -1, 1, 3600) >= 1) out.maxSeconds = v.maxSeconds;
+  return out;
 }
 
 export interface FamilyRec {
@@ -81,7 +100,7 @@ function sanitize(raw: unknown): FileShape {
     if (v && typeof v.client_id === 'string' && v.client_id === k && Array.isArray(v.redirect_uris)) out.clients[k] = v;
   }
   for (const [k, v] of Object.entries(r.invites ?? {})) {
-    if (v && typeof v.hash === 'string' && v.id === k && typeof v.expires === 'number') out.invites[k] = v;
+    if (v && typeof v.hash === 'string' && v.id === k && typeof v.expires === 'number') out.invites[k] = sanitizeInvite(v);
   }
   for (const [k, v] of Object.entries(r.families ?? {})) {
     if (v && typeof v.current === 'string' && v.id === k && typeof v.sub === 'string') out.families[k] = { ...v, prev: Array.isArray(v.prev) ? v.prev : [] };

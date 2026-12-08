@@ -20,7 +20,17 @@ export function sniffBytes(b: Buffer): Sniffed | null {
   if (ascii(b, 0, 4) === 'GIF8') return { kind: 'image', mime: 'image/gif', ext: 'gif' };
   if (ascii(b, 4, 4) === 'ftyp') {
     const brand = ascii(b, 8, 4);
-    if (/^(avif|avis)$/.test(brand)) return { kind: 'image', mime: 'image/avif', ext: 'avif' };
+    /* compatible brands (ftyp size permitting, within the bytes we have) */
+    const ftypSize = Math.min(b.readUInt32BE(0) || 0, b.length);
+    const compat: string[] = [];
+    for (let o = 16; o + 4 <= ftypSize; o += 4) compat.push(ascii(b, o, 4));
+    const all = [brand, ...compat];
+    /* HEIC (iPhone photos) is an image the engine cannot decode: classified as such so it is refused as a photo,
+       not mistaken for a video. An AVIF that carries mif1 as major brand lists avif among the compatible brands. */
+    if (!all.some((x) => x === 'avif' || x === 'avis') && /^(heic|heix|hevc|hevx|heim|heis|mif1|msf1)$/.test(brand)) {
+      return { kind: 'image', mime: 'image/heic', ext: 'heic' };
+    }
+    if (/^(avif|avis)$/.test(brand) || (/^(mif1|msf1)$/.test(brand) && all.some((x) => x === 'avif' || x === 'avis'))) return { kind: 'image', mime: 'image/avif', ext: 'avif' };
     if (/^(M4A |M4B )$/.test(brand)) return { kind: 'audio', mime: 'audio/mp4', ext: 'm4a' };
     if (brand === 'qt  ') return { kind: 'video', mime: 'video/quicktime', ext: 'mov' };
     return { kind: 'video', mime: 'video/mp4', ext: 'mp4' };
@@ -41,8 +51,8 @@ export function sniffBytes(b: Buffer): Sniffed | null {
 export async function sniffFile(file: string): Promise<Sniffed | null> {
   const fh = await fsp.open(file, 'r');
   try {
-    const buf = Buffer.alloc(64);
-    const { bytesRead } = await fh.read(buf, 0, 64, 0);
+    const buf = Buffer.alloc(256);
+    const { bytesRead } = await fh.read(buf, 0, 256, 0);
     return sniffBytes(buf.subarray(0, bytesRead));
   } finally {
     await fh.close();

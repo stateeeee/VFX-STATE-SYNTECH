@@ -9,8 +9,8 @@ export function registerMediaTools(server: McpServer, ctx: ToolCtx): void {
   server.registerTool('list_media', {
     title: 'List usable footage',
     description: remote
-      ? 'Your uploaded files (ref "upload:<id>") and earlier renders (ref "render:<id>"), newest first. Pass a ref as `input` to the render tools. To add footage, call create_upload_link.'
-      : 'Image, video and audio files the server may read, newest first (non-recursive). Without `folder`: the top level of every allowed folder. Pass a returned `ref` (a path) as `input` to the render tools.',
+      ? 'FOOTAGE (first step): your uploaded files (ref "upload:<id>") and earlier renders (ref "render:<id>"), newest first. Pass a ref as `input` — next: inspect_media. To add footage, call create_upload_link (files attached in the chat are not visible here).'
+      : 'FOOTAGE (first step): image, video and audio files the server may read, newest first (non-recursive). Without `folder`: the top level of every allowed folder. Pass a returned `ref` (a path) as `input` — next: inspect_media.',
     inputSchema: z.object({
       folder: z.string().max(4096).optional().describe(remote ? 'ignored on this server' : 'absolute folder path inside the allowed folders'),
     }),

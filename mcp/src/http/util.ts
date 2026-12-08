@@ -184,10 +184,28 @@ export function expandV6(ip: string): string[] | null {
   return all.map((x) => parseInt(x || '0', 16).toString(16).padStart(4, '0'));
 }
 
-/** The client address used for rate limiting. Never trusts X-Forwarded-For unless the operator said so. */
-export function clientIp(req: http.IncomingMessage, trustProxy: boolean): string {
-  let ip = normalizeIp(req.socket.remoteAddress ?? 'unknown');
-  if (trustProxy) {
+/** Peers whose X-Forwarded-For is believed when trustProxy is on: loopback and the operator's list. */
+export function isTrustedPeer(peer: string, trusted?: ReadonlySet<string>): boolean {
+  return peer === '::1' || peer.startsWith('127.') || (trusted?.has(peer) ?? false);
+}
+
+/** Parses VFX_SYNTECH_TRUSTED_PROXIES (comma/space separated IPs; anything that is not an IP is ignored). */
+export function parseTrustedProxies(v: string | undefined): Set<string> {
+  const out = new Set<string>();
+  for (const x of (v ?? '').split(/[\s,]+/)) { const n = normalizeIp(x); if (n && net.isIP(n)) out.add(n); }
+  return out;
+}
+
+/** The socket peer as seen by this process (IPv4-mapped IPv6 unwrapped). */
+export function peerAddress(req: http.IncomingMessage): string {
+  return normalizeIp(req.socket.remoteAddress ?? 'unknown');
+}
+
+/** The client address used for rate limiting. X-Forwarded-For is honoured only when the operator turned on trustProxy
+ *  AND the socket peer is loopback or listed in `trusted` (VFX_SYNTECH_TRUSTED_PROXIES); otherwise the socket address. */
+export function clientIp(req: http.IncomingMessage, trustProxy: boolean, trusted?: ReadonlySet<string>): string {
+  let ip = peerAddress(req);
+  if (trustProxy && isTrustedPeer(ip, trusted)) {
     const xff = req.headers['x-forwarded-for'];
     const raw = Array.isArray(xff) ? xff.join(',') : xff ?? '';
     const hops = raw.split(',').map((s) => normalizeIp(s)).filter(Boolean);

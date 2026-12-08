@@ -4,14 +4,14 @@ import type { McpServer } from '@modelcontextprotocol/server';
 import type { ChainNode } from '../engine/engine.js';
 import type { ToolCtx } from '../server.js';
 import { loadParams } from '../catalog/effects.js';
-import { READ_ONLY, chainSchema, json, presetName, safe } from './common.js';
+import { READ_ONLY, chainSchema, json, presetName, quoteName, safe } from './common.js';
 
 export function registerPresetTools(server: McpServer, ctx: ToolCtx): void {
   const { presets, cfg } = ctx.deps;
 
   server.registerTool('save_preset', {
     title: 'Save a look as a preset',
-    description: 'Saves a chain (effects + parameters) under a name so it can be reused with `preset` in preview_frame / render_image / render_video. Saving under an existing name replaces it.',
+    description: 'Saves a chain (effects + params, time windows and cues) under a name — e.g. the variant the user picked — so it can be reused with `preset` in preview_variants / preview_frame / check_render / render_image / render_video. Saving under an existing name replaces it.',
     inputSchema: z.object({
       name: presetName,
       chain: chainSchema,
@@ -24,11 +24,12 @@ export function registerPresetTools(server: McpServer, ctx: ToolCtx): void {
     const catalog = loadParams(cfg.catalogDir);
     for (const node of chain) {
       const known = new Map((catalog[node.effect] ?? []).map((p) => [p.key, p] as const));
-      const bad = Object.keys(node.params ?? {}).filter((k) => !known.has(k) || known.get(k)!.locked);
+      const keys = [...Object.keys(node.params ?? {}), ...(node.cues ?? []).flatMap((c) => Object.keys(c.params))];
+      const bad = [...new Set(keys.filter((k) => !known.has(k) || known.get(k)!.locked))];
       if (bad.length) throw new Error(`${node.effect}: unknown or locked parameter(s) ${bad.slice(0, 5).join(', ')} — use get_effect for the real keys`);
     }
     const r = await presets.save(ctx.owner, name, chain, note);
-    return json(r.replaced ? `Preset "${name}" updated.` : `Preset "${name}" saved.`, { name, effects: chain.map((n) => n.effect) });
+    return json(r.replaced ? `Preset ${quoteName(name)} updated.` : `Preset ${quoteName(name)} saved.`, { name, effects: chain.map((n) => n.effect) });
   }));
 
   server.registerTool('list_presets', {
@@ -48,8 +49,8 @@ export function registerPresetTools(server: McpServer, ctx: ToolCtx): void {
     annotations: READ_ONLY,
   }, safe('get_preset', async ({ name }: { name: string }) => {
     const p = await presets.get(ctx.owner, name);
-    if (!p) throw new Error(`no preset named "${name}"`);
-    return json(`Preset "${name}".`, { name, ...p });
+    if (!p) throw new Error(`no preset named ${quoteName(name)}`);
+    return json(`Preset ${quoteName(name)}.`, { name, ...p });
   }));
 
   server.registerTool('delete_preset', {
@@ -59,6 +60,6 @@ export function registerPresetTools(server: McpServer, ctx: ToolCtx): void {
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
   }, safe('delete_preset', async ({ name }: { name: string }) => {
     const ok = await presets.delete(ctx.owner, name);
-    return json(ok ? `Preset "${name}" deleted.` : `No preset named "${name}".`, { name, deleted: ok });
+    return json(ok ? `Preset ${quoteName(name)} deleted.` : `No preset named ${quoteName(name)}.`, { name, deleted: ok });
   }));
 }

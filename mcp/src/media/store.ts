@@ -15,6 +15,13 @@ import { pathToFileURL } from 'node:url';
 import type { Config } from '../config.js';
 import { PathDenied, createOutputFile, existingRoots, fillOutputFile, resolveFolder, resolveInputPath } from '../security/paths.js';
 import { sniffFile, type MediaKind } from './sniff.js';
+import { probeFile } from './probe.js';
+
+/** limits applied before any file reaches the headless browser (decompression / duration bombs) */
+export const MAX_IMAGE_SIDE = 8192;
+export const MAX_IMAGE_PIXELS = 50_000_000;
+export const MAX_AUDIO_SECONDS = 15 * 60;
+export const MAX_AUDIO_UNKNOWN_BYTES = 50 * 1024 * 1024;
 
 export interface ResolvedMedia {
   /** real path the engine serves to its sandboxed browser */
@@ -24,6 +31,13 @@ export interface ResolvedMedia {
   bytes: number;
   /** display name (no directories), for output naming and messages */
   name: string;
+  /** seconds, read from the container header in Node (undefined = unknown) */
+  duration?: number;
+  /** video codec fourcc (MP4/MOV), e.g. "avc1" */
+  codec?: string;
+  /** pixel size (images always; videos when the container says) */
+  width?: number;
+  height?: number;
 }
 
 export type OutputExt = 'png' | 'jpg' | 'pdf' | 'mp4';
@@ -57,11 +71,32 @@ export interface MediaStore {
 
 export const OUTPUT_MIME: Record<OutputExt, string> = { png: 'image/png', jpg: 'image/jpeg', pdf: 'application/pdf', mp4: 'video/mp4' };
 
-/** sniff + limit check shared by both stores */
+/** sniff + header probe + limit check shared by both stores. Refusals are PathDenied (safe to show). */
 export async function describeMedia(file: string, bytes: number, name: string): Promise<ResolvedMedia> {
   const s = await sniffFile(file);
   if (!s) throw new PathDenied('not a supported image, video or audio file (checked from its content, not its name)');
-  return { path: file, kind: s.kind, mime: s.mime, bytes, name };
+  if (s.mime === 'image/heic') {
+    throw new PathDenied('HEIC photos are not supported: export as JPEG/PNG (iPhone: Settings → Camera → Formats → Most Compatible)');
+  }
+  const p = await probeFile(file, s, bytes);
+  if (s.kind === 'image') {
+    const { width, height } = p;
+    if (!width || !height) throw new PathDenied('could not read the image size');
+    if (width > MAX_IMAGE_SIDE || height > MAX_IMAGE_SIDE || width * height > MAX_IMAGE_PIXELS) {
+      throw new PathDenied(`This image is ${width}×${height}; the limit is ${MAX_IMAGE_SIDE} px per side / ${MAX_IMAGE_PIXELS / 1_000_000} megapixels`);
+    }
+  } else if (s.kind === 'audio') {
+    if ((p.duration !== undefined && p.duration > MAX_AUDIO_SECONDS) || (p.duration === undefined && bytes > MAX_AUDIO_UNKNOWN_BYTES)) {
+      throw new PathDenied('audio longer than 15 minutes is not supported here');
+    }
+  } else if (p.codec && /^(hvc1|hev1|dvh1|dvhe)$/.test(p.codec)) {
+    throw new PathDenied("This video is HEVC (iPhone 'High Efficiency'), which the render engine cannot decode: export it as H.264, or set iPhone Settings → Camera → Formats → Most Compatible.");
+  }
+  const out: ResolvedMedia = { path: file, kind: s.kind, mime: s.mime, bytes, name };
+  if (p.duration !== undefined) out.duration = p.duration;
+  if (p.codec) out.codec = p.codec;
+  if (p.width && p.height) { out.width = p.width; out.height = p.height; }
+  return out;
 }
 
 export class LocalMediaStore implements MediaStore {
@@ -99,7 +134,7 @@ export class LocalMediaStore implements MediaStore {
           const st = await fsp.lstat(full);
           if (!st.isFile() || st.size <= 0 || st.size > this.cfg.limits.maxInputBytes) continue;
           const s = await sniffFile(full);
-          if (!s) continue;
+          if (!s || s.mime === 'image/heic') continue;
           out.push({ ref: full, name: n, kind: s.kind, bytes: st.size, modified: st.mtime.toISOString() });
         } catch { /* unreadable entry: skipped */ }
       }

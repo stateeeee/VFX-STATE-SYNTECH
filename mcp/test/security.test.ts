@@ -129,8 +129,13 @@ test('presets: per owner, validated names, atomic file', async () => {
   await assert.rejects(ps.save('alice', 'big', [{ effect: 'analog', params: { note: 'x'.repeat(20000) } }]), /too large/);
   assert.equal(await ps.delete('bob', 'Dark VHS'), false);
   assert.equal(await ps.delete('alice', 'Dark VHS'), true);
-  const st = await fsp.stat(path.join(dir, 'presets.json'));
-  if (process.platform !== 'win32') assert.equal(st.mode & 0o077, 0);
+  /* one private file per owner (presets/<hash>.json), never readable by group/others */
+  const files = await fsp.readdir(path.join(dir, 'presets'));
+  assert.ok(files.length >= 1, 'a per-owner preset file exists');
+  for (const f of files) {
+    const st = await fsp.stat(path.join(dir, 'presets', f));
+    if (process.platform !== 'win32') assert.equal(st.mode & 0o077, 0);
+  }
   await Promise.all(Array.from({ length: 20 }, (_, i) => ps.save('alice', `p${i}`, [{ effect: 'bokeh' }])));
   assert.equal((await ps.list('alice')).length, 20); /* serialized writes: none lost */
 });

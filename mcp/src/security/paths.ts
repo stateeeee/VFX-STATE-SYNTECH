@@ -5,6 +5,8 @@
  *   - absolute after expanding a leading ~ (relative paths are ambiguous for a server started by a client)
  *   - after resolving EVERY symlink (realpath), inside one of the allowed roots (also realpath'd)
  *   - no path segment under the root starts with "." (no ~/.ssh, .git, .env, hidden caches)
+ *   - no segment under the root that is a photo library (*.photoslibrary, *.aplibrary, *.photolibrary) or a
+ *     Screenshots / Screen Shots folder (~/Pictures is a default root)
  *   - a regular file, not larger than the limit
  * Outputs are never named by the client: slug() keeps fixed characters only, and files are created with O_EXCL
  * so a planted symlink or an existing file is never followed or overwritten.
@@ -40,6 +42,14 @@ function hasHiddenSegment(root: string, child: string): boolean {
   return rel !== '' && rel.split(/[\\/]+/).some((seg) => seg.startsWith('.'));
 }
 
+/** Photo libraries (originals of every photo the user ever took) and screenshot folders, below an allowed root.
+ *  ~/Pictures is a default root, so these are carved out by name. */
+const SENSITIVE_SEGMENT = /(\.(photoslibrary|aplibrary|photolibrary)|^screen ?shots)$/i;
+export function hasSensitiveSegment(root: string, child: string): boolean {
+  const rel = path.relative(root, child);
+  return rel !== '' && rel.split(/[\\/]+/).some((seg) => SENSITIVE_SEGMENT.test(seg));
+}
+
 function checkRaw(raw: unknown, what: string): string {
   if (typeof raw !== 'string' || !raw.trim()) throw new PathDenied(`${what} must be a path`);
   if (raw.length > 4096 || CONTROL.test(raw)) throw new PathDenied(`${what} path is not valid`);
@@ -65,6 +75,7 @@ export async function resolveInputPath(raw: unknown, roots: string[], maxBytes: 
   const root = rr.find((r) => isInside(r, real));
   if (!root) throw new PathDenied('this file is outside the folders the server is allowed to read (VFX_SYNTECH_ROOTS)');
   if (hasHiddenSegment(root, real)) throw new PathDenied('hidden files and folders are not allowed');
+  if (hasSensitiveSegment(root, real)) throw new PathDenied('photo libraries and screenshot folders are not allowed');
   let st: fs.Stats;
   try { st = await fsp.stat(real); } catch { throw new PathDenied('file not found'); }
   if (!st.isFile()) throw new PathDenied('input is not a regular file');
@@ -83,6 +94,7 @@ export async function resolveFolder(raw: unknown, roots: string[]): Promise<stri
   const root = rr.find((r) => isInside(r, real));
   if (!root) throw new PathDenied('this folder is outside the folders the server is allowed to read');
   if (hasHiddenSegment(root, real)) throw new PathDenied('hidden folders are not allowed');
+  if (hasSensitiveSegment(root, real)) throw new PathDenied('photo libraries and screenshot folders are not allowed');
   const st = await fsp.stat(real);
   if (!st.isDirectory()) throw new PathDenied('not a folder');
   return real;

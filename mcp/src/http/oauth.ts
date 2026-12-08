@@ -1,7 +1,7 @@
 /* VFX SYNTECH MCP — the OAuth 2.1 Authorization Server (same origin as the MCP resource).
  *
  * Endpoints: RFC 8414 + RFC 9728 metadata, RFC 7591 registration (public clients), /oauth/authorize (consent page
- * with the owner passphrase or a guest invite code), /oauth/token (authorization_code + PKCE S256, refresh_token
+ * with the owner passphrase or a personal access code), /oauth/token (authorization_code + PKCE S256, refresh_token
  * with rotation), RFC 7009 revocation, and the token verifier the /mcp bearer gate uses.
  *
  * Secrets at rest: nothing reversible. Passphrase → scrypt hash in memory only (plaintext dropped from the env);
@@ -21,12 +21,14 @@ import type { FamilyRec, OAuthStore } from './store.js';
 import { HttpError, hmac, newNonce, noStore, randomId, readBody, readForm, safeEqual, sendHtml, sendJson, sha256hex, uniqueParams } from './util.js';
 
 export const SCOPE = 'vfx:render';
-export const SCOPES = [SCOPE];
+/** offline_access is accepted for clients that need it to use refresh tokens (they are issued anyway); every grant still carries vfx:render */
+export const SCOPES = [SCOPE, 'offline_access'];
 export const ACCESS_TTL_S = 3600;
 export const REFRESH_TTL_MS = 30 * 86_400_000;
 const CODE_TTL_MS = 60_000;
 const PENDING_TTL_MS = 10 * 60_000;
 const MAX_PENDING = 10_000;
+const MAX_CONCURRENT_VERIFY = 2;
 const MAX_ACCESS = 200_000;
 const MAX_ATTEMPTS_PER_PENDING = 5;
 const PKCE = /^[A-Za-z0-9._~-]{43,128}$/;
@@ -97,6 +99,9 @@ export class AuthServer {
   private codes = new Map<string, CodeRec>();
   private access = new Map<string, AccessRec>();
   private gate = new FailureGate();
+  private inflightIp = new Set<string>();
+  private inflightPid = new Set<string>();
+  private inflightAll = 0;
   private timer: NodeJS.Timeout;
   private readonly cookieName: string;
   private readonly https: boolean;
@@ -351,6 +356,8 @@ export class AuthServer {
     const scopeRaw = (q.get('scope') ?? '').trim();
     const scopes = scopeRaw ? [...new Set(scopeRaw.split(/ +/))] : [SCOPE];
     if (scopes.some((s) => !SCOPES.includes(s))) { fail('invalid_scope', 'unsupported scope'); return; }
+    /* the /mcp gate requires vfx:render: an offline_access-only request is granted vfx:render too */
+    if (!scopes.includes(SCOPE)) scopes.unshift(SCOPE);
 
     if (this.pending.size >= MAX_PENDING) this.sweep();
     /* still full (a flood): forget the oldest pending requests rather than locking everyone out */
@@ -405,20 +412,39 @@ export class AuthServer {
     }
     if (f.get('action') !== 'allow') { this.errorHtml(res, 400, 'Invalid request', 'Unknown action.'); return; }
     const secretIn = f.get('secret') ?? '';
-    const sub = await this.checkSecret(secretIn);
+    /* one verification in flight per IP and per pending request, two (scrypt) in the whole process: a parallel burst
+       cannot test many guesses before the counters notice, nor starve the thread pool */
+    const busy = (retry: string, text: string) => {
+      res.setHeader('Retry-After', retry);
+      this.errorHtml(res, 429, 'Too many attempts', text);
+    };
+    const again = this.gate.check(ip);
+    if (!again.ok) { busy(String(again.retryAfter), 'Too many failed attempts. Try again later.'); return; }
+    if (this.inflightIp.has(ip) || this.inflightPid.has(pid)) {
+      this.gate.fail(ip); /* parallel guessing counts as failed attempts */
+      busy('2', 'Another sign-in attempt is still being checked. Wait a moment and try once.');
+      return;
+    }
+    if (this.inflightAll >= MAX_CONCURRENT_VERIFY) { busy('2', 'The server is busy checking other sign-ins. Retry in a moment.'); return; }
+    /* the attempt is counted BEFORE it is evaluated and taken back only on success */
+    this.gate.fail(ip);
+    p.attempts++;
+    this.inflightIp.add(ip); this.inflightPid.add(pid); this.inflightAll++;
+    let sub: string | null;
+    try { sub = await this.checkSecret(secretIn); } finally {
+      this.inflightIp.delete(ip); this.inflightPid.delete(pid); this.inflightAll--;
+    }
+    if (sub) { this.gate.unfail(ip); this.gate.success(ip); p.attempts--; }
     if (!sub) {
-      this.gate.fail(ip);
-      p.attempts++;
       log.warn('oauth consent: wrong passphrase or invite', { ip, attempts: p.attempts });
       if (p.attempts >= MAX_ATTEMPTS_PER_PENDING) {
         this.pending.delete(pid);
         this.errorHtml(res, 401, 'Too many attempts', 'Too many wrong attempts for this request. Start again from your app.');
         return;
       }
-      this.showConsent(res, pid, p, cookie, 401, 'Wrong passphrase or invite code.');
+      this.showConsent(res, pid, p, cookie, 401, 'Wrong passphrase or access code.');
       return;
     }
-    this.gate.success(ip);
     this.pending.delete(pid);
     const code = crypto.randomBytes(32).toString('base64url');
     this.codes.set(sha256hex(code), {

@@ -3,6 +3,8 @@
  * A video render can take minutes (frame by frame, at the source's native resolution). MCP clients time tool calls
  * out, so render_video starts a JOB, waits a little, and returns either the finished result or the job id; the AI then
  * polls get_job. Jobs are owned: a user only ever sees, waits on or cancels their own jobs. Kept in memory only.
+ * A job ends 'done', 'cancelled' (the user's cancel_job) or 'failed' (any error, a timeout, or the server stopping);
+ * opts.onEnd(status) runs before the job counts as finished (render_video gives a quota-limited render back on 'failed').
  */
 import crypto from 'node:crypto';
 import type { Progress } from './engine.js';
@@ -29,11 +31,15 @@ interface Job extends JobView {
 
 export class JobManager {
   private jobs = new Map<string, Job>();
+  private stopping = false;
 
   constructor(private maxKept: number, private maxActivePerOwner = 3) {}
 
-  /** Starts `work` in the background. `work` gets the abort signal and a hook to expose live progress. */
-  start(owner: string, kind: string, work: (signal: AbortSignal, setPoll: (p: () => Promise<Progress>) => void) => Promise<unknown>): JobView {
+  /** Starts `work` in the background. `work` gets the abort signal and a hook to expose live progress.
+   *  opts.onEnd(status) is awaited once the job's status is final, before it counts as finished (never throws out). */
+  start(owner: string, kind: string, work: (signal: AbortSignal, setPoll: (p: () => Promise<Progress>) => void) => Promise<unknown>,
+    opts: { onEnd?: (status: JobStatus) => void | Promise<void> } = {}): JobView {
+    if (this.stopping) throw new Error('the server is shutting down');
     const active = [...this.jobs.values()].filter((j) => j.owner === owner && (j.status === 'queued' || j.status === 'running')).length;
     if (active >= this.maxActivePerOwner) throw new Error(`you already have ${active} renders running; wait for one to finish or cancel it`);
     const id = 'job_' + crypto.randomBytes(9).toString('base64url');
@@ -48,9 +54,14 @@ export class JobManager {
         job.result = await work(ctl.signal, (p) => { job.poll = p; });
         job.status = 'done';
       } catch (e) {
-        job.status = ctl.signal.aborted ? 'cancelled' : 'failed';
-        job.error = e instanceof Error ? e.message.split('\n')[0]!.slice(0, 300) : 'render failed';
+        /* aborted by the user = cancelled; aborted because the server stops = failed (not the user's doing) */
+        job.status = ctl.signal.aborted && !this.stopping ? 'cancelled' : 'failed';
+        job.error = ctl.signal.aborted && this.stopping ? 'the server stopped during the render'
+          : e instanceof Error ? e.message.split('\n')[0]!.slice(0, 300) : 'render failed';
       } finally {
+        if (opts.onEnd) {
+          try { await opts.onEnd(job.status); } catch { /* the hook's own problem: the job's outcome stands */ }
+        }
         job.poll = undefined;
         job.finished = new Date().toISOString();
         this.prune();
@@ -112,6 +123,7 @@ export class JobManager {
 
   /** Aborts everything (shutdown). */
   async shutdown(): Promise<void> {
+    this.stopping = true;
     for (const j of this.jobs.values()) if (!j.finished) j.ctl.abort();
     await Promise.allSettled([...this.jobs.values()].map((j) => j.done));
   }

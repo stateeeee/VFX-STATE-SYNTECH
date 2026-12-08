@@ -21,6 +21,9 @@ export interface Limits {
   maxChainLength: number;
   /** renders running at the same time (each is a sandboxed browser context) */
   maxConcurrentJobs: number;
+  /** interactive tool calls (previews, inspect, variants, check, stills) running at the same time, in their OWN lane:
+   *  a long render never holds one of these slots (each is one more browser context) */
+  maxInteractiveJobs: number;
   /** a job that runs longer than this is aborted */
   jobTimeoutMs: number;
   /** finished jobs kept for get_job */
@@ -101,6 +104,7 @@ function defaultRoots(outputDir: string): string[] {
   const h = os.homedir();
   // Media folders only. Desktop / Downloads / Documents are NOT defaults: they often hold ID scans, contracts and
   // screenshots, and preview_frame shows the model whatever it reads. Users add them explicitly (VFX_SYNTECH_ROOTS).
+  // Pictures stays, but security/paths.ts refuses *.photoslibrary / *.aplibrary / *.photolibrary and Screenshots folders below it.
   const names = ['Movies', 'Videos', 'Pictures', 'Music'];
   const roots = names.map((n) => path.join(h, n)).filter((d) => {
     try { return fs.statSync(d).isDirectory(); } catch { return false; }
@@ -155,11 +159,12 @@ export function loadConfig(argv: string[] = process.argv.slice(2), env: NodeJS.P
     outputDir,
     inputRoots,
     limits: {
-      maxInputBytes: num(env.VFX_SYNTECH_MAX_INPUT_MB, http ? 512 : 2048, 1, 16384) * 1024 * 1024,
-      maxVideoSeconds: num(env.VFX_SYNTECH_MAX_VIDEO_SECONDS, http ? 60 : 600, 1, 3600),
+      maxInputBytes: num(env.VFX_SYNTECH_MAX_INPUT_MB, 2048, 1, 16384) * 1024 * 1024,
+      maxVideoSeconds: num(env.VFX_SYNTECH_MAX_VIDEO_SECONDS, 600, 1, 3600),
       maxChainLength: num(env.VFX_SYNTECH_MAX_CHAIN, 6, 1, 10),
       maxConcurrentJobs: num(env.VFX_SYNTECH_MAX_JOBS, 1, 1, 8),
-      jobTimeoutMs: num(env.VFX_SYNTECH_JOB_TIMEOUT_MIN, http ? 30 : 120, 1, 1440) * 60_000,
+      maxInteractiveJobs: num(env.VFX_SYNTECH_MAX_INTERACTIVE, 1, 1, 4),
+      jobTimeoutMs: num(env.VFX_SYNTECH_JOB_TIMEOUT_MIN, http ? 240 : 120, 1, 1440) * 60_000,
       maxJobsKept: 50,
     },
     browser: {

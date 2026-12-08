@@ -8,7 +8,7 @@
  *   GET  /upload/<id>          the page (nonce CSP, no external resources)
  *   POST /upload/<id>          token required; streamed to an exclusive temp file, counted, cut at maxInputBytes (413),
  *                              sniffed from its bytes (non-media → deleted, 415); success → "upload:<id>"
- *   GET  /files/<id>?exp&sig   signed (HMAC-SHA256 over "<id>.<exp>"), expiring download of a render
+ *   GET  /files/<id>/<exp>/<sig>/<name>   signed (HMAC-SHA256 over "<id>.<exp>"), expiring download of a render
  * The slot is consumed by the first SUCCESSFUL upload; a refused file (too big / not media) may be retried with
  * another file until the link expires (max 5 tries). One upload at a time per link.
  */
@@ -121,6 +121,8 @@ export function makeUploadTool(cfg: Config, slots: UploadSlots, store: RemoteMed
 /* ---------------- routes ---------------- */
 
 /** per owner: uploads still streaming and their bytes so far (counted against the quota until committed) */
+/** bytes received so far by ALL uploads still streaming (they are also on disk, in .part files) */
+let globalInflightBytes = 0;
 const inFlight = new Map<string, { count: number; bytes: number }>();
 
 function htmlError(res: http.ServerResponse, status: number, title: string, msg: string): void {
@@ -159,6 +161,12 @@ export async function uploadPost(req: http.IncomingMessage, res: http.ServerResp
     sendJson(res, 507, { error: 'Your upload storage is full. Uploads are deleted 24 hours after upload.' }, { Connection: 'close' });
     return;
   }
+  const diskBase = await store.diskUsed();
+  if (diskBase + globalInflightBytes + (Number.isFinite(declared) ? declared : 0) > store.maxDiskBytes) {
+    discardBody(req);
+    sendJson(res, 507, { error: 'The server storage is full. Try again later.' }, { Connection: 'close' });
+    return;
+  }
   slot.busy = true;
   slot.tries++;
   let part: string | null = null;
@@ -175,12 +183,16 @@ export async function uploadPost(req: http.IncomingMessage, res: http.ServerResp
         bytes += chunk.length;
         mine += chunk.length;
         live.bytes += chunk.length;
+        globalInflightBytes += chunk.length;
+        if (diskBase + globalInflightBytes > store.maxDiskBytes) throw new HttpError(507, 'The server storage is full. Try again later.');
         if (bytes > max || usage.bytes + live.bytes > q.bytes) throw new HttpError(413, `The file is larger than the limit (${Math.round(max / 1048576)} MB).`);
         await fh.write(chunk);
       }
       if (!req.complete) throw new HttpError(400, 'upload interrupted');
     } finally { await fh.close(); }
     const rawName = typeof req.headers['x-file-name'] === 'string' ? safeDecode(req.headers['x-file-name']) : undefined;
+    /* parallel uploads each passed the start check on a stale snapshot: re-read the real usage before keeping this one */
+    if (await store.diskUsed() > store.maxDiskBytes) throw new HttpError(507, 'The server storage is full. Try again later.');
     const out = await store.commitUpload(slot.owner, id, part, bytes, rawName);
     part = null;
     slot.done = true;
@@ -201,6 +213,7 @@ export async function uploadPost(req: http.IncomingMessage, res: http.ServerResp
     slot.busy = false;
     live.count--;
     live.bytes -= mine;
+    globalInflightBytes -= mine;
     if (live.count <= 0) inFlight.delete(slot.owner);
   }
 }
@@ -209,9 +222,9 @@ function safeDecode(s: string): string | undefined {
   try { return decodeURIComponent(s).slice(0, 400); } catch { return undefined; }
 }
 
-export async function fileGet(req: http.IncomingMessage, res: http.ServerResponse, id: string, url: URL, store: RemoteMediaStore): Promise<void> {
+export async function fileGet(req: http.IncomingMessage, res: http.ServerResponse, id: string, exp: string, sig: string, store: RemoteMediaStore): Promise<void> {
   noStore(res);
-  const v = await store.verifyDownload(id, url.searchParams.get('exp'), url.searchParams.get('sig'));
+  const v = await store.verifyDownload(id, exp, sig);
   if (v.status !== 200) { sendJson(res, v.status, { error: v.status === 403 ? 'invalid or expired link' : 'not found' }); return; }
   let fh: fsp.FileHandle;
   try { fh = await fsp.open(v.file, FS.O_RDONLY | (FS.O_NOFOLLOW ?? 0)); } catch { sendJson(res, 404, { error: 'not found' }); return; }

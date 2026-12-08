@@ -2,7 +2,7 @@
 
 Panoramica e installazione veloce: [../README.md](../README.md). Sicurezza: [../SECURITY.md](../SECURITY.md).
 
-Nota sui formati: i formati dei client cambiano spesso. Quelli di Claude Code (plugin/marketplace), `.mcpb` e Gemini CLI sono stati controllati sulla documentazione ufficiale (dicembre 2026); quelli di Cursor, Codex e ChatGPT sono i formati noti e **non sono stati ricontrollati online**: se un menu non corrisponde, cerca la voce "MCP" / "Connectors" nella documentazione del client.
+Nota sui formati: i formati dei client cambiano spesso. Verificati sulla documentazione ufficiale a dicembre 2026: claude.ai / Claude Desktop (connettori personalizzati, `.mcpb`), Claude Code, Gemini CLI, Codex, Windsurf. Letti solo da estratti dei risultati di ricerca (pagine ufficiali non aperte direttamente): ChatGPT, Cursor, VS Code. Ogni punto non verificato è segnato "non verificato". Se un menu non corrisponde, cerca la voce "MCP" / "Connectors" nella documentazione del client.
 
 ## Come il server trova le sue risorse
 
@@ -32,11 +32,20 @@ claude mcp list
 ```
 Per avere anche la skill senza plugin: copia `mcp/skills/vfx-syntech` in `~/.claude/skills/`.
 
+### Claude Code: server remoto
+
+```bash
+claude mcp add --transport http vfx-syntech https://mcp.tuodominio.it/mcp
+```
+Poi, dentro una sessione, `/mcp` > `vfx-syntech` > accedi dal browser (se il reindirizzamento non funziona incolla l'indirizzo di ritorno); oppure dal terminale `claude mcp login vfx-syntech` (`--no-browser` se sei su un server senza browser). Nei file JSON il campo `"type": "http"` è obbligatorio: una voce con solo `url` viene ignorata. Opzioni: `--scope local|project|user`.
+
 ### Claude Desktop
 
 - Estensione: `cd mcp && npm install && npm run build && node scripts/pack.mjs`, poi doppio clic su `mcp/build/vfx-syntech-<versione>.mcpb`. Se `npx @anthropic-ai/mcpb` non è disponibile (nessuna rete), lo script lascia la cartella pronta in `mcp/build/mcpb` e stampa i due comandi per impacchettarla (`mcpb pack` oppure `zip -r -X`: un `.mcpb` è uno zip con `manifest.json` nella radice).
-- Manuale: `claude_desktop_config.json` come nel README.
-- Le skill di Claude Desktop/claude.ai: Impostazioni > Capacità > Skill > carica la cartella `mcp/skills/vfx-syntech` zippata.
+- Installazione dell'estensione: doppio clic sul `.mcpb`, oppure trascinalo nella finestra, oppure Impostazioni > Estensioni > Impostazioni avanzate > "Installa estensione..." (etichette in italiano non verificate). Gli elenchi pubblici di estensioni risultano chiusi a nuove candidature: il `.mcpb` si condivide direttamente.
+- Manuale: `claude_desktop_config.json` come nel README (serve per i server locali; il percorso del menu che lo apre non è stato riverificato).
+- Server remoto: Claude Desktop usa gli stessi **connettori personalizzati** di claude.ai (vedi sotto).
+- Le skill di Claude Desktop/claude.ai: Impostazioni > Capacità > Skill > carica la cartella `mcp/skills/vfx-syntech` zippata (voce di menu non riverificata). Senza skill l'AI usa comunque le istruzioni del server e `syntech://guide`.
 
 ### Gemini CLI
 
@@ -45,6 +54,10 @@ gemini extensions link /PERCORSO/VFX-STATE-SYNTECH/mcp
 gemini extensions list
 ```
 `link` usa la cartella `mcp` in modo diretto (serve l'intero repository perché gli effetti stanno in `../public/effects`). Le impostazioni dell'estensione (`Media folders`, `Renders folder`) diventano `VFX_SYNTECH_ROOTS` e `VFX_SYNTECH_OUTPUT_DIR`. `GEMINI.md` è il contesto caricato automaticamente.
+Server remoto con la CLI: `gemini mcp add --transport http vfx-syntech https://mcp.tuodominio.it/mcp`, poi nella CLI `/mcp auth` per l'accesso (serve un browser sul computer; i token stanno in `~/.gemini/mcp-oauth-tokens.json`). In `settings.json` la chiave per Streamable HTTP è `httpUrl` (`url` è per SSE). Evita i trattini bassi nel nome del server. Nota non verificata: alcune fonti non ufficiali dicono che gli account CLI consumer passano a un altro strumento Google; controlla la tua versione.
+
+**App web di Gemini** (non la CLI): la guida Google dice che le app personalizzate si aggiungono con l'URL di un server MCP solo dalla versione web, solo in inglese, con "Attività Gemini" attiva, e poi funzionano anche sul telefono; la disponibilità varia per account e regione (non verificata per il tuo). Senza skill, Gemini web si affida a `syntech://guide` e alle istruzioni del server.
+
 Installare direttamente da GitHub (`gemini extensions install <url>`) richiede un `gemini-extension.json` nella **radice** del repository: oggi è in `mcp/`.
 
 ### Cursor
@@ -53,7 +66,19 @@ Installare direttamente da GitHub (`gemini extensions install <url>`) richiede u
 ```json
 { "mcpServers": { "vfx-syntech": { "command": "node", "args": ["/PERCORSO/mcp/bin/launch.mjs"], "env": { "VFX_SYNTECH_ROOTS": "/Users/tu/Movies" } } } }
 ```
-Poi Impostazioni > MCP: deve comparire "vfx-syntech" con gli strumenti.
+Server remoto: `{ "mcpServers": { "vfx-syntech": { "url": "https://mcp.tuodominio.it/mcp" } } }` (l'accesso OAuth dei server remoti è supportato, non riverificato). Poi Impostazioni > MCP: deve comparire "vfx-syntech" con gli strumenti. I link di installazione automatica di Cursor (deeplink) risultano fragili dopo un cambio di interfaccia: preferisci il file.
+
+### VS Code (GitHub Copilot)
+
+`.vscode/mcp.json` (o il profilo utente). La chiave di primo livello è **`servers`**, non `mcpServers`:
+```json
+{ "servers": { "vfx-syntech": { "type": "http", "url": "https://mcp.tuodominio.it/mcp" } } }
+```
+`"type": "http"` è obbligatorio per i server remoti (senza, VS Code lo tratta come processo locale). Locale: `{"servers":{"vfx-syntech":{"type":"stdio","command":"node","args":["/PERCORSO/mcp/bin/launch.mjs"]}}}`. Da terminale: `code --add-mcp '{"name":"vfx-syntech","type":"http","url":"https://mcp.tuodominio.it/mcp"}'` (il nome è obbligatorio). Fonte: estratti della documentazione VS Code, non aperta direttamente.
+
+### Windsurf
+
+`~/.codeium/windsurf/mcp_config.json`: per un server remoto la chiave è **`serverUrl`** (non `url`), con `headers` facoltativi: `{ "mcpServers": { "vfx-syntech": { "serverUrl": "https://mcp.tuodominio.it/mcp" } } }`.
 
 ### Codex
 
@@ -69,6 +94,8 @@ tool_timeout_sec = 600
 VFX_SYNTECH_ROOTS = "/Users/tu/Movies"
 ```
 oppure `codex mcp add vfx-syntech --env VFX_SYNTECH_ROOTS=/Users/tu/Movies -- node /PERCORSO/mcp/bin/launch.mjs`.
+
+Server remoto: nel `config.toml` `[mcp_servers.vfx-syntech]` con `url = "https://mcp.tuodominio.it/mcp"` (opzioni `bearer_token_env_var`, `http_headers`), poi `codex mcp login vfx-syntech` per l'accesso OAuth. Il vecchio flag `experimental_use_rmcp_client` probabilmente non serve più (non verificato).
 
 ## Remoto (claude.ai, ChatGPT, qualsiasi client MCP remoto)
 
@@ -153,21 +180,36 @@ In `fly.toml`: `[http_service] internal_port = 8787 force_https = true`, `[[moun
 
 Web Service > "Docker" > Dockerfile path `mcp/Dockerfile`, build context `.` (radice). Aggiungi un Disk montato su `/data`, le variabili d'ambiente come sopra (`VFX_SYNTECH_PUBLIC_URL` = l'indirizzo `https://...onrender.com` o il tuo dominio), `VFX_SYNTECH_TRUST_PROXY=1`, piano con almeno 2 GB di RAM, health check path `/healthz`.
 
-### Collegare claude.ai
+### Collegare claude.ai (sito, Claude Desktop, telefono)
 
-Personalizza > Connettori > "+" > Aggiungi connettore personalizzato: URL `https://mcp.tuodominio.it/mcp` > Continua > metodo di accesso OAuth (registrazione automatica) > Aggiungi > Connetti. Si apre la pagina del tuo server: inserisci la passphrase (o un codice invito). Poi in una chat: "+" > Connettori > attiva VFX SYNTECH. Funziona su tutti i piani (il piano gratuito ha un solo connettore personalizzato); su Team/Enterprise un Owner lo aggiunge da Impostazioni organizzazione > Connettori.
+1. Apri claude.ai (o Claude Desktop) > **Personalizza** > **Connettori** > "+" > **Aggiungi connettore personalizzato** (su alcuni account la voce sta sotto Impostazioni > Connettori: l'etichetta esatta cambia).
+2. Incolla `https://mcp.tuodominio.it/mcp` > Continua > conferma il nome > scegli il metodo di accesso: **OAuth** (registrazione automatica DCR, oppure il client OAuth di Claude "CIMD"; "il tuo client OAuth" richiede il redirect `https://claude.ai/api/mcp/auth_callback`) > Aggiungi > Connetti.
+3. Si apre la pagina del tuo server: inserisci la passphrase (o un codice invito).
+4. In una chat: "+" > Connettori > attiva VFX SYNTECH.
+
+Requisiti e limiti: indirizzo pubblico **HTTPS sulla porta 443** (niente porte personalizzate); piano gratuito = **un solo** connettore personalizzato (gli altri piani ne ammettono di più); su Team/Enterprise un Owner lo aggiunge da Impostazioni organizzazione > Connettori > Aggiungi > Personalizzato > Web, poi ogni membro preme Connetti. Per i token di aggiornamento il server dichiara lo scope `offline_access` (accettato). Sul sito non esiste il collegamento locale (stdio): serve il server remoto.
+
+**Telefono**: i connettori aggiunti dal sito o da Claude Desktop si sincronizzano con l'account e funzionano nell'app Claude (le chiamate partono dai server di Anthropic). Aggiungerne uno direttamente dall'app del telefono non è verificato: usa il sito.
 
 ### Collegare ChatGPT
 
-Impostazioni > Connettori (App) > Avanzate > **Modalità sviluppatore** (disponibile sui piani a pagamento; l'etichetta esatta cambia), poi "Crea" un connettore: nome VFX SYNTECH, URL MCP `https://mcp.tuodominio.it/mcp`, autenticazione OAuth. Dopo il login con la passphrase abilitalo in una chat nuova. Ricorda che ChatGPT non ha la skill: legge `syntech://guide` e le istruzioni del server.
+Impostazioni > **App** > **Impostazioni avanzate** > **Modalità sviluppatore**; poi compare "Crea app": nome VFX SYNTECH, URL MCP `https://mcp.tuodominio.it/mcp`, autenticazione OAuth. Dopo il login con la passphrase, l'app si seleziona nel compositore ("Developer Mode"). Note: ChatGPT chiede conferma per ogni azione che scrive (gli strumenti senza indicazione di sola lettura sono trattati come scritture; i nostri strumenti di analisi e anteprima sono marcati di sola lettura); solo server remoti; piani: la guida OpenAI cita Business ed Enterprise/Edu (web, beta), per Plus/Pro non verificato; da telefono non verificato. Fonte: estratti della documentazione OpenAI (pagine non aperte direttamente). ChatGPT non ha la skill: legge le istruzioni del server e `syntech://guide`.
 
-### Inviti
+### Codici di accesso personali
 
 ```bash
-docker exec -it vfx-syntech node dist/index.js invite create
+docker exec -it vfx-syntech node dist/index.js invite create --label "Mario Rossi"
 ```
-stampa un codice da dare a un collaboratore o a un cliente: lo inserisce nella pagina di login al posto della passphrase e ottiene il proprio spazio separato (preset, upload, render). Gli altri sottocomandi (`list`, `revoke`...) sono elencati da `invite` senza argomenti.
+stampa il codice di accesso personale che il cliente riceve con l'app: lo inserisce nella pagina di login al posto della passphrase e ottiene il proprio spazio separato (preset, upload, render). Predefiniti: **render illimitati, nessuna filigrana, durata massima quella del server, 365 giorni**. Il proprietario (passphrase) non ha limiti né filigrana.
 
-### Footage in modalità remota
+Opzioni: `--days N`, `--uses N`, `--label TESTO`; facoltative per limitare un codice: `--videos N`, `--max-seconds S`, `--watermark` (filigrana al centro). Altri comandi: `invite list` (render usati/concessi, durata massima, filigrana), `invite revoke <id>`.
 
-Il server remoto non legge il tuo disco. L'AI chiama `create_upload_link`, ti dà un link, tu carichi il file dal browser, e poi l'AI usa il riferimento `upload:<id>`. I render finiti hanno un link di download (`download_url`) a scadenza. Limiti predefiniti: 60 s di video, 512 MB per file, 30 minuti per render (modificabili con le variabili `VFX_SYNTECH_MAX_*`).
+Cosa mandare al cliente: (1) l'indirizzo `https://mcp.tuodominio.it/mcp`; (2) il codice; (3) le istruzioni di "Collegare claude.ai" (o ChatGPT) in due righe, dicendo di inserire il codice al posto della password. Un video più lungo del limite viene rifiutato prima di consumare un render (mai tagliato in silenzio); un render fallito restituisce il credito; a prova finita restano anteprime e immagini.
+
+### Footage in modalità remota (e dal telefono)
+
+Il server remoto non legge il tuo disco e **gli allegati della chat non arrivano al server** (allegare un video in claude.ai o ChatGPT non lo rende disponibile agli strumenti: non verificato il contrario, trattalo come no). L'AI chiama `create_upload_link`, ti dà un link, tu lo apri nel browser (anche del telefono: scegli il video dalla galleria) e carichi il file; poi l'AI usa il riferimento `upload:<id>`. I render finiti hanno un link di download (`download_url`) a scadenza.
+
+Flusso dal telefono: connettore già aggiunto dal sito > nell'app scrivi cosa vuoi > apri il link di upload nel browser del telefono > torna in chat e scrivi "fatto" > l'AI ti mostra le 3 anteprime A/B/C > scegli > link di download del video finito. Non è verificato che le immagini restituite dagli strumenti siano mostrate in chat da ogni app (Claude, ChatGPT): se non le vedi, chiedi il link di download del file di anteprima salvato.
+
+Limiti predefiniti del server remoto: 600 s di video, 2 GB per file, 240 minuti per render (modificabili con le variabili `VFX_SYNTECH_MAX_*`). Un codice di accesso è illimitato salvo limiti facoltativi impostati alla creazione (vedi sopra).

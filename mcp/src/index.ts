@@ -3,7 +3,7 @@
  *
  *   vfx-syntech-mcp            stdio (default): for Claude Desktop / Claude Code / Gemini CLI / Cursor / Codex
  *   vfx-syntech-mcp http       Streamable HTTP + OAuth 2.1: for claude.ai, ChatGPT, any remote client
- *   vfx-syntech-mcp invite …   manage invite codes of the HTTP server (see src/http/admin.ts)
+ *   vfx-syntech-mcp invite …   manage personal access codes of the HTTP server (see src/http/admin.ts)
  *   vfx-syntech-mcp doctor     checks the setup (effects found, browser starts, WebCodecs) and exits
  */
 import { serveStdio } from '@modelcontextprotocol/server/stdio';

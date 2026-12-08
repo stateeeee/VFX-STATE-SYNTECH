@@ -29,6 +29,63 @@ lighting, frame cost and the platform traps, harness playbook, open items).
 
 ## Next step
 
+**SESSIONE 2026-12-08 (2° giro) — MCP COMPLETO: 16:9→21:9, EFFETTO DA X A Y, STESSA DURATA, ART DIRECTOR → 3 ANTEPRIME → AGENT → OPTIMIZER, SICUREZZA PER IL PUBBLICO, TASTO "MCP" NELL'APP. FATTO.**
+Operatore: *"verificare mcp della mia app … l'AI prende il mio video non editato, applica blob tracker, mi restituisce un video della
+stessa lunghezza … 16:9 in 21:9 … effetto da tot tempo a tot tempo … Art Director, Agent, Optimizer … 3 immagini di anteprima …
+deve funzionare per tutti … di fianco a giorno/fullscreen la scritta MCP … finestra nera con la scritta bianca che ti guida passo
+passo … Quando è finito, pusha su main."* Poi, a metà giro: *"io non do nessuna prova gratuita … la mia app se la vuoi devi pagare …
+il watermark, se bisogna metterlo, al centro … un video di 2-3 minuti deve andare lo stesso … niente pulsanti per scegliere l'AI,
+il link e poi subito i passi … il pannello Gemini senza la linea viola sotto l'header, come il pannello dei nodi."*
+Orchestrazione: regista (piano, contratto `RenderPolicy`, controlli), `syn-architect` Opus ×2 (motore: inquadratura, finestre,
+cue, 3 strumenti nuovi; poi le correzioni della revisione), `syn-builder` Sonnet ×6 (HTTP/quote, sonda media + preset per utente, documenti/skill, app: tasto + guida,
+giro "niente prova", guida senza tab + linea Gemini), ricerca Sonnet (come si collegano davvero i client), audit
+`ecc:security-reviewer` Opus, revisione `syn-reviewer` Opus.
+- **Strumenti (17 + `create_upload_link` in remoto):** nuovi `inspect_media` (Art Director: foglio di provini con i tempi, misura,
+  aspetto, fps, durata, BPM e drop), `preview_variants` (3 look A/B/C in una chiamata, JPEG salvati; l'AI li mostra e chiede di
+  scegliere prima di renderizzare), `check_render` (Optimizer: stessi argomenti di render_video → immagine SORGENTE | USCITA,
+  verdetto, problemi con la correzione, misura finale, fotogrammi, stessa durata, stima dei tempi).
+- **Il video come lo vuole un regista:** ogni render accetta `aspect` ('21:9', '9:16', '2.39:1', qualsiasi W:H) + `fit` ('crop'
+  ritaglia prima della catena, 'bars' bande dopo) + `focus_x/focus_y`; ogni nodo della catena accetta `from`/`to`/`fade` (effetto
+  solo dal secondo X al secondo Y, prima e dopo il video pulito, dissolvenza) e `cues` (parametri che cambiano a tempo, come la
+  timeline del Lab). Esce SEMPRE il video intero, stessi fotogrammi e audio: il risultato riporta `duration_source`,
+  `duration_output`, `same_length`. Un video oltre il limite viene rifiutato subito, mai tagliato.
+- **Il flusso del pannello Gemini dentro l'MCP:** le ISTRUZIONI del server (valgono per Claude, ChatGPT, Gemini, Cursor, Copilot
+  anche senza skill) sono Art Director → 3 anteprime → Agent → Optimizer → export; skill, guida, `GEMINI.md`, prompt
+  `direct_music_video` (con aspetto e intervallo), `three_looks`, `beat_synced_look`, 5 ricette nuove in `looks.md`.
+- **App pagata, niente prova gratuita (decisione dell'operatore):** in remoto ogni cliente entra col SUO codice di accesso
+  (`vfx-syntech-mcp invite create`, predefinito 365 giorni, 20 accessi, video illimitati, nessuna filigrana). Limiti e filigrana
+  restano solo come opzioni per codice (`--videos`, `--max-seconds`, `--watermark`); la filigrana, se accesa, è "VFX SYNTECH" AL
+  CENTRO (non ritagliabile). Limiti server: 600 s per video anche in remoto, job fino a 240 min, file fino a 2 GB, disco 50 GB.
+- **Sicurezza per il pubblico (audit Opus → tutto corretto):** brute force della passphrase (conteggio prima di scrypt, 1 verifica
+  per IP, 2 nel server, blocco globale solo con ≥3 IP), coda del motore limitata (1 richiesta interattiva per utente, max 8 in
+  attesa, annullo se il client sparisce), "bombe" multimediali lette in Node prima di Chromium (immagini > 8192 px / 50 MP, audio
+  > 15 min, HEVC/HEIC rifiutati con la soluzione per iPhone), budget di tempo e di disco, preset in un file privato per utente,
+  X-Forwarded-For solo da proxy fidati, firma nel percorso degli URL, cartelle Foto/Screenshot mai leggibili.
+- **App:** in alto a destra, dopo giorno/notte e fullscreen, la scritta **MCP** (stesso colore e misura). Apre la guida nera a testo
+  bianco: 1 il link con Copia, 2 i passi per ogni AI tutti visibili (Claude una volta sola: sito + telefono + app desktop; poi
+  ChatGPT, Gemini, Claude Code, Cursor, VS Code), 3 il codice di accesso, 4 come usarlo. Il link sta in un solo posto:
+  `src/mcp-config.ts` (`MCP_SERVER_URL`); vuoto = "Coming soon". Pannello Gemini: tolta la linea viola sotto l'header.
+  03-SPEC-SHELL §1; verifica `tools/verify/verify-mcp-guide.cjs` (ALL PASS).
+- **Verifiche:** lint app + `mcp` puliti, build ok; `mcp` 92 test (86 ok, 0 falliti, 6 saltati di proposito) con Chromium e ffmpeg;
+  render reali: blob_tracker 16:9 → 21:9 1920×822 stessi fotogrammi e durata con audio, effetto solo in una finestra, cue, 3
+  anteprime, check_render su un render sbagliato; screenshot della home e della guida mandati all'operatore.
+- **Revisione Opus:** primo giro FAIL — (1) un video piccolo con ore di audio portava Chromium a 6,2 GB (l'analisi musicale non
+  guardava la durata dei video) → `musicSkip()`: oltre 15 min l'analisi viene saltata, anche nel runner (picco ora 1,4 GB);
+  (2) il render di un cliente bloccava per ore le anteprime di tutti → corsia separata per anteprime/inspect/check
+  (`VFX_SYNTECH_MAX_INTERACTIVE`, anteprima servita in 3 s durante un render); (3) grigi fuori palette nella guida → token;
+  (4) anteprime diverse dall'MP4 per gli effetti di movimento (blob_tracker MOTION) → anteprime dei video in modalità Lab con 8
+  fotogrammi di riscaldamento, e il controllo "non fa quasi niente" non scatta più sugli overlay sottili. Secondo giro: **PASS**
+  (rifatto: 21:9 stessa durata con audio, finestra 1–3 s esatta al fotogramma, cue, long.webm).
+  Avvisi non bloccanti: preview_variants senza filigrana (che ora è facoltativa), il limite globale dei login risponde 429 senza
+  contare il tentativo, due salvataggi simultanei possono superare di poco il budget di disco.
+- **Open item:** il server remoto non è online → il tasto MCP mostra "Coming soon" finché `MCP_SERVER_URL` è vuoto (serve un server
+  con HTTPS: immagine Docker di `mcp/`); i video allegati in chat non arrivano mai a un MCP (limite di Claude/ChatGPT) → si usa il
+  link di upload; render su CPU ~1 fps a 1080p (3 min di video ≈ 1,5 h per effetto; painting molto più lento; con GPU molto meno);
+  gli effetti "temporali" partono a freddo dentro una finestra (blob_tracker ~1 s); build Docker e installazioni reali nei client
+  non provate qui; repo pubblico finché l'app non è finita (scelta dell'operatore).
+- **Prossimo passo:** mettere online il server (`mcp/` in Docker dietro HTTPS), scrivere l'URL in `src/mcp-config.ts`, creare un
+  codice di accesso e provare Claude (sito + telefono) e ChatGPT dal vero.
+
 **SESSIONE 2026-12-08 — MCP DI VFX SYNTECH (Claude, ChatGPT, Gemini, Cursor, Codex). FATTO.**
 Operatore: *"Vorrei creare un MCP che davvero posso collegare a Claude, così da non farti neanche usare la mia app o non
 dover neanche installare l'app … Deve essere sicuro a prova di hacker perché potrebbe potenzialmente uscire sul mercato …

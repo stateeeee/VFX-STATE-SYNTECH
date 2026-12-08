@@ -61,7 +61,7 @@ export class TokenBucket {
 
 export class FailureGate {
   private perKeyFails = new Map<string, number[]>();
-  private globalFails: number[] = [];
+  private globalFails: { t: number; key: string }[] = [];
   private globalUntil = 0;
   private globalStreak = 0;
 
@@ -89,14 +89,24 @@ export class FailureGate {
     list.push(t);
     this.perKeyFails.set(key, list.slice(-this.perKey));
     if (this.perKeyFails.size > 100_000) this.perKeyFails.clear(); /* memory guard under a huge distributed flood */
-    this.globalFails = this.globalFails.filter((x) => t - x < this.windowMs);
-    this.globalFails.push(t);
+    this.globalFails = this.globalFails.filter((x) => t - x.t < this.windowMs);
+    this.globalFails.push({ t, key });
     if (this.globalFails.length > 10_000) this.globalFails = this.globalFails.slice(-10_000);
-    if (this.globalFails.length > this.globalFree) {
+    /* the global back-off needs failures from >= 3 distinct sources: one address can never lock everyone out */
+    if (this.globalFails.length > this.globalFree && new Set(this.globalFails.map((x) => x.key)).size >= 3) {
       this.globalStreak = Math.min(this.globalStreak + 1, 30);
       this.globalUntil = t + Math.min(this.globalMaxMs, 1000 * 2 ** (this.globalStreak - 1));
     } else {
       this.globalStreak = 0;
+    }
+  }
+
+  /** takes back the most recent failure of `key` (the attempt turned out to be a success) */
+  unfail(key: string): void {
+    const list = this.perKeyFails.get(key);
+    if (list?.length) { list.pop(); if (!list.length) this.perKeyFails.delete(key); }
+    for (let i = this.globalFails.length - 1; i >= 0; i--) {
+      if (this.globalFails[i]!.key === key) { this.globalFails.splice(i, 1); break; }
     }
   }
 

@@ -12,7 +12,7 @@ export function registerJobTools(server: McpServer, ctx: ToolCtx): void {
 
   server.registerTool('get_job', {
     title: 'Wait for / check a render job',
-    description: 'Status of a render_video job. Waits up to wait_seconds for it to finish (default 30), reporting progress; when done, returns the output file.',
+    description: 'OPTIMIZER, after render_video: waits up to wait_seconds (default 30) for the render job, reporting progress; call it again until status is "done". The finished result is the output file + duration_source / duration_output / same_length / watermark — give the user the file and confirm the length matches.',
     inputSchema: z.object({
       job_id: jobId,
       wait_seconds: z.number().int().min(0).max(50).optional(),
@@ -27,7 +27,7 @@ export function registerJobTools(server: McpServer, ctx: ToolCtx): void {
 
   server.registerTool('cancel_job', {
     title: 'Cancel a render job',
-    description: 'Stops a running render_video job. Nothing is saved for a cancelled render.',
+    description: 'Stops a running render_video job. Nothing is saved for a cancelled render (a cancelled quota-limited render is not given back).',
     inputSchema: z.object({ job_id: jobId }),
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
   }, safe('cancel_job', async ({ job_id }: { job_id: string }) => {

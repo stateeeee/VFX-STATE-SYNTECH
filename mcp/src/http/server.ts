@@ -7,7 +7,7 @@
  *   4. Host header allow-list (publicUrl host + VFX_SYNTECH_ALLOWED_HOSTS + loopback names when bound to loopback):
  *      DNS-rebinding guard for EVERY route → 400 / 421
  *   5. route: OAuth metadata + AS endpoints, /mcp (Origin allow-list → bearer token → per-subject bucket → SDK),
- *      /upload/<id>, /files/<id>
+ *      /upload/<id>, /files/<id>/<exp>/<sig>/<name>
  * Slowloris / resource limits: headersTimeout, requestTimeout, keepAliveTimeout, idle socket timeout, a deadline on
  * every small body, per-route body caps, a per-IP concurrent-connection cap (when not behind a proxy).
  */
@@ -22,10 +22,11 @@ import { CimdResolver, makeCimdFetcher, type CimdFetcher } from './clients.js';
 import { AuthServer, SCOPE, hashOwnerPassphrase } from './oauth.js';
 import { TokenBucket } from './ratelimit.js';
 import { RemoteMediaStore } from './remoteStore.js';
+import { GuestPolicy } from './policy.js';
 import { OAuthStore, loadSecret } from './store.js';
 import { UploadSlots, fileGet, makeUploadTool, uploadGet, uploadPost } from './uploads.js';
 import {
-  HttpError, abortOnDisconnect, clientIp, discardBody, noStore, readBody, securityHeaders, sendJson, toWebRequest, writeWebResponse,
+  HttpError, abortOnDisconnect, clientIp, discardBody, isTrustedPeer, parseTrustedProxies, noStore, readBody, securityHeaders, sendJson, toWebRequest, writeWebResponse,
 } from './util.js';
 
 export const MCP_MAX_BODY = 1024 * 1024;
@@ -63,6 +64,12 @@ export interface HttpServerOptions {
   /** Client ID Metadata Document fetcher (tests inject one; default: the hardened https fetcher) */
   cimdFetcher?: CimdFetcher;
   rateLimits?: Partial<RateLimits>;
+  /** peers (besides loopback) whose X-Forwarded-For is trusted when VFX_SYNTECH_TRUST_PROXY=1 (default: env VFX_SYNTECH_TRUSTED_PROXIES) */
+  trustedProxies?: string[];
+  /** global byte budget over uploads + renders (default: env VFX_SYNTECH_MAX_DISK_GB, 50 GB) */
+  maxDiskBytes?: number;
+  /** per-guest byte quota over renders (default: env VFX_SYNTECH_GUEST_RENDER_GB, 8 GB) */
+  guestRenderBytes?: number;
 }
 
 const LOOPBACK = new Set(['127.0.0.1', '::1', 'localhost', '[::1]']);
@@ -96,11 +103,16 @@ export async function startHttpServer(
   const store = new OAuthStore(cfg.dataDir);
   await store.load();
   const auth = new AuthServer(cfg, store, secret, owner, new CimdResolver(opts.cimdFetcher ?? makeCimdFetcher()));
-  const media = new RemoteMediaStore(cfg, secret);
+  const trusted = opts.trustedProxies ? parseTrustedProxies(opts.trustedProxies.join(',')) : parseTrustedProxies(env.VFX_SYNTECH_TRUSTED_PROXIES);
+  const gb = (v: string | undefined, def: number) => { const n = Number(v); return v !== undefined && Number.isFinite(n) && n > 0 && n <= 100_000 ? n : def; };
+  const media = new RemoteMediaStore(cfg, secret, {
+    maxDiskBytes: opts.maxDiskBytes ?? Math.floor(gb(env.VFX_SYNTECH_MAX_DISK_GB, 50) * 1024 ** 3),
+    guestRenderBytes: opts.guestRenderBytes ?? Math.floor(gb(env.VFX_SYNTECH_GUEST_RENDER_GB, 8) * 1024 ** 3),
+  });
   await media.init();
   const slots = new UploadSlots();
 
-  const deps: AppDeps = { ...base, cfg, media, extraTools: makeUploadTool(cfg, slots, media) };
+  const deps: AppDeps = { ...base, cfg, media, extraTools: makeUploadTool(cfg, slots, media), policy: new GuestPolicy(store) };
   const handler = createMcpHandler((ctx) => {
     const sub = (ctx.authInfo?.extra as { sub?: unknown } | undefined)?.sub;
     if (typeof sub !== 'string' || !sub) throw new Error('unauthenticated request reached the MCP handler');
@@ -200,7 +212,7 @@ export async function startHttpServer(
     if (!rawUrl.startsWith('/') || rawUrl.length > 4096) { discardBody(req); sendJson(res, 400, { error: 'bad request target' }); return; }
     let url: URL;
     try { url = new URL(origin + rawUrl); } catch { discardBody(req); sendJson(res, 400, { error: 'bad request target' }); return; }
-    const ip = clientIp(req, cfg.http.trustProxy);
+    const ip = clientIp(req, cfg.http.trustProxy, trusted);
     if (!limit(ipBucket, ip, res)) { discardBody(req); return; }
     const method = (req.method ?? 'GET').toUpperCase();
     const p = url.pathname;
@@ -275,11 +287,12 @@ export async function startHttpServer(
       return;
     }
 
-    const fm = /^\/files\/([^/]+)$/.exec(p);
+    /* signed download: /files/<id>/<exp>/<sig>[/<name>] — the signature lives in the path, never in a query string */
+    const fm = /^\/files\/([^/]+)\/(\d{1,12})\/([A-Za-z0-9_-]{1,100})(?:\/[^/]*)?$/.exec(p);
     if (fm) {
       discardBody(req);
       if (method !== 'GET' && method !== 'HEAD') { methodNotAllowed(res, 'GET, HEAD'); return; }
-      await fileGet(req, res, fm[1]!, url, media);
+      await fileGet(req, res, fm[1]!, fm[2]!, fm[3]!, media);
       return;
     }
 
@@ -313,8 +326,9 @@ export async function startHttpServer(
 
   const perIp = new Map<string, number>();
   server.on('connection', (sock: net.Socket) => {
-    if (cfg.http.trustProxy) return; /* behind a proxy every connection comes from the proxy */
     const key = sock.remoteAddress ?? '?';
+    /* behind a trusted proxy every connection comes from the proxy; any other peer keeps the cap */
+    if (cfg.http.trustProxy && isTrustedPeer(key.replace(/^::ffff:/i, ''), trusted)) return;
     const n = (perIp.get(key) ?? 0) + 1;
     if (n > MAX_CONN_PER_IP) { sock.destroy(); return; }
     perIp.set(key, n);
