@@ -51,4 +51,5 @@
   border-color: rgb(81 81 81 / 26%);
   background: linear-gradient(90deg, #a5a5a5, #e2e2e2 48%, #b7b7b7);
   box-shadow: inset 1px 0 3px rgb(46 46 46 / 35%), 0 2px 5px rgb(43 43 43 / 28%);
+  opacity: .82;
 }

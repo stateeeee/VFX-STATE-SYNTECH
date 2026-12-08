@@ -1023,7 +1023,7 @@ export default function App() {
               aria-haspopup="dialog"
               data-testid="top-mcp"
               onClick={() => setMcpOpen(true)}
-              className={`px-1.5 py-1.5 rounded-md transition-colors cursor-pointer font-sans text-[12px] leading-[14px] font-bold uppercase tracking-wider ${isDayMode ? 'text-neutral-500 hover:text-black' : 'text-neutral-400 hover:text-white'}`}
+              className={`px-1.5 py-1.5 rounded-md transition-colors cursor-pointer font-sans text-[12px] leading-[14px] font-light uppercase tracking-wider ${isDayMode ? 'text-neutral-500 hover:text-black' : 'text-neutral-400 hover:text-white'}`}
             >
               MCP
             </button>

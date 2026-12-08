@@ -29,6 +29,24 @@ lighting, frame cost and the platform traps, harness playbook, open items).
 
 ## Next step
 
+**SESSIONE 2026-12-08 (3° giro) — RITOCCHI DI GIORNO + "MCP" PIÙ SOTTILE. FATTO.**
+Operatore: *"nella versione giorno il bottone gemini di fianco … a quello standby è troppo sul viola … deve essere bianco … la sezione
+verticale di dx degli effetti non ha l'effetto liquid glass … abbassa l'opacità poco delle due barre della sezione audio … la
+scritta mcp … è troppo bold, la voglio più thin."* Orchestrazione: `syn-builder` Sonnet, revisione Opus (`syn-reviewer`).
+- **Badge Gemini (giorno):** stesso materiale della pillola Standby (`--glass-button`, bordo, bevel, ombra), niente gradiente né
+  luce viola; testo `--glass-muted` (`geminiPanel.css`, `.syn-day .syn-gemini-brand`). Notte invariata.
+- **Card degli effetti (giorno):** il CSS comune le rendeva trasparenti senza ombra; sul crema la lente non aveva niente da
+  piegare e sembravano piatte. Ora hanno la faccia delle pillole di vetro + bevel + ombra morbida (`liquidGlass.css`).
+- **Meter audio (giorno):** le due barre all'82% di opacità (`audioMeter.css`).
+- **Scritta MCP:** da bold a light (300) in giorno e notte (`App.tsx`, 03-SPEC-SHELL §1).
+- **Server MCP gratis (domanda dell'operatore):** strade senza costi indicate all'operatore: Oracle Cloud "Always Free" (VM ARM
+  4 core / 24 GB, l'immagine Playwright è anche arm64) oppure il proprio computer con Tailscale Funnel (link HTTPS fisso, ma il
+  computer deve restare acceso). Niente ancora messo online.
+- **Revisione Opus:** **PASS** (lint, build, verify-mcp-guide, verify-audio-meter 24/24, verify-ui-cage 18/18). Note non bloccanti,
+  già presenti prima: la card dell'effetto "selezionata" non si distingue dalle altre (la regola trasparente di `liquidGlass.css`
+  batte le classi viola di `App.tsx`); `verify-gemini.cjs` step 12 si aspetta `gemini-4-neon` e il server raccomanda
+  `gemini-4-carbon` (da guardare a parte); `verify-ui-cage.cjs` punta a un Chromium che non c'è più (`chromium-1194`).
+
 **SESSIONE 2026-12-08 (2° giro) — MCP COMPLETO: 16:9→21:9, EFFETTO DA X A Y, STESSA DURATA, ART DIRECTOR → 3 ANTEPRIME → AGENT → OPTIMIZER, SICUREZZA PER IL PUBBLICO, TASTO "MCP" NELL'APP. FATTO.**
 Operatore: *"verificare mcp della mia app … l'AI prende il mio video non editato, applica blob tracker, mi restituisce un video della
 stessa lunghezza … 16:9 in 21:9 … effetto da tot tempo a tot tempo … Art Director, Agent, Optimizer … 3 immagini di anteprima …

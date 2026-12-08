@@ -11,7 +11,7 @@ code differs, THIS SPEC WINS. Anything not covered here: keep current behavior.
   corner icons); in fullscreen a matching exit button sits bottom-right of the
   hero, Esc also exits.
   Next to fullscreen: the **MCP** label (2026-12-08, same colour and size as
-  the two icons, uppercase, `data-testid="top-mcp"`). It opens the MCP guide
+  the two icons, uppercase, light weight (`font-light`), `data-testid="top-mcp"`). It opens the MCP guide
   (`src/components/McpGuide.tsx`): a black dialog with white text in BOTH
   themes — 1 the server link with one-click Copy, 2 the steps for every AI all
   visible at once, no tabs (Claude first and once: website + phone + desktop
