@@ -170,6 +170,8 @@ ChatGPT / Cursor / Codex (their exact config formats are documented in `mcp/docs
 
 ## 8. Next
 
+- Deploy kit ready (not yet run on Oracle): `mcp/deploy/oracle/` (setup / duckdns / update / invite scripts, Caddy + compose) and the
+  Italian step-by-step guide `mcp/docs/oracle.md`. Chosen public URL: `https://mcp.vfx-syntech.duckdns.org/mcp`.
 - Deploy the remote image behind TLS, put its `/mcp` URL in `src/mcp-config.ts` (`MCP_SERVER_URL`) — the app's
   MCP guide then shows the live link — and connect claude.ai (web + phone) and ChatGPT; tune `VFX_SYNTECH_MAX_*`.
 - Try the real installs on the operator's Mac (Claude Desktop `.mcpb`, Claude Code plugin) and Windows.

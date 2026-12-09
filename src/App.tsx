@@ -1000,7 +1000,7 @@ export default function App() {
               type="button"
               title="Toggle day / night"
               onClick={() => setIsDayMode((v) => !v)}
-              className={`p-1.5 rounded-md transition-colors cursor-pointer ${isDayMode ? 'text-neutral-500 hover:text-black' : 'text-neutral-400 hover:text-white'}`}
+              className={`p-1.5 rounded-md transition-colors cursor-pointer ${isDayMode ? 'text-neutral-500 hover:text-neutral-600' : 'text-neutral-400 hover:text-white'}`}
             >
               {isDayMode ? <Moon className="w-3.5 h-3.5" /> : <Sun className="w-3.5 h-3.5" />}
             </button>
@@ -1011,7 +1011,7 @@ export default function App() {
               title={isHeroFullscreen ? 'Exit fullscreen (Esc)' : 'Fullscreen (Esc to exit)'}
               data-testid="hero-fullscreen"
               onClick={toggleHeroFullscreen}
-              className={`p-1.5 rounded-md transition-colors cursor-pointer ${isDayMode ? 'text-neutral-500 hover:text-black' : 'text-neutral-400 hover:text-white'}`}
+              className={`p-1.5 rounded-md transition-colors cursor-pointer ${isDayMode ? 'text-neutral-500 hover:text-neutral-600' : 'text-neutral-400 hover:text-white'}`}
             >
               <FullscreenIcon exit={isHeroFullscreen} className="w-[22px] h-[22px] -m-[4px]" />
             </button>

@@ -95,19 +95,20 @@
     radial-gradient(ellipse 80% 45% at 7% 110%, rgb(var(--glass-hi) / .04), transparent);
 }
 
-.syn-cage.syn-day [data-testid^="effect-card-"]::before {
-  background: radial-gradient(ellipse 76% 24px at 17% -1px, rgb(var(--glass-hi) / .85), transparent 82%),
-    linear-gradient(145deg, #fff9, #f5eee661);
-}
-
-/* Day: the cards sat transparent on the same cream as the sidebar, so the lens
-   had nothing to bend and the plate read flat. Give them the day pill material:
-   a lit pane, the bevel highlights and a soft rim shadow (same as the node pills). */
+/* Day: the SAME material as the INPUT / OUTPUT node faces (NodalComposition's
+   syn-glass-node-glass gradient, its edge stroke and drop shadow) plus the pill
+   bevel and glint, so cards and nodes read as one glass. */
 .syn-cage.syn-day [data-testid^="effect-card-"] {
-  background: var(--glass-button);
+  background:
+    linear-gradient(153deg, color-mix(in srgb, var(--glass-node-hi) 72%, transparent) 0%, color-mix(in srgb, var(--glass-node-mid) 65%, transparent) 17%,
+      color-mix(in srgb, var(--glass-node-mid) 20%, transparent) 45%, color-mix(in srgb, var(--glass-node-mid) 20%, transparent) 78%, color-mix(in srgb, var(--glass-node-lo) 50%, transparent) 100%),
+    rgb(var(--glass-pane) / .55);
   -webkit-backdrop-filter: blur(10px) saturate(1.2);
   backdrop-filter: blur(10px) saturate(1.2);
-  box-shadow: var(--glass-bevel), 0 3px 10px rgb(var(--glass-lo) / .2);
+  box-shadow: var(--glass-bevel), 0 1px 2px rgb(11 9 16 / .24), 0 3px 10px rgb(var(--glass-lo) / .2);
+}
+.syn-cage.syn-day [data-testid^="effect-card-"]::before {
+  background: radial-gradient(ellipse 76% 24px at 17% -1px, rgb(255 255 255 / .85), transparent 82%);
 }
 
 .syn-cage [data-testid^="effect-card-"]::after {
@@ -122,8 +123,11 @@
 }
 
 .syn-cage.syn-day [data-testid^="effect-card-"]::after {
-  background: conic-gradient(from var(--syn-glass-rim-turn), #fff 0deg, #dedbd8 54deg, #ada8a3 170deg, #f6f3ef 240deg, #fff);
+  background: conic-gradient(from var(--syn-glass-rim-turn), var(--glass-edge-0), var(--glass-edge-1) 54deg, var(--glass-edge-2) 170deg, var(--glass-edge-3) 240deg, var(--glass-edge-0));
 }
+/* day only: the cover art sits above the glass sheen (::before, z 1), under the rim (::after, z 2).
+   Night keeps HEAD's stacking (its covers have an opaque black plate). */
+.syn-cage.syn-day [data-testid^="effect-card-"] > img { z-index: 1; }
 
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {
   .syn-cage [data-testid^="effect-card-"]:hover::after {

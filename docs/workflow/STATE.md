@@ -29,6 +29,28 @@ lighting, frame cost and the platform traps, harness playbook, open items).
 
 ## Next step
 
+**SESSIONE 2026-12-09 — GIORNO COME LA NOTTE (luna, card, scritta) + KIT PER METTERE ONLINE L'MCP GRATIS (Oracle + DuckDNS). FATTO.**
+Operatore: *"di giorno la luna … grigia non nera … nella sezione verticale degli effetti … l'immagine … più visibile … il liquid
+glass è troppo poco presente, copia quello della sezione nodi … la scritta grande VFX SYNTECH … il giallo è troppo scuro, deve
+essere identica a quella di notte … usiamo Oracle Cloud … se devo pagare il dominio usa DuckDNS."* Orchestrazione: `syn-builder`
+Sonnet ×2 (grafica; kit Oracle), revisione Opus (`syn-reviewer`).
+- **Giorno:** luna e fullscreen restano grigi anche al passaggio del mouse (`App.tsx`); card degli effetti con lo stesso vetro dei
+  nodi INPUT/OUTPUT (faccia `--glass-node-*`, bordo che ruota all'hover, ombra del nodo) e copertina sopra il vetro, viva come di
+  notte (`liquidGlass.css`, solo `.syn-day`); la scritta "VFX Syntech" del brain graph usa la rampa della notte (`index.css`), la
+  scritta piccola della barra in alto tiene la sua. Notte identica a prima (stili calcolati uguali a HEAD).
+- **Server MCP online gratis:** URL scelto `https://mcp.vfx-syntech.duckdns.org/mcp` (un .com costerebbe ~10–15 €/anno, quindi
+  DuckDNS come chiesto). Kit `mcp/deploy/oracle/` (setup.sh, docker-compose.yml con Caddy + HTTPS automatico, profilo seccomp di
+  Playwright, duckdns.sh, update.sh, invite.sh) e guida passo passo in italiano `mcp/docs/oracle.md`. `MCP_SERVER_URL` resta vuoto
+  finché il server non risponde davvero.
+- **Revisione Opus:** primo giro FAIL — (A) le nuove regole delle card erano sovrascritte dalle vecchie, la copertina copriva il
+  bordo anche di notte, l'hover di giorno non ruotava più; (B) senza profilo seccomp Chromium non parte in Docker, limite upload di
+  Caddy più basso dell'app, due copie del repo sul server, regole firewall duplicate, token visibili in `ps`. Tutto corretto;
+  secondo giro **PASS** (lint, build, verify-ui-cage 18/18, verify-audio-meter 24/24, verify-mcp-guide, bash -n + shellcheck).
+- **Non verificato qui:** il kit non è mai girato su Oracle/Docker (qui non c'è Docker); il comando `doctor` alla fine di setup.sh
+  dice subito se il motore parte.
+- **Prossimo passo:** l'operatore segue `mcp/docs/oracle.md`; quando `curl https://mcp.vfx-syntech.duckdns.org/healthz` risponde e
+  `doctor` è ok, scrivere l'URL in `src/mcp-config.ts`.
+
 **SESSIONE 2026-12-08 (3° giro) — RITOCCHI DI GIORNO + "MCP" PIÙ SOTTILE. FATTO.**
 Operatore: *"nella versione giorno il bottone gemini di fianco … a quello standby è troppo sul viola … deve essere bianco … la sezione
 verticale di dx degli effetti non ha l'effetto liquid glass … abbassa l'opacità poco delle due barre della sezione audio … la

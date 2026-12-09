@@ -156,7 +156,8 @@ Questi due non possono leggere il tuo computer: serve un server **su Internet co
 3. **claude.ai**: Personalizza (o Impostazioni) > Connettori > "+" > Aggiungi connettore personalizzato > URL `https://mcp.tuodominio.it/mcp` > scegli come accedere (OAuth con registrazione automatica) > Aggiungi > Connetti. Si apre la pagina di login del server: inserisci la passphrase (o un codice invito). Il piano gratuito ammette **un solo** connettore personalizzato.
 4. **Telefono (app Claude)**: aggiungi il connettore dal sito o da Claude Desktop; poi lo usi anche dall'app del telefono (aggiungerlo direttamente dal telefono non è verificato). Vedi "Come si usa dal telefono".
 5. **ChatGPT**: Impostazioni > App > Impostazioni avanzate > **Modalità sviluppatore**, poi "Crea app" con URL `https://mcp.tuodominio.it/mcp` e accesso OAuth. La disponibilità dipende dal piano (la guida OpenAI indica i piani Business ed Enterprise/Edu; per Plus/Pro non verificato) e dal sito web; da telefono non verificato. Le etichette cambiano spesso.
-6. In modalità remota il server **non legge il tuo disco**: per dare un video all'AI usa `create_upload_link` (vedi sotto).
+6. **Gratis su Oracle Cloud + DuckDNS** (guida passo passo, script pronti in `mcp/deploy/oracle/`): [docs/oracle.md](docs/oracle.md). Indirizzo scelto: `https://mcp.vfx-syntech.duckdns.org/mcp`.
+7. In modalità remota il server **non legge il tuo disco**: per dare un video all'AI usa `create_upload_link` (vedi sotto).
 
 ---
 

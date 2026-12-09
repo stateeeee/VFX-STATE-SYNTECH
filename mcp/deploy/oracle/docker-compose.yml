@@ -1,0 +1,55 @@
+# VFX SYNTECH MCP: server + Caddy (HTTPS). Avviato da setup.sh / update.sh dalla cartella mcp/deploy/oracle.
+# L'immagine "vfx-syntech-mcp" e' costruita da setup.sh (docker build -f mcp/Dockerfile ... dalla radice del repo).
+# Nessun segreto qui: la passphrase del proprietario e' il file /etc/vfx-syntech/owner-passphrase (montato in sola lettura).
+services:
+  vfx:
+    image: vfx-syntech-mcp
+    container_name: vfx-syntech
+    restart: unless-stopped
+    # Chromium (sandbox on, utente non-root) ha bisogno degli user namespace: profilo seccomp ufficiale di Playwright.
+    # setup.sh / update.sh esportano SECCOMP_PROFILE col percorso assoluto.
+    security_opt:
+      - "seccomp=${SECCOMP_PROFILE:-./seccomp_profile.json}"
+    ports:
+      - "127.0.0.1:8787:8787"
+    environment:
+      VFX_SYNTECH_PUBLIC_URL: "https://mcp.vfx-syntech.duckdns.org"
+      VFX_SYNTECH_OWNER_PASSPHRASE_FILE: "/run/secrets/owner-passphrase"
+      VFX_SYNTECH_TRUST_PROXY: "1"
+      # Caddy ha questo IP fisso nella rete interna: solo lui puo' dire l'IP vero del visitatore (X-Forwarded-For)
+      VFX_SYNTECH_TRUSTED_PROXIES: "172.30.0.10"
+      VFX_SYNTECH_MAX_JOBS: "1"
+      VFX_SYNTECH_MAX_INTERACTIVE: "1"
+    volumes:
+      - vfx-data:/data
+      - /etc/vfx-syntech/owner-passphrase:/run/secrets/owner-passphrase:ro
+    networks:
+      - web
+  caddy:
+    image: caddy:2
+    container_name: vfx-caddy
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      - vfx
+    networks:
+      web:
+        ipv4_address: 172.30.0.10
+networks:
+  web:
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24
+          # gli IP dinamici (vfx) restano nella meta' alta: non possono prendere il .10 fisso di Caddy
+          ip_range: 172.30.0.128/25
+volumes:
+  vfx-data:
+    name: vfx-data
+  caddy-data:
+  caddy-config:

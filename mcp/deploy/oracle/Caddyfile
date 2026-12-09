@@ -1,0 +1,11 @@
+# Caddy v2: TLS automatico (Let's Encrypt) + reverse proxy verso il container "vfx" (vedi docker-compose.yml).
+mcp.vfx-syntech.duckdns.org {
+	# upload fino a 2 GB (l'app ne accetta 2048 MiB e risponde da sola 413 oltre)
+	request_body {
+		max_size 2100MiB
+	}
+	reverse_proxy vfx:8787 {
+		# nessun buffering: gli eventi in streaming (SSE) passano subito
+		flush_interval -1
+	}
+}

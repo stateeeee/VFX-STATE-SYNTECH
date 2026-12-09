@@ -309,6 +309,12 @@ body {
   background-image: linear-gradient(100deg, #6d28d9 0%, #5b21b6 25%, #a16207 50%, #92400e 75%, #6d28d9 100%);
 }
 
+/* The hero wordmark keeps the night ramp in day too (operator: identical to night).
+   The raised-title relief drops `.hero-gel-text` and paints with this class alone. */
+.syn-day [data-testid="hero-wordmark"] .hero-gradient:not(.hero-gel-text) {
+  background-image: linear-gradient(100deg, #8b5cf6 0%, #7c3aed 25%, #ffda4d 50%, #ffb31a 75%, #8b5cf6 100%);
+}
+
 /* ── Hero wordmark in the same gel as the slab and the logo ────────
    Same texture, same 3D idea. On the logo the mark's own luminance does the
    shaping; text has no such map, so the relief comes from the gel tile itself:
@@ -344,14 +350,15 @@ body {
   animation: syn-gel-text-flow 6s linear infinite;
 }
 
-/* day mode: the deeper ramp, as the plain wordmark gets */
+/* day mode: the hero wordmark is IDENTICAL to night (operator: night is perfect).
+   `.syn-day .hero-gradient` (specificity 0,2,0) would otherwise swap in the deep
+   ramp, so the night stack is restated at the same specificity. */
 .syn-day .hero-gel-text {
   background-image:
     var(--syn-gel-tex-text, none),
-    linear-gradient(to bottom, rgba(255, 255, 255, 0.36) 0%, rgba(255, 255, 255, 0.06) 38%, transparent 54%),
-    linear-gradient(to top, rgba(0, 0, 0, 0.26) 0%, rgba(0, 0, 0, 0.05) 30%, transparent 46%),
-    /* day: one step lighter than the flat day wordmark, same headroom reasoning */
-    linear-gradient(100deg, #7c3aed 0%, #6d28d9 25%, #c67c0a 50%, #a16207 75%, #7c3aed 100%);
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.46) 0%, rgba(255, 255, 255, 0.08) 38%, transparent 54%),
+    linear-gradient(to top, rgba(0, 0, 0, 0.34) 0%, rgba(0, 0, 0, 0.07) 30%, transparent 46%),
+    linear-gradient(100deg, #a78bfa 0%, #8b5cf6 25%, #ffda4d 50%, #ffb31a 75%, #a78bfa 100%);
 }
 
 /* the ramp sweeps exactly like the plain wordmark; the gel drifts gently with it */
