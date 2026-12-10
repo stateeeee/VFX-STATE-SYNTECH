@@ -74,6 +74,7 @@ Use for: daytime, car, street scenes.
 Mood: gritty, desaturated, high contrast.
 `anamorphic_lab`: `s-sat` 0.25, `s-contrast` 0.6, `s-lift` 0, `s-exposure` -0.2, `s-grain` 0.55, `s-vignette` 0.5.
 Then `analog`: `knob:scanlinesAmt` 0.35, `knob:noiseAmt` 0.15, `knob:tearAmt` 0.2, `sl-modDepth` 0.4.
+Order on purpose: `analog` goes after the grade as a finishing texture, so the scanlines and noise sit on top of the black-and-white picture instead of being graded with it. `check_render` accepts this order (no "anamorphic_lab last" tip when only `analog` follows it).
 Use for: drill, UK-style street clips.
 
 ## 14. Glitch background, clean artist

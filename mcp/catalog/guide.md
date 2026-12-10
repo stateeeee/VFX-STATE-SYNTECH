@@ -37,7 +37,7 @@ Token economy: small previews, never render a video just to check, trust `check_
 
 `chain: [{effect, params?, from?, to?, fade?, cues?}, ...]`: INPUT -> effect 1 -> effect 2 -> OUTPUT, each effect sees only the previous picture. Max 6 effects by default; 1-3 is best.
 - Person-mask effects FIRST (`bokeh`, `blob_reveal`, `invisible`): after a stylizer there is no person left to find.
-- Motion next (`time_machine`, `blob_tracker`), stylizers (`analog`, `quadtree`, `pointcloud`, `painting`), the grade `anamorphic_lab` last.
+- Motion next (`time_machine`, `blob_tracker`), stylizers (`analog`, `quadtree`, `pointcloud`, `painting`), the grade `anamorphic_lab` last (only `analog` may follow it, as a finishing texture over the grade).
 - Only keys returned by `get_effect` exist; out-of-range values are clamped and reported. Enums by option name or index. Unmentioned params keep defaults.
 - Some looks need a toggle on first (`btn-sort`, `tog-flareMaster`, `paint`, `bfx`, `ar-on-btn`): see the boolean params.
 - Music moves only the reactive effects (`analog`, `time_machine`, `quadtree`: Reactive; `blob_reveal`, `blob_tracker`: Audio Reactive). The others are the look those play over.

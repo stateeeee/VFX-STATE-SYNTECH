@@ -141,8 +141,9 @@ export function optimizerIssues(f: CheckFacts): Issue[] {
 
   /* ── tips ── */
   if (f.quality >= 70 && f.quality < 100) add('tip', `quality ${f.quality}.`, 'Use 100 for the final export (the highest bitrate the encoder accepts).');
+  /* the grade goes last; only analog may follow it, as a finishing texture over the grade (looks.md recipe 13) */
   const ana = chain.findIndex((n) => n.effect === 'anamorphic_lab');
-  if (ana >= 0 && ana < chain.length - 1) add('tip', 'anamorphic_lab is not the last effect, so the effects after it rework its grade and flares.', 'Put anamorphic_lab last (grades go last).');
+  if (ana >= 0 && chain.slice(ana + 1).some((n) => n.effect !== 'analog')) add('tip', 'anamorphic_lab is not the last effect, so the effects after it rework its grade and flares.', 'Put anamorphic_lab last (grades go last); only analog may follow it, as a finishing texture over the grade.');
   if (chain.length >= 3) add('tip', `${chain.length} effects: each one adds render time and they can muddy each other.`, 'Keep only the effects that earn their place (1–3 is usually best).');
   chain.forEach((n, i) => {
     if (D > 0 && n.to !== undefined && n.to > D + 1e-3) add('tip', `${at(i, n)}: to ${n.to} s is beyond the end (${n1(D)} s) and is clamped there.`, 'Fine as is; omit `to` to mean "until the end".');

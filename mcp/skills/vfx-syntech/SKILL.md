@@ -68,7 +68,7 @@ Numbers are clamped (reported); booleans for toggles; enums by option name. Unme
 
 The chain is INPUT -> effect 1 -> effect 2 -> OUTPUT: each effect sees only the previous one's picture.
 - Person-mask effects FIRST (`bokeh`, `blob_reveal`, `invisible`; usually one): after a stylizer there is no person left to find.
-- Then motion (`time_machine`, `blob_tracker`), then stylizers (`analog`, `quadtree`, `pointcloud`, `painting`), the grade `anamorphic_lab` LAST (the lens that glues the chain).
+- Then motion (`time_machine`, `blob_tracker`), then stylizers (`analog`, `quadtree`, `pointcloud`, `painting`), the grade `anamorphic_lab` LAST (the lens that glues the chain), except when `analog` is a finishing texture over the grade (looks.md recipe 13).
 - 1-3 effects; three only if each earns its place. Two glitch effects compete: one dominant, one subtle.
 - Music reaches only effects with a reactive section: `analog`, `time_machine`, `quadtree` (Reactive), `blob_reveal`, `blob_tracker` (Audio Reactive). `anamorphic_lab`, `bokeh`, `invisible`, `pointcloud`, `painting` never move with the track: they are the look the reactive ones play over.
 

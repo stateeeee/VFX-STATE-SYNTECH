@@ -29,6 +29,32 @@ lighting, frame cost and the platform traps, harness playbook, open items).
 
 ## Next step
 
+**SESSIONE 2026-12-10 — MCP: ORDINE DELLA CATENA COERENTE (`analog` DOPO IL GRADE COME RIFINITURA, RICETTA 13). FATTO.**
+Operatore: *"Nella documentazione del server MCP di VFX SYNTECH c'è una piccola incoerenza sull'ordine della catena di effetti …
+Obiettivo: documentazione coerente, senza cambiare il look della ricetta 13 (le scanline sopra il grade B/N sono volute)."*
+Orchestrazione: regista (poche righe tra documenti, regola e test), revisione Opus (`syn-reviewer`).
+- **Una regola sola, scritta uguale ovunque:** `anamorphic_lab` in fondo alla catena, tranne quando `analog` è una texture di
+  rifinitura sopra il grade (ricetta 13). In `SKILL.md` (riga 71, come suggerito), `looks.md` ricetta 13 (riga nuova: ordine voluto,
+  scanline e rumore sopra il B/N; `check_render` lo accetta), e — stessa regola, stesse parole — `catalog/guide.md` (la risorsa
+  `syntech://guide` che leggono tutti i client), `GEMINI.md` e `workflow.md` (elenco dei consigli di `check_render`). `server.ts`
+  già compatibile ("grades (anamorphic_lab, analog) last"): non toccato. Valori della ricetta 13 invariati: stesso look.
+- **`check_render` (punto 3 facoltativo, fatto):** niente consiglio "anamorphic_lab last" quando dopo il primo `anamorphic_lab` ci
+  sono solo nodi `analog` (anche due finestre di `analog`); il testo del consiglio ora nomina l'eccezione. Un consiglio non cambia
+  mai il verdetto. Per questo la riga di `looks.md` dice "check_render accetta questo ordine" e non "il consiglio è atteso" (non
+  comparirebbe più).
+- **Test:** in `engine-v2.test.ts` l'asserzione vecchia (consiglio per anamorphic_lab → analog) è sostituita da 4: consiglio per
+  anamorphic_lab → quadtree e anamorphic_lab → analog → quadtree, nessun consiglio per anamorphic_lab → analog e per due finestre di
+  analog dopo il grade. Il test nuovo lanciato sul `check.ts` vecchio fallisce (riga 163): morde.
+- **Verifiche:** `mcp`: `npm ci`, lint pulito, `npm test` 92 (85 ok, 0 falliti, 7 saltati); con Chromium 92 (86 ok, 0 falliti,
+  6 saltati di proposito, motore vero incluso: inspect_media, preview_variants, check_render, render 21:9). Lint dell'app pulito.
+- **Revisione Opus:** **PASS** al primo giro — lint e build di app e `mcp`, test (anche la run con Chromium), 14 casi limite della
+  regola confrontati col codice vecchio, test che morde sia sul `check.ts` vecchio sia su una versione troppo larga. Due finezze di
+  testo facoltative non applicate (citare `references/looks.md`; "quasi bianco e nero").
+- **Lasciato com'è:** due nodi `anamorphic_lab` (due finestre) ricevono ancora il consiglio, come prima: la regola guarda il PRIMO
+  `anamorphic_lab`. Se serve, il revisore propone di guardare l'ULTIMO (`lastIndexOf`): decisione di prodotto, non fatta.
+- **Prossimo passo (invariato):** l'operatore segue `mcp/docs/oracle.md`; quando `curl https://mcp.vfx-syntech.duckdns.org/healthz`
+  risponde e `doctor` è ok, scrivere l'URL in `src/mcp-config.ts`.
+
 **SESSIONE 2026-12-09 — GIORNO COME LA NOTTE (luna, card, scritta) + KIT PER METTERE ONLINE L'MCP GRATIS (Oracle + DuckDNS). FATTO.**
 Operatore: *"di giorno la luna … grigia non nera … nella sezione verticale degli effetti … l'immagine … più visibile … il liquid
 glass è troppo poco presente, copia quello della sezione nodi … la scritta grande VFX SYNTECH … il giallo è troppo scuro, deve

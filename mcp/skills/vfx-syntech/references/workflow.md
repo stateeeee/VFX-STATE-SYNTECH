@@ -49,7 +49,7 @@ A video render is reactive to its own soundtrack automatically; for a photo anim
 - `verdict`: `broken` (any error), `improve` (any warning), `ok`.
 - Errors: rejected params, video longer than the account limit, no renders left, window starting after the end, audio-only input, empty chain.
 - Warnings: clamped params; output ~ source (effect does almost nothing: switch off, thresholds, `time` outside the window); blown highlights or crushed blacks versus the source; person effect after a destructive one; `audio: false` with a soundtrack; fade longer than half the window; cue outside the clip; `time_machine` on a photo; `quality` under 70.
-- Tips: `quality` 100 for the final; `anamorphic_lab` not last; 3+ effects (slower); `to` past the end (clamped); reactive effects with no soundtrack; watermark and renders left (only if the code has them).
+- Tips: `quality` 100 for the final; `anamorphic_lab` not last (only `analog` may follow it, as a finishing texture); 3+ effects (slower); `to` past the end (clamped); reactive effects with no soundtrack; watermark and renders left (only if the code has them).
 - `plan`: final width x height, fps, frames, `duration_source` / `duration_output` / `same_length`, audio source, estimated minutes (an estimate).
 
 Fix, re-run, repeat until no error or warning remains. Then `render_video` with the same arguments and `quality` 100. A dark or bright SOURCE is the footage, not the chain's fault: judge what the chain did to it.

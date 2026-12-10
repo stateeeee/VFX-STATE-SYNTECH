@@ -157,7 +157,11 @@ test('check_render rules: errors, warnings, tips and the verdict', () => {
   assert.ok(has(optimizerIssues(facts({ kind: 'image', chain: [{ effect: 'time_machine' }], sourceAudio: false })), 'warning', /time_machine on a photo/));
   assert.ok(has(optimizerIssues(facts({ quality: 60 })), 'warning', /quality 60/));
   assert.ok(has(optimizerIssues(facts({ quality: 80 })), 'tip', /quality 80/));
-  assert.ok(has(optimizerIssues(facts({ chain: [{ effect: 'anamorphic_lab' }, { effect: 'analog' }] })), 'tip', /not the last/));
+  /* the grade goes last, except analog as a finishing texture over it (looks.md recipe 13) */
+  assert.ok(has(optimizerIssues(facts({ chain: [{ effect: 'anamorphic_lab' }, { effect: 'quadtree' }] })), 'tip', /not the last/));
+  assert.ok(has(optimizerIssues(facts({ chain: [{ effect: 'anamorphic_lab' }, { effect: 'analog' }, { effect: 'quadtree' }] })), 'tip', /not the last/));
+  assert.ok(!has(optimizerIssues(facts({ chain: [{ effect: 'anamorphic_lab' }, { effect: 'analog' }] })), 'tip', /not the last/));
+  assert.ok(!has(optimizerIssues(facts({ chain: [{ effect: 'anamorphic_lab' }, { effect: 'analog', from: 1, to: 3 }, { effect: 'analog', from: 6, to: 8 }] })), 'tip', /not the last/));
   assert.ok(has(optimizerIssues(facts({ chain: [{ effect: 'bokeh' }, { effect: 'analog' }, { effect: 'anamorphic_lab' }] })), 'tip', /3 effects/));
   assert.ok(has(optimizerIssues(facts({ chain: [{ effect: 'analog', to: 30 }] })), 'tip', /beyond the end/));
   assert.ok(has(optimizerIssues(facts({ cropArea: 0.32 })), 'tip', /keeps only 32%/));
