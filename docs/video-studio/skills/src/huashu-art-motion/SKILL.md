@@ -10,6 +10,13 @@ are in `GUIDA.md`, unchanged, written in **Chinese**: read them and answer the u
 language. Paths in `GUIDA.md` are relative to this folder. Not included: `assets/showcase`
 (demo GIFs), `assets/新风格v2_证据` (work-in-progress evidence images) and `tests/`.
 
+**First step before any script:** the render engine is packed as `scripts/engine.zip` (348 files;
+a Claude account accepts at most 200 files per zip). Unzip it in place once, so that
+`scripts/engine/` exists as `GUIDA.md` expects: `cd scripts && unzip -q -o engine.zip` (or
+`python -c "import zipfile; zipfile.ZipFile('engine.zip').extractall('.')"`). If the skill folder is read-only, first copy the whole
+folder to a writable working folder and work from the copy. In a copy that already has
+`scripts/engine/` (installed on the PC with npx), skip this step.
+
 ## Rules
 
 1. If `CLAUDE-VIDEO-STUDIO.md` is in the chat, its rules and its taste registry come first.

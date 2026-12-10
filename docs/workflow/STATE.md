@@ -1275,6 +1275,15 @@ la skill … deve imparare dalle modifiche che gli faccio"*. Nuova cartella `doc
   con un indice perché la descrizione originale è di 31.000 caratteri), Huashu Art Motion (zip di 26 MB consegnato in
   chat, non nel repository); `skills/README.md` con origine e commit di ogni pacchetto; testo per Claude Code
   corretto (claude-shorts solo dentro WSL); trascrizione con ripiego sulla CPU; prove in VERIFICA §5.4.
+- v2.4 (stesso giorno): l'utente ha caricato gli zip e claude.ai ne ha **rifiutati** quattro (threejs 14 SKILL.md,
+  motion-graphics 16, barty 7; huashu oltre 200 file) più `reanimate-main` (descrizione di 1.086 caratteri). Zip
+  rifatti: nei pacchetti le guide si chiamano `GUIDE.md`; il motore di huashu va in `scripts/engine.zip`;
+  `reanimate-skill.zip` con descrizione di 861 caratteri; nuovi `hyperframes-video.zip` (le 9 skill HyperFrames,
+  Apache-2.0) e `ghost-editor.zip` (12 MB, in chat; render solo sul PC, passo B9). Nuovo `skills/controlla_zip.py`
+  (un SKILL.md, ≤200 file, nome e descrizione validi). Remotion sull'account = plugin della directory. Manuale §4,
+  §8, §10.3–10.5, §10.10 aggiornati; prove e correzione dei verdetti di §5.3/§5.4 in VERIFICA §5.5.
+  **Prossimo passo:** l'utente ricarica i 7 zip e aggiunge Remotion; poi l'integrazione di Gemini (skill
+  `gemini-aiuto`, in attesa della chiave come Network secret).
 
 ### 2026-10-11 (notte) — Timer di lavoro, timeline per tutti, solo IMAGE · VIDEO · WEBCAM
 

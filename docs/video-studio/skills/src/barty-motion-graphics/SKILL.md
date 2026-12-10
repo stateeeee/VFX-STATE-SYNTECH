@@ -6,7 +6,7 @@ description: Six video skills by Barty-Bart (MIT) - motion-graphic B-roll timed 
 # Barty-Bart motion graphics (pacchetto unico)
 
 Bundle of the 6 skills of `Barty-Bart/motion-graphics` (MIT, see `LICENSE`), packed as one skill
-so it uploads to a Claude account in one go. The guides are unchanged. The sounds in
+so it uploads to a Claude account in one go. The guides are unchanged except for the file name: each guide's upstream `SKILL.md` is renamed `GUIDE.md` (a Claude account accepts one SKILL.md per zip). When a guide or its README mentions `SKILL.md`, it means that guide's `GUIDE.md`. The sounds in
 `guide/sound-effects/sfx/` are CC0 (sources in `guide/sound-effects/LICENSES.md`); the Mixkit
 sounds listed under `runtime` in the manifest are downloaded into the project when used (Mixkit
 free licence: commercial videos yes, redistributing the files no).
@@ -15,7 +15,7 @@ they are fine, as loose files they are not.
 
 ## How to use it
 
-1. Pick the guide for the task below and read it: `guide/<name>/SKILL.md`. Paths inside a guide
+1. Pick the guide for the task below and read it: `guide/<name>/GUIDE.md`. Paths inside a guide
    (`scripts/`, `engine/`, `sfx/`...) are relative to that guide's folder.
 2. If `CLAUDE-VIDEO-STUDIO.md` is in the chat, its rules and its taste registry come first.
    Never change the artist's master audio: the sound pass goes on a copy or on its own track.
@@ -25,9 +25,9 @@ they are fine, as loose files they are not.
 
 | Task | Guide |
 |---|---|
-| Cut out a person / object from the background, masks per frame | `guide/object-separation/SKILL.md` |
-| Sound effects on cues, cuts locked to the beat | `guide/sound-effects/SKILL.md` |
-| Motion-graphic B-roll timed to the spoken words | `guide/motion-broll/SKILL.md` |
-| 12-20 s high-energy teaser, beat-locked, kinetic type | `guide/explainer-high-energy/SKILL.md` |
-| 10-30 s one-shot explainer (one element travelling) | `guide/explainer-engaging/SKILL.md` |
-| 45-90 s clean product demo | `guide/explainer-default/SKILL.md` |
+| Cut out a person / object from the background, masks per frame | `guide/object-separation/GUIDE.md` |
+| Sound effects on cues, cuts locked to the beat | `guide/sound-effects/GUIDE.md` |
+| Motion-graphic B-roll timed to the spoken words | `guide/motion-broll/GUIDE.md` |
+| 12-20 s high-energy teaser, beat-locked, kinetic type | `guide/explainer-high-energy/GUIDE.md` |
+| 10-30 s one-shot explainer (one element travelling) | `guide/explainer-engaging/GUIDE.md` |
+| 45-90 s clean product demo | `guide/explainer-default/GUIDE.md` |

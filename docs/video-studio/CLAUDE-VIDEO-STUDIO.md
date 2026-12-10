@@ -1,6 +1,6 @@
 # CLAUDE VIDEO STUDIO — Manuale operativo di State
 
-**Versione 2026.12.10-v2.3 · Voci nel registro del gusto: 0 · Ultimo salvataggio del registro: —**
+**Versione 2026.12.10-v2.4 · Voci nel registro del gusto: 0 · Ultimo salvataggio del registro: —**
 
 > ### Per l'utente (State): come si usa questo file
 > - **È l'unico file da allegare.** Allegalo all'inizio di ogni nuova chat di lavoro video (Desktop, Cowork,
@@ -213,15 +213,17 @@ Le risposte diventano voci di §13.
   se sei in cloud, dillo all'utente e prepara solo piano, script e brief.
 - **Skill e plugin dell'account (2026-12-10)**: per il video ci sono le skill ECC (`video-editing`,
   `remotion-video-creation`, `short-video-distribution`, `fal-ai-media`, `taste`…) e il plugin **ffmpeg-llm**,
-  attivato dall'utente il 2026-12-10 (comparso anche in una sessione di Claude Code). Remotion e HyperFrames non
-  sono plugin dell'account. **Da caricare** (2026-12-10): Three.js Skills, motion-graphics-skills, le skill di Barty-Bart, Whisper, yt-dlp,
-  e le quattro chieste dopo (vox-explainer di CK42BB, Bang Motion, Claude Drawing di cloveric, Huashu Art Motion)
-  hanno un pacchetto pronto (§10.10 A); claude-shorts si installa solo sul PC
-  (§10.10 B); ghost-editor e MotionClone non sono adatti all'utente (§10.10 C). Se una di queste skill non è tra le
-  tue, non è ancora caricata: dillo all'utente e indicagli §10.10.
-- **Remotion** e **HyperFrames**: l'utente li ha installati in Claude Code (2026-12-10). Non risultano come plugin
-  dell'account, quindi in Desktop chat/Cowork possono mancare. In Claude Code controlla con `/plugin`; se mancano,
-  §10.3 e §10.4.
+  attivato dall'utente il 2026-12-10 (comparso anche in una sessione di Claude Code). **Caricate sull'account**
+  (2026-12-10): bang-motion, disegno-procedurale, trascrizione-whisper, scarica-riferimento, vox-explainer-atlas.
+  **Da ricaricare** con gli zip rifatti (i primi erano rifiutati: più di un SKILL.md, più di 200 file, descrizione
+  troppo lunga): threejs-skills, motion-graphics-skills, barty-motion-graphics, huashu-art-motion, reanimate; **nuovi
+  da caricare**: hyperframes-video, ghost-editor; **Remotion** si aggiunge dalla directory dei plugin (§10.3 modo 1).
+  claude-shorts si installa solo sul PC (§10.10 B); MotionClone non è adatto (§10.10 C). Se una di queste skill non è
+  tra le tue, non è ancora caricata: dillo all'utente e indicagli §10.10.
+- **Remotion** e **HyperFrames**: l'utente li ha installati in Claude Code sul PC (2026-12-10). Quelli di Claude Code
+  **non** compaiono tra le skill dell'account: in claude.ai, Desktop chat e Cowork servono il plugin Remotion della
+  directory (§10.3 modo 1) e lo zip `hyperframes-video` (§10.10 A). In Claude Code controlla con `/plugin`; se
+  mancano, §10.3 e §10.4.
 
 ---
 
@@ -449,7 +451,7 @@ usi e perché, in una riga. Se due skill fanno la stessa cosa, usa quella più s
 |---|---|---|---|
 | **reanimate** | Rifare un'animazione da video/gif/sito misurandola e verificandola fotogramma per fotogramma | Girato reale, 3D complesso da video (va in Blender a occhio + misure) | §10.5 |
 | **Remotion** (`remotion-best-practices`, `remotion-create`, `remotion-render`, `remotion-captions`, `remotion-multimedia`, `remotion-studio`…) | Lyric, kinetic type, titoli, visualizer guidati dall'audio, grafiche precise al fotogramma, overlay con alfa | Effetti sul girato (→ VFX SYNTECH), 3D vero (→ Blender) | §10.3 |
-| **HyperFrames** | Motion in HTML/CSS/GSAP/Three.js, titoli e grafiche stile web | Lavori già avviati in Remotion | §10.4 |
+| **HyperFrames** (sull'account: skill `hyperframes-video`) | Motion in HTML/CSS/GSAP/Three.js, titoli e grafiche stile web, ~450 blocchi pronti, ricostruzione di un video come progetto modificabile | Lavori già avviati in Remotion | §10.4 |
 | `remotion-video-creation` (ECC) | Alternativa alle skill ufficiali Remotion se quelle mancano | — | plugin ECC |
 | **vfx-syntech** | Effetti reattivi e look sul footage, catene di effetti, beat sync | Grafica da zero | §10.6 |
 | `blender-motion-state-inspection` (ECC) | Rig, pose, contatto col suolo, retarget nei personaggi | Scene senza rig | plugin ECC |
@@ -463,7 +465,7 @@ usi e perché, in una riga. Se due skill fanno la stessa cosa, usa quella più s
 | **barty-motion-graphics** (Barty-Bart: `motion-broll`, `object-separation`, `explainer-*`, `sound-effects`) | B-roll grafico a tempo con le parole, **scontorno di persona/oggetto in locale**, effetti sonori a tempo | Lyric video (meglio Remotion) | §10.10 |
 | **trascrizione-whisper** (faster-whisper; whisperX per la massima precisione) | Trascrizione con i tempi parola per parola: testi per lyric video, sottotitoli, tagli sul parlato. whisperX allinea meglio le parole | Il rap sul beat pieno sbaglia di più: trascrivi lo stem della voce se c'è | §10.10 |
 | **scarica-riferimento** (yt-dlp) | Scaricare un video di riferimento da un link (anche YouTube) per analizzarlo (§6) | ⚠ Solo materiale tuo, del cliente o come riferimento privato: i Termini di YouTube vietano il download salvo dove lo permette. Mai materiale scaricato nella consegna | §10.10 |
-| **ghost-editor** (facoltativo) | Reel da un video in cui si parla in camera (talking head), 19 stili | Videoclip musicali; ⚠ fatto per Mac Apple silicon (Windows: port non più provato) | §10.10 |
+| **ghost-editor** (facoltativo) | Reel da un video in cui si parla in camera (talking head), 19 stili | Videoclip musicali; ⚠ fatto per Mac Apple silicon (Windows: port non più provato); su claude.ai solo il piano del montaggio | §10.10 |
 | **MotionClone** (blixvip, facoltativo) | Rifare un video di riferimento come progetto HyperFrames modificabile, con confronto | ⚠ Usa il tuo account **ChatGPT/Codex**, non Claude: può richiedere un piano ChatGPT a pagamento (escluso dal budget salvo richiesta) e manda fotogrammi a OpenAI. Di base usa reanimate (§10.5) | §10.10 |
 | **bang-motion** (Bang Tutorial) | Intro, opener, promo, bumper, tipografia cinetica e video esplicativi in HTML + GSAP (+ Three.js), export MP4 al fotogramma | Effetti sul girato; ⚠ la strada After Effects via Higgsfield solo se l'utente la chiede | §10.10 |
 | **disegno-procedurale** (cloveric, "Claude Drawing") | Illustrazioni dipinte in Python, 83 stili (inchiostro, acquerello, olio, xilografia, fumetto, VHS…), ripetibili; il disegno che si forma per un'animazione | Foto realistiche | §10.10 |
@@ -607,8 +609,10 @@ npx remotion render src/index.ts Overlay out/overlay.mov --codec=prores --prores
 Senza `--pixel-format=yuva444p10le` l'overlay **non** ha il canale alfa.
 
 ### 10.4 HyperFrames
-Non è nella directory dei plugin di Anthropic (controllato il 2026-12-10): si installa da **Claude Code** (CLI o
-scheda Code di Desktop).
+Non è nella directory dei plugin di Anthropic (controllato il 2026-12-10). Sull'**account** (claude.ai, Desktop,
+Cowork) carica `hyperframes-video.zip` (§10.10 A): le skill ci sono, ma il render va fatto sul PC. Sul **PC** si
+installa da **Claude Code** (CLI o scheda Code di Desktop); il plugin installato lì non compare tra le skill
+dell'account, e viceversa.
 1. PowerShell: `node -v` → serve **22.19 o più recente**. Se è più vecchio: https://nodejs.org (versione LTS),
    poi chiudi e riapri PowerShell.
 2. `claude plugin marketplace add heygen-com/hyperframes`
@@ -629,8 +633,9 @@ da solo. L'autore dice: Windows non testato.
 - **Claude Code**: `npx skills add NiazMorshed2007/reanimate -g -a claude-code` (🟡 dal README del progetto).
   In alternativa, a mano: estrai `reanimate-skill.zip` (in questa cartella) in `%USERPROFILE%\.claude\skills\`,
   in modo che esista `%USERPROFILE%\.claude\skills\reanimate\SKILL.md`.
-- **claude.ai / Cowork**: Customize → Skills → carica `reanimate-skill.zip` (solo la skill, 86 KB; non lo zip
-  intero del repo da 35 MB, che contiene anche il sito di esempi). ⚪ Gli script richiedono Bun nell'ambiente:
+- **claude.ai / Cowork**: Customize → Skills → carica `reanimate-skill.zip` (solo la skill, 82 KB, con la
+  descrizione accorciata a 861 caratteri: l'originale ne ha 1.086 e claude.ai la rifiuta; non lo zip intero del
+  repo, `reanimate-main.zip`, che contiene anche il sito di esempi e viene rifiutato). ⚪ Gli script richiedono Bun nell'ambiente:
   se non c'è, Claude usa il metodo FFmpeg di §11.2.
 - **Bun** su Windows (⚪ comando dalla documentazione di Bun, non verificato qui):
   `powershell -c "irm bun.sh/install.ps1 | iex"`. Primo avvio: circa 250 MB (Chromium + FFmpeg), nessuna chiave.
@@ -685,26 +690,36 @@ installa Claude Code sul PC (B, un testo da incollare).
 **A. Sull'account (claude.ai, Desktop, Cowork): carica gli zip.** I pacchetti sono in `docs/video-studio/skills/`
 del repository VFX SYNTECH (ramo `claude/nifty-knuth-euwlq9`, oppure `main` dopo il merge): su GitHub apri il file
 e premi **Download raw file**. Fa eccezione `huashu-art-motion.zip` (26 MB, troppo grande per il repository): è stato
-consegnato in chat il 2026-12-10; se serve di nuovo, chiedi a Claude Code di rifarlo seguendo `skills/README.md`
-(oppure installalo sul PC con la strada B). Ogni zip contiene una cartella con il suo
-`SKILL.md` alla radice: un indice breve, in inglese e italiano, che dice quale file originale leggere. I file
-originali sono invariati (sotto `guide/`, oppure rinominati `GUIDA.md`); `skills/README.md` dice da dove viene ogni
-pacchetto e cosa è stato tolto. Passi: claude.ai → **Impostazioni → Capacità** → attiva *Esecuzione di codice e
-creazione di file* → sezione **Skill** → **Carica skill** → scegli lo zip; ripeti per ogni zip. (⚪ i nomi dei menu
-possono cambiare; il caricamento non è stato provato da qui.) Le skill caricate valgono in claude.ai, Desktop e Cowork,
+consegnato in chat il 2026-12-10; lo stesso vale per `ghost-editor.zip` (12 MB). Se servono di nuovo, chiedi a
+Claude Code di rifarli seguendo `skills/README.md` (oppure installali sul PC con la strada B). Ogni zip contiene una
+cartella con il suo `SKILL.md` alla radice: un indice breve, in inglese e italiano, che dice quale file originale
+leggere. I file originali sono invariati, salvo il nome (le guide sotto `guide/` si chiamano `GUIDE.md`, le guide
+uniche `GUIDA.md` o `GUIDE.md`); `skills/README.md` dice da dove viene ogni pacchetto e cosa è stato tolto o compresso.
+
+**Regole di claude.ai per gli zip** (dagli errori veri del 2026-12-10): un solo file `SKILL.md` per zip, al massimo
+200 file, descrizione di al massimo 1.024 caratteri. Lo zip intero di un repository GitHub (es. `reanimate-main.zip`)
+di solito non passa: carica il pacchetto preparato qui. Prima di consegnare uno zip, Claude lo controlla con
+`python3 docs/video-studio/skills/controlla_zip.py <zip>`. Passi: claude.ai → **Impostazioni → Capacità** → attiva *Esecuzione di codice e
+creazione di file* → sezione **Skill** → **Carica skill** → scegli lo zip; ripeti per ogni zip. ✅ Caricati
+dall'utente il 2026-12-10: bang-motion, disegno-procedurale, trascrizione-whisper, scarica-riferimento,
+vox-explainer-atlas. Rifatti lo stesso giorno, da ricaricare: threejs-skills, motion-graphics-skills,
+barty-motion-graphics, huashu-art-motion, reanimate, più i nuovi hyperframes-video e ghost-editor. Le skill caricate valgono in claude.ai, Desktop e Cowork,
 non in Claude Code (lì vale B).
 
 | Zip | Contiene | In chat (claude.ai) | Stato |
 |---|---|---|---|
-| `threejs-skills.zip` | le 13 guide `threejs-*` di CloudAI-X | sì: sono guide per scrivere codice | ✅ MIT · zip controllato |
-| `motion-graphics-skills.zip` | le 15 skill di charlie947 | scrive brief, prompt e codice; il render HyperFrames va fatto sul PC | ✅ MIT · zip controllato |
-| `barty-motion-graphics.zip` | le 6 skill di Barty-Bart + 109 suoni CC0 (altri 41 suoni Mixkit si scaricano al momento: uso commerciale sì, ridistribuzione no) | piano e codice; SAM 2, Playwright e il passaggio sonoro girano sul PC | ✅ MIT (LICENSE), suoni CC0 · zip controllato |
+| `threejs-skills.zip` | le 13 guide `threejs-*` di CloudAI-X | sì: sono guide per scrivere codice | ✅ MIT · zip rifatto (1 SKILL.md) · da ricaricare |
+| `motion-graphics-skills.zip` | le 15 skill di charlie947 | scrive brief, prompt e codice; il render HyperFrames va fatto sul PC | ✅ MIT · zip rifatto (1 SKILL.md) · da ricaricare |
+| `barty-motion-graphics.zip` | le 6 skill di Barty-Bart + 109 suoni CC0 (altri 41 suoni Mixkit si scaricano al momento: uso commerciale sì, ridistribuzione no) | piano e codice; SAM 2, Playwright e il passaggio sonoro girano sul PC | ✅ MIT (LICENSE), suoni CC0 · zip rifatto (1 SKILL.md) · da ricaricare |
 | `trascrizione-whisper.zip` | skill scritta per te: faster-whisper → SRT per frase, SRT parola per parola, JSON, parole incerte | serve il PC (il modello si scarica da Hugging Face) | ✅ script provato con un modello finto · ⚪ trascrizione vera non provata qui |
 | `scarica-riferimento.zip` | skill scritta per te: yt-dlp con le regole (Termini, mai in consegna, niente cookie) | serve il PC (dai server cloud molti siti bloccano) | ✅ opzioni controllate su yt-dlp 2026.12.6 · ⚪ download non provato qui |
 | `bang-motion.zip` | Bang Motion v1.19.0 (guida in indonesiano, Claude risponde in italiano); senza la galleria `docs/` | scrive l'HTML; l'export MP4 (Puppeteer + FFmpeg) sul PC | ✅ MIT · zip controllato |
 | `disegno-procedurale.zip` | Claude Drawing di cloveric (guida in cinese) con librerie ed esempi `.py`, senza le immagini d'esempio (156 MB) | sì se la chat può eseguire Python con numpy e Pillow | ✅ MIT · zip controllato |
 | `vox-explainer-atlas.zip` | vox-explainer di CK42BB, rinominato per non sovrascrivere quello gratuito | serve il PC e la chiave Atlas Cloud; **a pagamento** | ✅ MIT · zip controllato · ⚪ non eseguito (a pagamento) |
-| `huashu-art-motion.zip` (26 MB, consegnato in chat) | Huashu Art Motion v1.3.1 (guida in cinese) senza GIF dimostrative, test e immagini di lavoro | scrive scaletta e specifiche; il render (uv + Playwright + FFmpeg) sul PC | ✅ MIT · zip controllato · ⚪ caricamento di 26 MB non provato |
+| `huashu-art-motion.zip` (26 MB, consegnato in chat) | Huashu Art Motion v1.3.1 (guida in cinese) senza GIF dimostrative, test e immagini di lavoro; il motore (348 file) è nello zip interno `scripts/engine.zip`, che Claude estrae prima del render | scrive scaletta e specifiche; il render (uv + Playwright + FFmpeg) sul PC | ✅ MIT · zip rifatto (139 file) · da ricaricare · ⚪ peso di 26 MB non provato |
+| `hyperframes-video.zip` | le 9 skill di HyperFrames (HeyGen) in un pacchetto: video da HTML, ~450 blocchi pronti, ricostruzione di un video, port da Remotion, media; `media-use` e `remotion-to-hyperframes` in zip interni | scrive le composizioni; il render (Node + CLI da npm + Chrome) sul PC, dove c'è il plugin (§10.4) | ✅ Apache-2.0 · zip controllato (131 file) · da caricare |
+| `ghost-editor.zip` (12 MB, consegnato in chat) | Ghost Editor: da un parlato grezzo a un reel verticale (take migliori, pause, sottotitoli, SFX, B-roll); tutto il repository in uno zip interno | **solo piano del montaggio**: il render gira sul computer (B9) | ✅ MIT · zip controllato · da caricare |
+| `reanimate-skill.zip` (in `docs/video-studio/`) | reanimate con la descrizione accorciata a 861 caratteri (l'originale ne ha 1.086 e viene rifiutata) | analisi e codice; gli script vogliono Bun (§10.5) | ✅ MIT · zip rifatto · da ricaricare |
 
 **B. Sul PC (Claude Code): incolla questo testo in Claude Code.** I comandi `npx skills` sono stati provati qui
 (Linux, cartella `~/.claude/skills`): 13 + 15 + 6 skill, poi bang-motion e huashu-art-motion. Su Windows la cartella
@@ -726,11 +741,18 @@ Installa per me, a livello utente, questi strumenti video. Prima controlla di av
    b) wsl -- bash -ic "node -v": se manca o è sotto la 22, fermati e dimmelo (in WSL Node si installa con nvm; -ic serve perché nvm si carica solo nelle shell interattive).
    c) wsl -- bash -ic "cd ~ && git clone https://github.com/AgriciDaniel/claude-shorts.git && cd claude-shorts && bash setup.sh && bash install.sh"
    d) Dimmi che /shorts funziona solo con Claude Code avviato DENTRO Ubuntu (WSL), con il suo login: la skill è nella home di Linux.
+9. ghost-editor (porting Windows della comunità, non più provato su Windows dalla v0.3.0: dimmi cosa si rompe).
+   a) Controlla di avere Git for Windows (Git Bash), Node 18+ e FFmpeg completo; se manca: winget install Git.Git · winget install OpenJS.NodeJS.LTS · winget install Gyan.FFmpeg
+   b) setx PYTHONUTF8 1, poi python -m pip install -U openai-whisper numpy opencv-python pillow
+   c) Da Git Bash (setx vale solo per i programmi aperti dopo, quindi qui serve anche export): export PYTHONUTF8=1 && git clone https://github.com/kurbaitaev/ghost-editor ~/.claude/skills/ghost-editor && cd ~/.claude/skills/ghost-editor && bash scripts/doctor.sh
+   d) export PYTHONUTF8=1 && python scripts/library_restore.py --licensed-only (solo musica, suoni Mixkit ed emoji con licenza; NON i meme e i suoni presi da YouTube, anche se doctor.sh li propone).
+   e) Leggi docs/INSTALL.md (sezione Windows) e completa il resto che doctor.sh segnala, tranne i meme; la chiave Gemini è facoltativa e manda fotogrammi a Google: chiedimela solo se la voglio.
 Alla fine elenca ogni voce come installata, già presente o fallita (con l'errore), e dimmi di riavviare Claude Code.
 ```
 
-**C. Non installati, e perché**
-- **ghost-editor** (kurbaitaev): è fatto per Mac Apple silicon; su Windows il port non è più provato. Link:
+**C. Note: ghost-editor (installabile con limiti) e MotionClone (non installato)**
+- **ghost-editor** (kurbaitaev): ora c'è (zip A + passo B9), ma resta fatto per Mac Apple silicon; su Windows è un
+  porting della comunità non più provato. Su claude.ai pianifica solo il montaggio. Link:
   https://github.com/kurbaitaev/ghost-editor
 - **MotionClone** (blixvip): è un'app Windows che lavora con il tuo account **ChatGPT/Codex** (può richiedere un piano
   a pagamento, fuori budget) e manda fotogrammi a OpenAI; lo stesso lavoro lo fa reanimate (§10.5). Link:
@@ -752,7 +774,7 @@ Alla fine elenca ogni voce come installata, già presente o fallita (con l'error
 | **whisperX** | `pip install whisperx` | Python 3.10–3.13; tempi parola per parola più precisi | ✅ PyPI 3.8.6, BSD-2 |
 | openai-whisper | `pip install openai-whisper` | l'originale, più lento | ✅ PyPI 20250625, MIT |
 | **yt-dlp** | B6 (o la skill `scarica-riferimento`); aggiornalo spesso con `python -m pip install -U yt-dlp` | Python 3.11+, usa FFmpeg | ✅ PyPI 2026.12.6, Unlicense · installato qui |
-| ghost-editor (kurbaitaev) | vedi C | Mac Apple silicon; ~4 GB; chiave Gemini facoltativa (manda fotogrammi a Google) | ✅ MIT (README) · non installato |
+| ghost-editor (kurbaitaev) | zip A (in chat) + B9 | Mac Apple silicon; Windows con Git Bash (porting della comunità); ~4 GB; chiave Gemini facoltativa (manda fotogrammi a Google) | ✅ MIT · zip controllato · ⚪ B9 non provato su Windows |
 | MotionClone (blixvip) | vedi C | Git, Python 3.11+, Node 22+, FFmpeg, Chrome, **Codex CLI con account ChatGPT** | ✅ MIT (README) · non installato |
 | ~~MotionClone (LPengYang, ICLR 2025)~~ | — | Modello di ricerca: **nessuna licenza** (non usabile per lavori ai clienti), GPU CUDA. **Escluso** | ✅ verificato |
 

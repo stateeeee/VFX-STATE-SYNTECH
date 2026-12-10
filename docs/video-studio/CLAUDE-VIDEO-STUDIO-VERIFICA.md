@@ -226,3 +226,19 @@ motion-broll; nessuna richiesta di chiavi.
 | Zip delle nove skill | struttura e frontmatter validi | nome `[a-z0-9-]`, senza "claude"/"anthropic", descrizione ≤ 1.024 caratteri, nome = cartella (controllato con PyYAML) | T |
 | `trascrivi.py`, ripiego sulla CPU | **funziona** | finto modello che fallisce sulla GPU con "cublas64_12.dll is not found" durante la lettura dei segmenti: lo script riprova sulla CPU con int8 ed esce regolarmente | T |
 | `yt-dlp -S "vcodec:h264,res,acodec:m4a"` | opzione accettata | yt-dlp 2026.12.06 arriva al passo dell'URL senza errori di opzione | T |
+
+### 5.5 Caricamenti rifiutati e pacchetti rifatti (2026-12-10, manuale v2.4)
+**Correzione:** le righe "Zip per l'account" di §5.3 e "Zip delle nove skill" di §5.4 controllavano solo la radice e il
+frontmatter: **tre zip su nove erano sbagliati** (e un quarto troppo pieno). Lo ha scoperto l'utente caricandoli.
+
+| Cosa | Verdetto | Prova | Liv. |
+|---|---|---|---|
+| Regole di claude.ai per uno zip di skill | un solo `SKILL.md`, ≤ 200 file, `description` ≤ 1.024 caratteri | messaggi d'errore riportati dall'utente: "exactly one SKILL.md file. Currently there are 7" (barty) e "14" (threejs), "too many files (maximum 200)" (huashu), "description … at most 1024 characters" (reanimate-main); "Plugin failed validation with 2 errors" (motion-graphics-skills, 16 SKILL.md) | T (utente) |
+| Caricati senza errori | bang-motion, disegno-procedurale, trascrizione-whisper, scarica-riferimento, vox-explainer-atlas | elenco delle skill attive nella sessione | T |
+| `controlla_zip.py` riconosce gli errori | **sì** | sui vecchi zip dà `BAD` proprio per threejs (14 SKILL.md), motion-graphics (16) e barty (7); `OK` sui 5 caricati | T |
+| Zip rifatti | tutti `OK` | threejs 15 file, motion-graphics 19, barty 152, huashu 139 (motore in `scripts/engine.zip`), reanimate 19 (descrizione 861), hyperframes-video 131 (Apache-2.0), ghost-editor 4 (repo in zip interno, 12 MB) | T |
+| Riferimenti dopo la rinomina `SKILL.md` → `GUIDE.md` | coerenti | gli indici puntano a `guide/<nome>/GUIDE.md`; nelle guide i riferimenti a `SKILL.md` sono spiegati dall'indice; `<SKILLS>` di HyperFrames = cartella `guide/` | T |
+| Caricamento dei nuovi zip su claude.ai | ⚪ da fare dall'utente | non possibile da qui; peso massimo accettato non noto (huashu 26 MB, ghost-editor 12 MB) | ⚪ |
+| Remotion sull'account | plugin della directory Anthropic (12 skill, autore Remotion, 4.0.528) | ricerca nel catalogo plugin, scheda di installazione mostrata all'utente | T |
+| Nomi cinesi in huashu (revisione) | **corretto** | la prima versione, fatta con `zip` senza lingua UTF-8, aveva 99 nomi senza flag UTF-8 (Python li estraeva storpiati); rifatta con Python `zipfile`, anche `scripts/engine.zip`: 0 nomi errati; `controlla_zip.py` ora lo controlla | T |
+| Remotion e HyperFrames "spariti" | non spariti: installati in Claude Code sul PC, che non li mostra sull'account | §4 del manuale | A |
