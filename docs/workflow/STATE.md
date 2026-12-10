@@ -1263,6 +1263,8 @@ la skill … deve imparare dalle modifiche che gli faccio"*. Nuova cartella `doc
 - v2.1 (stesso giorno): §6.5 trasformazione di stile (es. realistico → claymation: AI video-to-video con prova
   pagata solo dopo l'ok sul costo, oppure Blender; finitura a passo due con l'audio originale), §10.9 FFmpeg e plugin
   ffmpeg-llm, Adobe for creativity spento, connettore Blender solo in sessione locale.
+- v2.2 (stesso giorno): §10.10 Three.js Skills, claude-shorts, motion-graphics-skills, motion-graphics, Whisper
+  (faster-whisper / whisperX), yt-dlp, ghost-editor, i due MotionClone; prove in VERIFICA §5.2.
 
 ### 2026-10-11 (notte) — Timer di lavoro, timeline per tutti, solo IMAGE · VIDEO · WEBCAM
 

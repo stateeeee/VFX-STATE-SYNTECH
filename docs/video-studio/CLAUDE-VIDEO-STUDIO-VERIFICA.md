@@ -179,3 +179,20 @@ Windows, se un plugin attivato sull'account arriva anche in Claude Code.
   tagliava l'ultima posa.
 - **ffmpeg-llm**: attivato dall'utente sull'account durante la sessione; le sue skill (`ffmpeg-llm:ffmpeg`,
   `ffmpeg-llm:ffmpeg-command`) e l'agente `ffmpeg-expert` sono comparsi in questa sessione di Claude Code (livello A).
+
+### 5.2 Altri strumenti richiesti dall'utente (2026-12-10, manuale v2.2)
+Fonti: registro PyPI (JSON), README e LICENSE grezzi su raw.githubusercontent.com, ricerca repository dell'API GitHub
+(ora raggiungibile), elenco delle 515 skill dell'account.
+
+| Strumento | Verdetto | Prova | Liv. |
+|---|---|---|---|
+| Installati sull'account? | **NO, nessuno** | nessuna skill con three/whisper/ghost/shorts/clone/yt-dlp; solo ECC `motion-*` (UI web) | A |
+| Three.js Skills = CloudAI-X/threejs-skills | **VERO** | README: 13 skill, three.js r186, `npx skills add cloudai-x/threejs-skills`; LICENSE presente | A/B |
+| "Claude Shorts" = AgriciDaniel/claude-shorts | **PROBABILE** (nome identico) | README: video lungo → clip verticali, faster-whisper + Remotion; Windows solo con WSL 2; MIT. Omonimi: mromidev/claude-animated-shorts (corti animati three.js) e altri | B |
+| Ghost Editor = kurbaitaev/ghost-editor | **VERO** | README: reel talking-head, 19 stili, Mac Apple silicon, Windows port non provato da v0.3.0, MIT | B |
+| Whisper | **VERO** | PyPI: faster-whisper 1.2.1 MIT, openai-whisper 20250625 MIT, whisperx 3.8.6 BSD-2 | A |
+| "YouTube DLP" = yt-dlp | **VERO** | PyPI: yt-dlp 2026.12.6, Unlicense, Python 3.11+ | A |
+| "Motion Skill" | **AMBIGUO** | Candidati: charlie947/motion-graphics-skills (MIT, 15 skill su HyperFrames) e Barty-Bart/motion-graphics (MIT dal README; GitHub: NOASSERTION) | B |
+| MotionClone | **DUE PROGETTI** | LPengYang/MotionClone (ICLR 2025, nessuna licenza, ultimo push 2025-06); blixvip/MotionClone (MIT, Windows, rifà un video come progetto HyperFrames, richiede Codex CLI + account ChatGPT; costi e limiti del tuo account, fotogrammi inviati a ChatGPT) | B |
+
+Nessuno di questi è stato eseguito qui; le stelle GitHub non sono usate come criterio.
