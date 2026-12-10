@@ -1260,6 +1260,9 @@ la skill … deve imparare dalle modifiche che gli faccio"*. Nuova cartella `doc
   HyperFrames no, nessun connettore Blender a livello di account; reanimate (frames + compare) e i nuovi comandi
   FFmpeg provati qui.
 - `reanimate-skill.zip`: la sola skill reanimate (MIT, 86 KB) da caricare su claude.ai / Cowork.
+- v2.1 (stesso giorno): §6.5 trasformazione di stile (es. realistico → claymation: AI video-to-video con prova
+  pagata solo dopo l'ok sul costo, oppure Blender; finitura a passo due con l'audio originale), §10.9 FFmpeg e plugin
+  ffmpeg-llm, Adobe for creativity spento, connettore Blender solo in sessione locale.
 
 ### 2026-10-11 (notte) — Timer di lavoro, timeline per tutti, solo IMAGE · VIDEO · WEBCAM
 

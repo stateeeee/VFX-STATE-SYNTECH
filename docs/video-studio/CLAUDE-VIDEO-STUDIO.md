@@ -1,6 +1,6 @@
 # CLAUDE VIDEO STUDIO — Manuale operativo di State
 
-**Versione 2026.12.10-v2 · Voci nel registro del gusto: 0 · Ultimo salvataggio del registro: —**
+**Versione 2026.12.10-v2.1 · Voci nel registro del gusto: 0 · Ultimo salvataggio del registro: —**
 
 > ### Per l'utente (State): come si usa questo file
 > - **È l'unico file da allegare.** Allegalo all'inizio di ogni nuova chat di lavoro video (Desktop, Cowork,
@@ -176,6 +176,8 @@ Le risposte diventano voci di §13.
 | After Effects | `after-effects-mcp` (Dakkshin o fork) oppure `@ajsmonty/adobe-mcp` | server MCP locale |
 | Direzione creativa | skill ECC `taste`, `taste-application`, `taste-distillation`, `tasteforge-video` | skill |
 | Montaggio e consegna | skill ECC `video-editing`, `short-video-distribution` | skill |
+| Comandi FFmpeg | programma **FFmpeg** (`ffmpeg -version`) + plugin **ffmpeg-llm** (skill `ffmpeg-command`, comando `/ffmpeg`) | programma + plugin |
+| Guardare un video (fotogrammi + trascrizione) | plugin **watch-video** (facoltativo) | plugin |
 | Generazione AI a consumo | **fal** (MCP remoto) + skill ECC `fal-ai-media` | MCP + skill |
 | Voce | **ElevenLabs** (MCP remoto) oppure Kokoro / Piper in locale | MCP / locale |
 
@@ -184,13 +186,23 @@ Le risposte diventano voci di §13.
 - **Quale MCP di Blender ha l'utente?** Se non si capisce dall'elenco, usa la guida di §10.2.
 
 **Stato del suo account claude.ai al 2026-12-10** (da ricontrollare, può cambiare):
-- Connettori collegati: **Adobe**, **Exa** (ricerca web), **higgsfield** (è un abbonamento: escluso dal budget, non proporlo; usalo solo se è l'utente a chiederlo), **invideo
-  Editor** (⚪ costi non verificati: chiedi prima di usarlo).
+- Connettori collegati: **Exa** (ricerca web), **higgsfield** (è un abbonamento: escluso dal budget, non
+  proporlo; usalo solo se è l'utente a chiederlo), **invideo Editor** (probabilmente un MCP di montaggio video con l'AI ⚪; strumenti e
+  costi non verificati: prima di usarlo elenca i suoi strumenti, chiedi e mostra i costi).
+- **Adobe for creativity** (il connettore cloud): l'utente lo tiene **spento** (decisione del 2026-12-10). Non
+  chiamarlo e non proporlo, salvo richiesta esplicita. Non riguarda le app Adobe sul PC né i loro MCP (After
+  Effects, Premiere, Photoshop, Illustrator), che restano da usare (regola 5).
 - Collegamento incompleto: Higgsfield AI, perplexity, Three.js 3D Viewer.
-- **Nessun connettore "Blender" a livello di account**: se c'è, è un'estensione locale di Claude Desktop sul PC
-  (si vede solo lì, §10.2).
-- Plugin attivi sull'account: nessuno. **Remotion** è nella directory dei plugin di Anthropic e si attiva con un
-  clic (§10.3). **HyperFrames** nella directory non c'è: si installa da Claude Code (§10.4).
+- **Il connettore Blender funziona solo nelle sessioni locali** (Claude Desktop o Claude Code sul PC, con Blender
+  aperto), non nelle sessioni cloud: lì risulta spento ed è normale (🟡 detto dall'utente il 2026-12-10). Ogni lavoro 3D va fatto in una sessione locale;
+  se sei in cloud, dillo all'utente e prepara solo piano, script e brief.
+- **Skill e plugin dell'account (2026-12-10)**: per il video ci sono le skill ECC (`video-editing`,
+  `remotion-video-creation`, `short-video-distribution`, `fal-ai-media`, `taste`…) e il plugin **ffmpeg-llm**,
+  attivato dall'utente il 2026-12-10 (comparso anche in una sessione di Claude Code). Remotion e HyperFrames non
+  sono plugin dell'account.
+- **Remotion** e **HyperFrames**: l'utente li ha installati in Claude Code (2026-12-10). Non risultano come plugin
+  dell'account, quindi in Desktop chat/Cowork possono mancare. In Claude Code controlla con `/plugin`; se mancano,
+  §10.3 e §10.4.
 
 ---
 
@@ -213,6 +225,12 @@ Le risposte diventano voci di §13.
 - Quanto identico: stesso movimento e ritmo con la tua grafica (default) o identico al pixel tranne i loghi?
 - Tutto il video o solo un pezzo (da 0:12 a 0:15)? Solo la grafica o anche il footage?
 - Quali elementi sostituisco con i tuoi? (mostra l'inventario di §6.2 e chiedi gli asset mancanti)
+
+**Trasformazione di stile (§6.5)**
+- Quanto deve restare fedele al video originale: stessi movimenti e inquadrature, o basta l'idea?
+- Rifacimento con l'AI (veloce, a pagamento) o ricostruzione in Blender (gratis, più lenta, più controllabile)?
+- Tetto di spesa per questo lavoro? Va bene una prova di 5 secondi prima di tutto il video?
+- L'audio resta quello originale?
 
 **Lyric / kinetic type**
 - Il testo è già sincronizzato (SRT/LRC) o lo ricavo io dall'audio? Lingua e slang da rispettare?
@@ -292,7 +310,7 @@ Regole:
 | VHS, glitch, bokeh, pointcloud, look reattivi al suono | **VFX SYNTECH** (§7.1) |
 | Composizione sul girato, tracking, mascherature | **After Effects** (lui, oppure via MCP) |
 | Montaggio sul beat | Premiere o FFmpeg + skill `video-editing` |
-| Girato reale | non si rifà: serve il suo footage. Generazione AI a consumo (fal) solo con ok e costo mostrato |
+| Girato reale | non si rifà: serve il suo footage. Generazione AI a consumo (fal) solo con ok e costo mostrato. Per cambiargli lo stile: §6.5 |
 
 ### 6.4 Il metodo reanimate (misura → spec → costruisci → verifica → ripeti)
 La skill **reanimate** (§10.5) fa esattamente questo, con i suoi script. Se è installata, usala e segui il suo
@@ -317,6 +335,46 @@ La skill **reanimate** (§10.5) fa esattamente questo, con i suoi script. Se è 
    nascosto.
 7. **Report**: livello di fedeltà, tabella dell'ultimo confronto, fogli affiancati, inventario asset aggiornato,
    differenze residue.
+
+### 6.5 Trasformazione di stile: "rendi questo video claymation / anime / cartoon…"
+Cambiare lo stile di un girato (anche generato dall'AI) **non si fa con Remotion, HyperFrames o FFmpeg**: serve un
+modello generativo video-to-video, oppure ricostruire la scena in 3D. Dillo subito all'utente, poi proponi le
+strade e lascia scegliere.
+
+**Dove lavorare**: Claude Code (o Cowork con Desktop aperto) sul PC, perché servono FFmpeg, i file locali e gli
+MCP. In una chat senza strumenti puoi solo fare l'analisi sui fotogrammi che l'utente allega, il piano e i prompt.
+
+**Strada A — rifacimento con l'AI (veloce, a consumo)**
+1. Analisi: `ffprobe`, tagli, contact sheet (§11.2). Elenca soggetto, azioni, inquadrature, luce.
+2. **Fotogramma di stile**: trasforma 1-3 fotogrammi chiave in still nello stile richiesto (immagine→immagine su fal: prima mostra modello, quantità e costo stimato con `get_pricing` e aspetta
+   il sì, regola 7) → **ok dell'utente sullo stile** prima di toccare il video.
+3. **Prova di 5 secondi** (`ffmpeg -ss 0 -t 5 -i in.mp4 -c copy prova.mp4`) con un modello video-to-video,
+   usando il fotogramma approvato come riferimento di stile. Prima mostra modello, durata e **costo stimato**
+   (`get_pricing` di fal) e aspetta il sì. Strumenti: **fal** (§10.8); **invideo Editor** solo dopo averne
+   controllato strumenti e costi (⚪).
+4. Se la prova va, tutto il video. Se il modello accetta clip brevi, dividi in segmenti sui tagli di scena e
+   tieni **identici** prompt, riferimento di stile e seed, per non far cambiare il look tra un pezzo e l'altro.
+5. Controlli: sfarfallio tra i fotogrammi, coerenza del soggetto (es. una formica ha 6 zampe, sempre le stesse),
+   durata e fps uguali all'originale.
+
+**Strada B — ricostruzione in Blender (gratis, sessione locale, più controllo)**
+Il video originale diventa il riferimento (metodo §6.1-6.4): camera, movimenti, tempi. Si modellano soggetto e set
+come pupazzi di plastilina e si anima a passo due. Più lenta, ma il risultato è davvero "fatto a mano" e ogni
+dettaglio si può correggere. Bozze: still renderizzati → ok → animazione.
+
+**Sempre, alla fine (A e B): la finitura stop motion**
+```bash
+# passo due: ogni posa tenuta 2 fotogrammi, grana leggera; video dal file trasformato, audio dal file ORIGINALE
+ffmpeg -i stile.mp4 -i originale.mp4 -map 0:v -map 1:a? -vf "fps=12,noise=alls=6:allf=t" -r 24 -c:v libx264 -crf 16 -pix_fmt yuv420p -c:a copy out.mp4
+```
+- **Audio sempre dal file originale**, copiato senza modifiche (regola 11): l'uscita dei modelli AI di solito non ha
+  audio, o ne ha uno inventato. Poi controlla con `ffprobe` che video e audio abbiano la stessa durata.
+- **Fps uguali all'originale**: con sorgente a 24 fps usa `fps=12` + `-r 24`; a 25 fps `fps=12.5` + `-r 25`; a 30 fps
+  `fps=15` + `-r 30`.
+Il resto del look claymation va nel prompt o nei materiali 3D: plastilina opaca con leggero lucido, **impronte
+digitali e segni degli attrezzi**, forme morbide e arrotondate, set in miniatura con profondità di campo corta
+(effetto modellino), luce calda da set, piccolo "tremolio" della superficie tra una posa e l'altra.
+Registra nel §13 lo stile approvato (fotogramma di riferimento, prompt, modello, costo): la volta dopo riparti da lì.
 
 ---
 
@@ -378,6 +436,8 @@ usi e perché, in una riga. Se due skill fanno la stessa cosa, usa quella più s
 | `taste` (ECC) | Metodo di direzione creativa: vocabolario estetico, colore, luce, montaggio a tempo | Il look: nasce per angelcore/hyperpop, qui il look viene dal registro | plugin ECC |
 | `taste-application`, `taste-distillation`, `tasteforge-video` (ECC) | Generare varianti da un gusto misurato; interviste di gusto; EDL/FCPXML | — | plugin ECC |
 | `video-editing` (ECC) | Tagli, montaggio sul beat, riadattamenti con FFmpeg | Motion design | plugin ECC |
+| **ffmpeg-llm** (skill `ffmpeg-command`, comando `/ffmpeg`, agente `ffmpeg-expert`) | Scrivere comandi FFmpeg giusti da una descrizione a parole: conversioni, tagli, filtri, codec | Sostituire le ricette già provate di §11.2: per quelle usa §11.2 | §10.9 |
+| **watch-video** (facoltativo) | Far "guardare" un video a Claude: fotogrammi chiave con FFmpeg + trascrizione dell'audio | ⚠ la trascrizione ospitata (Groq/OpenAI) manda l'audio fuori: usa quella locale (faster-whisper) | §10.9 |
 | `short-video-distribution` (ECC) | Consegna per i social (formati, zone sicure, versioni) | — | plugin ECC |
 | `fal-ai-media` (ECC) + **fal** | Clip, immagini, audio generati dall'AI (a consumo) | Tutto quello che si fa gratis con le sue app | §10.8 |
 | `manim-video` (ECC) | Grafici e diagrammi animati (raro nei videoclip) | — | plugin ECC |
@@ -395,6 +455,7 @@ web** (motion/react), non per i video: non usarle qui.
 | Se l'utente chiede… | Strumento principale | Skill / plugin | MCP | Uscita |
 |---|---|---|---|---|
 | "Rifallo identico con i miei loghi" | reanimate + Remotion/HyperFrames/Blender secondo §6.3 | reanimate | VFX SYNTECH per i look, Blender se c'è 3D | MP4 + report di confronto |
+| "Trasforma lo stile del video" (claymation, anime, cartoon…) | AI video-to-video (fal) oppure Blender, secondo §6.5 | `fal-ai-media` | fal; invideo Editor solo dopo il controllo | prova 5 s → video intero → finitura FFmpeg |
 | "Lyric video / kinetic type" | Remotion | Remotion; `taste` per il montaggio a tempo | — | MP4 + overlay ProRes 4444 |
 | "Titoli / logo animato 2D / intro-outro" | Remotion o HyperFrames | Remotion / HyperFrames | Illustrator (logo vettoriale) | MOV con alfa + MP4 |
 | "Logo / testo 3D", "scena astratta", "prodotto 3D" | Blender | `blender-motion-state-inspection` se ci sono rig | MCP for Blender + Blender Lab | EXR multilayer o MP4 |
@@ -402,7 +463,7 @@ web** (motion/react), non per i video: non usarle qui.
 | "Effetti sul mio girato", "look VHS/glitch", "visualizer reattivo" | VFX SYNTECH | `vfx-syntech` | VFX SYNTECH | MP4 stessa durata |
 | "Visualizer / loop / Canvas" | VFX SYNTECH e/o Remotion (audio) | Remotion | VFX SYNTECH | loop MP4 |
 | "Grafiche dentro il mio videoclip" | Remotion/HyperFrames per gli elementi, AE per la composizione | Remotion / HyperFrames | AE MCP (facoltativo) | ProRes 4444 / PNG |
-| "Taglia / riadatta per social" | FFmpeg + skill | `video-editing`, `short-video-distribution` | Adobe (Quick Cut, resize) se va bene il cloud | MP4 9:16 |
+| "Taglia / riadatta per social" | FFmpeg + skill | `video-editing`, `short-video-distribution` | — (Adobe for creativity è spento, §4) | MP4 9:16 |
 | "B-roll o clip generate dall'AI" | fal | `fal-ai-media` | fal | clip a 480p per la bozza → HD dopo l'ok |
 | "Direzione creativa / look" | — | `taste`, `tasteforge-video` + registro §13 | — | moodboard, palette, storyboard |
 
@@ -427,7 +488,10 @@ Legenda: ✅ verificato su fonte primaria · 🟡 verificato in parte o da fonte
 
 ### 10.2 Blender: quale MCP hai e se è quello giusto
 
-**Passo 1 — Guarda cosa c'è (5 minuti):**
+Il connettore Blender funziona **solo nelle sessioni locali** (Desktop o Claude Code sul PC, con Blender aperto):
+in una sessione cloud risulta spento, ed è normale (🟡 detto dall'utente il 2026-12-10).
+
+**Passo 1 — Guarda cosa c'è (5 minuti, sul PC):**
 1. **Claude Desktop** → Impostazioni → **Estensioni** e **Connettori**: cerca una voce "Blender". Se c'è scritto
    "Blender Lab" e il bollino "Anthropic verified", è il **connettore ufficiale**.
 2. **File di configurazione di Desktop**: in PowerShell
@@ -548,7 +612,7 @@ da solo. L'autore dice: Windows non testato.
 ### 10.7 Adobe
 | Cosa | Installazione | Cosa fa davvero | Stato |
 |---|---|---|---|
-| **Adobe for creativity** (ufficiale) | connettore collegato sull'account; remoto `https://adobe-creativity.adobe.io/mcp` | Operazioni **cloud**: Quick Cut, ridimensiona foto/video, pulizia voce, Firefly Boards, font Adobe, Stock (licenze = costi), template Express. **Non comanda After Effects/Premiere sul PC** | ✅ di Adobe, Apache-2.0 |
+| **Adobe for creativity** (ufficiale) | **spento dall'utente (§4)**; remoto `https://adobe-creativity.adobe.io/mcp` | Operazioni **cloud**: Quick Cut, ridimensiona foto/video, pulizia voce, Firefly Boards, font Adobe, Stock (licenze = costi), template Express. **Non comanda After Effects/Premiere sul PC** | ✅ di Adobe, Apache-2.0 |
 | After Effects (Dakkshin) | `git clone https://github.com/Dakkshin/after-effects-mcp.git` → `npm install` → `npm run build` → `npm run install-bridge`; in AE apri il pannello MCP Bridge e attiva gli script | 13 strumenti: composizioni, keyframe, espressioni, effetti, ExtendScript | ✅ MIT, AE 2022+, Windows e Mac |
 | After Effects (fork a-y-ibrahim) | clone + `npm install` + `npm run install-bridge`, poi `claude mcp add AfterEffectsMCP node C:\percorso\after-effects-mcp\build\index.js` | 57 strumenti, compreso `execute-script` | ✅ npm `after-effects-mcp` 1.13.0, MIT |
 | Suite Adobe + Blender (AJSMonty) | `npx -y @ajsmonty/adobe-mcp install --client claude-desktop` (o `claude-code`) | 72 strumenti su AE, Photoshop, Illustrator, Premiere, Character Animator, Blender, Substance Painter | 🟡 MIT |
@@ -564,6 +628,16 @@ da solo. L'autore dice: Windows non testato.
 | Kokoro (voce locale) | `pip install kokoro` | gratis, Apache-2.0 | ✅ |
 | Piper (voce locale) | `pip install piper-tts` | gratis, **GPL-3.0** | ✅ 1.9.0 |
 | Manim | `pip install manim` | gratis, MIT | ✅ 0.22.1 |
+
+### 10.9 FFmpeg (programma e skill)
+- **Il programma**: già installato sul PC (§1). Controllo: `ffmpeg -version`. Tutte le ricette di §11.2 sono state
+  provate con FFmpeg 6.1.1 e funzionano anche **senza** nessuna skill.
+- **Il plugin ffmpeg-llm** (directory dei plugin di Anthropic, autore Yuval Yakubov, versione 0.1.0, community;
+  contiene la skill `ffmpeg-command`, il comando `/ffmpeg` e l'agente `ffmpeg-expert`): aiuta a scrivere comandi
+  FFmpeg da una descrizione. **Attivo sull'account dal 2026-12-10.** Se manca: claude.ai o Desktop → Personalizza →
+  Plugin → cerca "ffmpeg-llm" → aggiungi. ✅ attivato dall'account è comparso anche in Claude Code (sessione cloud).
+- **watch-video** (stessa directory, autore Marcin Sufa, facoltativo): estrae i fotogrammi chiave e trascrive
+  l'audio, per analizzare un video di riferimento. ✅ esiste nel catalogo · ⚪ non provato qui.
 
 ---
 

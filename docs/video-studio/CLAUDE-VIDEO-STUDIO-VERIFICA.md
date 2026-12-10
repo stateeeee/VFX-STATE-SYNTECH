@@ -159,3 +159,23 @@ dei connettori dell'account claude.ai, lo zip `reanimate-main.zip` caricato dall
 **Lacune dichiarate**: il connettore Blender sul PC dell'utente (visibile solo da lì), la pagina
 blender.org/lab/mcp-server, il comando d'installazione di Bun su Windows, il funzionamento di reanimate su
 Windows, se un plugin attivato sull'account arriva anche in Claude Code.
+
+### 5.1 Aggiornamento (2026-12-10, manuale v2.1)
+- **Comando "passo due"** `fps=12,noise=alls=6:allf=t` + `-r 24`: provato con FFmpeg 6.1.1 → uscita 24/1, ogni posa tenuta
+  2 fotogrammi (livello T). Taglio di prova `-ss 0 -t 5 -c copy`: funziona (T).
+- **Plugin dell'account**: ancora nessuno. L'utente dice di aver installato Remotion e HyperFrames in un'altra chat:
+  quindi in Claude Code sul PC, non verificabile da qui.
+- **invideo Editor**: collegato all'account; il catalogo non mostra né descrizione né strumenti → ⚪.
+- **Connettore Blender**: secondo l'utente funziona solo nelle sessioni locali; coerente con quanto visto qui (assente
+  dai connettori dell'account).
+- **Adobe**: spento dall'utente.
+- **Skill dell'account** (515 elencate): nessuna skill FFmpeg; per il video solo le skill ECC (`video-editing`,
+  `remotion-video-creation`, `short-video-distribution`, `fal-ai-media`, `taste`…). Nessun plugin attivo.
+- **ffmpeg-llm** e **watch-video**: presenti nella directory dei plugin di Anthropic (catalogo letto il 2026-12-10),
+  non provati qui (livello A per l'esistenza, ⚪ per il funzionamento).
+- **Finitura stop motion a due ingressi** (`-map 0:v -map 1:a?`, audio copiato): provata con FFmpeg 6.1.1 (livello T)
+  con audio AAC (audio identico bit per bit all'originale), senza audio (esce solo video) e con PCM in .mov.
+  A 24/25/30 fps (`fps=12`/`12.5`/`15` con `-r 24`/`25`/`30`) ogni posa è tenuta esattamente 2 fotogrammi. `-shortest` tolto:
+  tagliava l'ultima posa.
+- **ffmpeg-llm**: attivato dall'utente sull'account durante la sessione; le sue skill (`ffmpeg-llm:ffmpeg`,
+  `ffmpeg-llm:ffmpeg-command`) e l'agente `ffmpeg-expert` sono comparsi in questa sessione di Claude Code (livello A).
