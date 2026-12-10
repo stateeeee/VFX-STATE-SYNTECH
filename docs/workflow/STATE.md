@@ -1265,6 +1265,16 @@ la skill … deve imparare dalle modifiche che gli faccio"*. Nuova cartella `doc
   ffmpeg-llm, Adobe for creativity spento, connettore Blender solo in sessione locale.
 - v2.2 (stesso giorno): §10.10 Three.js Skills, claude-shorts, motion-graphics-skills, motion-graphics, Whisper
   (faster-whisper / whisperX), yt-dlp, ghost-editor, i due MotionClone; prove in VERIFICA §5.2.
+- v2.3 (stesso giorno): `docs/video-studio/skills/` con 5 zip da caricare sull'account (threejs-skills,
+  motion-graphics-skills, barty-motion-graphics: le skill originali MIT sotto `guide/` con un indice; più due skill
+  scritte qui, `trascrizione-whisper` con `scripts/trascrivi.py` e `scarica-riferimento`, sorgenti in `skills/src/`);
+  §10.10 riscritta (A zip, B testo da incollare in Claude Code con comandi provati, C perché ghost-editor e
+  MotionClone no); invideo Editor verificato dal vivo: niente video-to-video, solo immagini (§4, §6.5); prove in
+  VERIFICA §5.3. Poi, su richiesta dell'utente, altre quattro skill: vox-explainer di CK42BB (rinominata
+  `vox-explainer-atlas`: a pagamento e in conflitto di nome), Bang Motion, Claude Drawing (`disegno-procedurale`,
+  con un indice perché la descrizione originale è di 31.000 caratteri), Huashu Art Motion (zip di 26 MB consegnato in
+  chat, non nel repository); `skills/README.md` con origine e commit di ogni pacchetto; testo per Claude Code
+  corretto (claude-shorts solo dentro WSL); trascrizione con ripiego sulla CPU; prove in VERIFICA §5.4.
 
 ### 2026-10-11 (notte) — Timer di lavoro, timeline per tutti, solo IMAGE · VIDEO · WEBCAM
 

@@ -196,3 +196,33 @@ Fonti: registro PyPI (JSON), README e LICENSE grezzi su raw.githubusercontent.co
 | MotionClone | **DUE PROGETTI** | LPengYang/MotionClone (ICLR 2025, nessuna licenza, ultimo push 2025-06); blixvip/MotionClone (MIT, Windows, rifà un video come progetto HyperFrames, richiede Codex CLI + account ChatGPT; costi e limiti del tuo account, fotogrammi inviati a ChatGPT) | B |
 
 Nessuno di questi è stato eseguito qui; le stelle GitHub non sono usate come criterio.
+
+### 5.3 invideo dal vivo e pacchetti delle skill (2026-12-10, manuale v2.3)
+| Cosa | Verdetto | Prova | Liv. |
+|---|---|---|---|
+| invideo Editor fa video-to-video? | **NO** (nessun modello di generazione video; ci sono modelli a crediti per upscale e scontorno video) | Connettore acceso dall'utente: SDK 1.6.0, generatori disponibili `audio_tools`, `image_tools`, `video_tools` (taglio, loop, inversione, scene, audio, frame) e `nanobanana_2` (solo immagini, 0,24/0,32/0,48 crediti a 1K/2K/4K); nessun modello video | T |
+| invideo: costi dell'account | piano free, 10 crediti, generazione non inclusa | `current_user` | T |
+| invideo: cosa è gratis | modifiche, export video e progetto Premiere/Final Cut/DaVinci, letture (metadati, fotogrammi, loudness, beat, sezioni, tonalità) | descrizioni degli strumenti `export` e `media` | A |
+| `npx skills add` (skills 1.10.1) con `-g -a claude-code -y` | **funziona** | in una cartella home di prova: 13 skill threejs, 15 di charlie947, 6 di Barty-Bart copiate in `~/.claude/skills` | T |
+| Licenze dei 4 repository | **MIT** | file LICENSE di cloudai-x, charlie947, Barty-Bart (ora presente) e AgriciDaniel | T |
+| Suoni di Barty-Bart | 109 file CC0 nel repo; 41 Mixkit scaricati al momento | `LICENSES.md` della skill e `manifest.json` | B |
+| claude-shorts `install.sh` | **richiede rsync** | eseguito in una home di prova: si ferma con `rsync: command not found` | T |
+| Whisper e yt-dlp | si installano | venv: faster-whisper 1.2.1, yt-dlp 2026.12.06; le opzioni usate nella skill esistono in `yt-dlp --help` | T |
+| `trascrivi.py` | **funziona** con un modello finto | escono SRT per frase, SRT per parola, JSON; la parola sotto soglia viene segnalata; il file audio resta identico (md5). Il modello vero non si scarica da qui (Hugging Face bloccato dalla rete della sessione) | T (parziale) |
+| Zip per l'account | struttura corretta | 5 zip, ognuno con `<nome>/SKILL.md` alla radice; caricamento su claude.ai non provabile da qui | T / ⚪ |
+
+Codice delle skill di terzi letto prima di impacchettarlo: nessuna chiamata di rete oltre all'installazione dei
+pacchetti, al download di SAM 2 (Hugging Face) e dei suoni Mixkit, e ai font Google nelle pagine di confronto di
+motion-broll; nessuna richiesta di chiavi.
+
+### 5.4 Le quattro skill chieste dopo e le correzioni della revisione (2026-12-10, manuale v2.3)
+| Cosa | Verdetto | Prova | Liv. |
+|---|---|---|---|
+| "CK42BB Vox Explainer Skill" = CK42BB/vox-explainer-skill | **VERO**, MIT | ricerca repository GitHub + LICENSE; pipeline su Atlas Cloud a pagamento (`ATLASCLOUD_API_KEY`) | A |
+| "Bang Tutorial Bang Motion" = bangtutorial/bang-motion | **VERO**, MIT | idem; esiste anche una copia di un altro utente (`eduardoferreira465-sys/https-github.com-bangtutorial-bang-motion`), scartata | A |
+| "Cloveric Claude Drawing Skill" = cloveric/claude-drawing-skill | **VERO**, MIT | idem; nome `claude绘图` non valido per una skill, descrizione di 31.274 caratteri, `SKILL.md` di 372.580 caratteri | T |
+| "Alchaincyf Huashu Art Motion" = alchaincyf/huashu-art-motion | **VERO**, MIT | idem; voce clonata facoltativa su Volcengine (a pagamento); `fetch_reference.py` scarica da Wikimedia Commons | A |
+| `npx skills add` dei quattro | installati | home di prova: bang-motion, huashu-art-motion, `claude` (Claude Drawing), e vox-explainer di CK42BB che **sovrascrive** quello di charlie947 (l'installatore scrive "overwrites") | T |
+| Zip delle nove skill | struttura e frontmatter validi | nome `[a-z0-9-]`, senza "claude"/"anthropic", descrizione ≤ 1.024 caratteri, nome = cartella (controllato con PyYAML) | T |
+| `trascrivi.py`, ripiego sulla CPU | **funziona** | finto modello che fallisce sulla GPU con "cublas64_12.dll is not found" durante la lettura dei segmenti: lo script riprova sulla CPU con int8 ed esce regolarmente | T |
+| `yt-dlp -S "vcodec:h264,res,acodec:m4a"` | opzione accettata | yt-dlp 2026.12.06 arriva al passo dell'URL senza errori di opzione | T |

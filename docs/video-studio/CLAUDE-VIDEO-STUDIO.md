@@ -1,6 +1,6 @@
 # CLAUDE VIDEO STUDIO — Manuale operativo di State
 
-**Versione 2026.12.10-v2.2 · Voci nel registro del gusto: 0 · Ultimo salvataggio del registro: —**
+**Versione 2026.12.10-v2.3 · Voci nel registro del gusto: 0 · Ultimo salvataggio del registro: —**
 
 > ### Per l'utente (State): come si usa questo file
 > - **È l'unico file da allegare.** Allegalo all'inizio di ogni nuova chat di lavoro video (Desktop, Cowork,
@@ -182,7 +182,8 @@ Le risposte diventano voci di §13.
 | Scaricare un riferimento da un link | **yt-dlp** (Python) | programma |
 | Scene three.js (3D nel browser, in Remotion/HyperFrames) | skill **Three.js Skills** (`threejs-fundamentals`…) | skill |
 | Clip verticali da un video lungo | skill **claude-shorts** | skill + script |
-| Motion graphics da codice | skill **motion-graphics-skills** (charlie947) e **motion-graphics** (Barty-Bart) | skill |
+| Motion graphics da codice | skill **motion-graphics-skills** (charlie947), **barty-motion-graphics** (Barty-Bart), **bang-motion** | skill |
+| Illustrazione dipinta col codice, quadri e disegni che si muovono | skill **disegno-procedurale**, **huashu-art-motion** | skill |
 | Generazione AI a consumo | **fal** (MCP remoto) + skill ECC `fal-ai-media` | MCP + skill |
 | Voce | **ElevenLabs** (MCP remoto) oppure Kokoro / Piper in locale | MCP / locale |
 
@@ -192,8 +193,17 @@ Le risposte diventano voci di §13.
 
 **Stato del suo account claude.ai al 2026-12-10** (da ricontrollare, può cambiare):
 - Connettori collegati: **Exa** (ricerca web), **higgsfield** (è un abbonamento: escluso dal budget, non
-  proporlo; usalo solo se è l'utente a chiederlo), **invideo Editor** (probabilmente un MCP di montaggio video con l'AI ⚪; strumenti e
-  costi non verificati: prima di usarlo elenca i suoi strumenti, chiedi e mostra i costi).
+  proporlo; usalo solo se è l'utente a chiederlo), **invideo Editor** (strumenti controllati dal vivo il 2026-12-10, vedi sotto).
+- **invideo Editor, cosa fa davvero** (2026-12-10): è un montatore professionale (timeline, colore, mix audio,
+  effetti, titoli e motion, grafiche) guidato da codice. **Gratis**: le modifiche, l'export in video e in progetto
+  **Premiere (FCP7 XML), Final Cut (FCPXML), DaVinci (OpenTimelineIO)**, e le letture di un file: metadati,
+  fotogrammi, forma d'onda, loudness, attacchi, **beat, sezioni e tonalità** del brano. **A crediti**: trascrizione,
+  descrizione del video, upscale (anche video), scontorno, separazione e pulizia dell'audio, musica e video di stock.
+  Genera **solo immagini** (Nano Banana 2: 0,24 crediti a 1K, 0,32 a 2K, 0,48 a 4K, anche con immagini di riferimento).
+  **Nessun modello di generazione video né video-to-video**: non trasforma un video in un altro stile. Account
+  dell'utente: piano free, 10 crediti, generazione non inclusa. Prima di ogni uso a crediti il prezzo, poi il sì
+  (regola 7): `dry_run` per le operazioni di `media`, `run_script` in modalità `plan` con `max_credits` per le
+  immagini. Nell'`export` non usare mai `target_lufs` su un brano dell'artista (regola 11).
 - **Adobe for creativity** (il connettore cloud): l'utente lo tiene **spento** (decisione del 2026-12-10). Non
   chiamarlo e non proporlo, salvo richiesta esplicita. Non riguarda le app Adobe sul PC né i loro MCP (After
   Effects, Premiere, Photoshop, Illustrator), che restano da usare (regola 5).
@@ -204,8 +214,11 @@ Le risposte diventano voci di §13.
 - **Skill e plugin dell'account (2026-12-10)**: per il video ci sono le skill ECC (`video-editing`,
   `remotion-video-creation`, `short-video-distribution`, `fal-ai-media`, `taste`…) e il plugin **ffmpeg-llm**,
   attivato dall'utente il 2026-12-10 (comparso anche in una sessione di Claude Code). Remotion e HyperFrames non
-  sono plugin dell'account. **Non presenti sull'account** (2026-12-10; sul PC non verificabile da qui): Three.js Skills, claude-shorts, ghost-editor, Whisper,
-  yt-dlp, motion-graphics-skills, motion-graphics, MotionClone: si installano sul PC (§10.10).
+  sono plugin dell'account. **Da caricare** (2026-12-10): Three.js Skills, motion-graphics-skills, le skill di Barty-Bart, Whisper, yt-dlp,
+  e le quattro chieste dopo (vox-explainer di CK42BB, Bang Motion, Claude Drawing di cloveric, Huashu Art Motion)
+  hanno un pacchetto pronto (§10.10 A); claude-shorts si installa solo sul PC
+  (§10.10 B); ghost-editor e MotionClone non sono adatti all'utente (§10.10 C). Se una di queste skill non è tra le
+  tue, non è ancora caricata: dillo all'utente e indicagli §10.10.
 - **Remotion** e **HyperFrames**: l'utente li ha installati in Claude Code (2026-12-10). Non risultano come plugin
   dell'account, quindi in Desktop chat/Cowork possono mancare. In Claude Code controlla con `/plugin`; se mancano,
   §10.3 e §10.4.
@@ -352,12 +365,13 @@ MCP. In una chat senza strumenti puoi solo fare l'analisi sui fotogrammi che l'u
 
 **Strada A — rifacimento con l'AI (veloce, a consumo)**
 1. Analisi: `ffprobe`, tagli, contact sheet (§11.2). Elenca soggetto, azioni, inquadrature, luce.
-2. **Fotogramma di stile**: trasforma 1-3 fotogrammi chiave in still nello stile richiesto (immagine→immagine su fal: prima mostra modello, quantità e costo stimato con `get_pricing` e aspetta
-   il sì, regola 7) → **ok dell'utente sullo stile** prima di toccare il video.
+2. **Fotogramma di stile**: trasforma 1-3 fotogrammi chiave in still nello stile richiesto (immagine→immagine su fal, oppure **invideo Editor**
+   con Nano Banana 2 e il fotogramma come riferimento, 0,24 crediti a immagine: prima mostra modello, quantità e costo
+   stimato con `get_pricing` di fal o con `run_script` in modalità `plan` e `max_credits` di invideo e aspetta il sì, regola 7) → **ok dell'utente sullo stile** prima di toccare il video.
 3. **Prova di 5 secondi** (`ffmpeg -ss 0 -t 5 -i in.mp4 -c copy prova.mp4`) con un modello video-to-video,
    usando il fotogramma approvato come riferimento di stile. Prima mostra modello, durata e **costo stimato**
-   (`get_pricing` di fal) e aspetta il sì. Strumenti: **fal** (§10.8); **invideo Editor** solo dopo averne
-   controllato strumenti e costi (⚪).
+   (`get_pricing` di fal) e aspetta il sì. Strumento: **fal** (§10.8). **invideo Editor non ha
+   video-to-video** (verificato il 2026-12-10): serve solo per il fotogramma di stile e per il montaggio finale.
 4. Se la prova va, tutto il video. Se il modello accetta clip brevi, dividi in segmenti sui tagli di scena e
    tieni **identici** prompt, riferimento di stile e seed, per non far cambiare il look tra un pezzo e l'altro.
 5. Controlli: sfarfallio tra i fotogrammi, coerenza del soggetto (es. una formica ha 6 zampe, sempre le stesse),
@@ -446,11 +460,15 @@ usi e perché, in una riga. Se due skill fanno la stessa cosa, usa quella più s
 | **Three.js Skills** (13 skill `threejs-*`, three.js r186, React Three Fiber) | Scene 3D nel browser dentro Remotion (`@remotion/three`) o HyperFrames: particelle, oggetti, luci, shader, post-processing | 3D da film (→ Blender, che rende meglio) | §10.10 |
 | **claude-shorts** | Da un video lungo (videoclip intero, intervista) a clip verticali 9:16 con sottotitoli animati: trascrive, sceglie i momenti, rende in Remotion | Motion design da zero | §10.10 |
 | **motion-graphics-skills** (charlie947, 15 skill) | Motion graphics da codice su HyperFrames: lancio, titoli, loop, export reel; nessuna chiave API | Effetti sul girato | §10.10 |
-| **motion-graphics** (Barty-Bart: `motion-broll`, `object-separation`, `explainer-*`, `sound-effects`) | B-roll grafico a tempo con le parole, **scontorno di persona/oggetto in locale**, effetti sonori a tempo | Lyric video (meglio Remotion) | §10.10 |
-| **faster-whisper** / **whisperX** | Trascrizione con i tempi parola per parola: testi per lyric video, sottotitoli, tagli sul parlato. whisperX allinea meglio le parole | Il rap sul beat pieno sbaglia di più: trascrivi lo stem della voce se c'è | §10.10 |
-| **yt-dlp** | Scaricare un video di riferimento da un link (anche YouTube) per analizzarlo (§6) | ⚠ Solo materiale tuo, del cliente o come riferimento privato: i Termini di YouTube vietano il download salvo dove lo permette. Mai materiale scaricato nella consegna | §10.10 |
+| **barty-motion-graphics** (Barty-Bart: `motion-broll`, `object-separation`, `explainer-*`, `sound-effects`) | B-roll grafico a tempo con le parole, **scontorno di persona/oggetto in locale**, effetti sonori a tempo | Lyric video (meglio Remotion) | §10.10 |
+| **trascrizione-whisper** (faster-whisper; whisperX per la massima precisione) | Trascrizione con i tempi parola per parola: testi per lyric video, sottotitoli, tagli sul parlato. whisperX allinea meglio le parole | Il rap sul beat pieno sbaglia di più: trascrivi lo stem della voce se c'è | §10.10 |
+| **scarica-riferimento** (yt-dlp) | Scaricare un video di riferimento da un link (anche YouTube) per analizzarlo (§6) | ⚠ Solo materiale tuo, del cliente o come riferimento privato: i Termini di YouTube vietano il download salvo dove lo permette. Mai materiale scaricato nella consegna | §10.10 |
 | **ghost-editor** (facoltativo) | Reel da un video in cui si parla in camera (talking head), 19 stili | Videoclip musicali; ⚠ fatto per Mac Apple silicon (Windows: port non più provato) | §10.10 |
 | **MotionClone** (blixvip, facoltativo) | Rifare un video di riferimento come progetto HyperFrames modificabile, con confronto | ⚠ Usa il tuo account **ChatGPT/Codex**, non Claude: può richiedere un piano ChatGPT a pagamento (escluso dal budget salvo richiesta) e manda fotogrammi a OpenAI. Di base usa reanimate (§10.5) | §10.10 |
+| **bang-motion** (Bang Tutorial) | Intro, opener, promo, bumper, tipografia cinetica e video esplicativi in HTML + GSAP (+ Three.js), export MP4 al fotogramma | Effetti sul girato; ⚠ la strada After Effects via Higgsfield solo se l'utente la chiede | §10.10 |
+| **disegno-procedurale** (cloveric, "Claude Drawing") | Illustrazioni dipinte in Python, 83 stili (inchiostro, acquerello, olio, xilografia, fumetto, VHS…), ripetibili; il disegno che si forma per un'animazione | Foto realistiche | §10.10 |
+| **huashu-art-motion** (Huashu) | Far muovere un quadro o un'illustrazione: 36 stili pittorici, 9 grammatiche da video esplicativo, scomposizione di un'animazione di riferimento, controllo qualità | ⚠ clonazione della voce solo col consenso scritto della persona e dopo il costo; stili ispirati a serie o artisti: mai copiarne personaggi o loghi | §10.10 |
+| **vox-explainer-atlas** (CK42BB) | Video esplicativo stile Vox con immagini, animazione, voce e musica generate dall'AI | ⚠ **a pagamento** (Atlas Cloud, a consumo, chiave `ATLASCLOUD_API_KEY`): prima il costo e il sì. Gratis e solo codice: `vox-explainer` di motion-graphics-skills | §10.10 |
 | **watch-video** (facoltativo) | Far "guardare" un video a Claude: fotogrammi chiave con FFmpeg + trascrizione dell'audio | ⚠ la trascrizione ospitata (Groq/OpenAI) manda l'audio fuori: usa quella locale (faster-whisper) | §10.9 |
 | `short-video-distribution` (ECC) | Consegna per i social (formati, zone sicure, versioni) | — | plugin ECC |
 | `fal-ai-media` (ECC) + **fal** | Clip, immagini, audio generati dall'AI (a consumo) | Tutto quello che si fa gratis con le sue app | §10.8 |
@@ -469,7 +487,7 @@ web** (motion/react), non per i video: non usarle qui.
 | Se l'utente chiede… | Strumento principale | Skill / plugin | MCP | Uscita |
 |---|---|---|---|---|
 | "Rifallo identico con i miei loghi" | reanimate + Remotion/HyperFrames/Blender secondo §6.3 | reanimate | VFX SYNTECH per i look, Blender se c'è 3D | MP4 + report di confronto |
-| "Trasforma lo stile del video" (claymation, anime, cartoon…) | AI video-to-video (fal) oppure Blender, secondo §6.5 | `fal-ai-media` | fal; invideo Editor solo dopo il controllo | prova 5 s → video intero → finitura FFmpeg |
+| "Trasforma lo stile del video" (claymation, anime, cartoon…) | AI video-to-video (fal) oppure Blender, secondo §6.5 | `fal-ai-media` | fal; invideo Editor solo per il fotogramma di stile | prova 5 s → video intero → finitura FFmpeg |
 | "Lyric video / kinetic type" | Remotion | Remotion; `taste` per il montaggio a tempo | — | MP4 + overlay ProRes 4444 |
 | "Titoli / logo animato 2D / intro-outro" | Remotion o HyperFrames | Remotion / HyperFrames | Illustrator (logo vettoriale) | MOV con alfa + MP4 |
 | "Logo / testo 3D", "scena astratta", "prodotto 3D" | Blender | `blender-motion-state-inspection` se ci sono rig | MCP for Blender + Blender Lab | EXR multilayer o MP4 |
@@ -478,8 +496,11 @@ web** (motion/react), non per i video: non usarle qui.
 | "Visualizer / loop / Canvas" | VFX SYNTECH e/o Remotion (audio) | Remotion | VFX SYNTECH | loop MP4 |
 | "Grafiche dentro il mio videoclip" | Remotion/HyperFrames per gli elementi, AE per la composizione | Remotion / HyperFrames | AE MCP (facoltativo) | ProRes 4444 / PNG |
 | "Tirami fuori dei corti verticali dal videoclip" | claude-shorts | claude-shorts, `short-video-distribution` | — | clip 9:16 con sottotitoli |
-| "Lyric video" con testo da ricavare dall'audio | faster-whisper / whisperX → Remotion | Remotion | — | SRT a tempo + MP4 |
-| "Scaricami questo riferimento" (link) | yt-dlp, poi §6 | reanimate | — | file di riferimento (mai in consegna) |
+| "Intro / opener / promo animato" | bang-motion o motion-graphics-skills (HTML) / Remotion | bang-motion, motion-graphics-skills | — | MP4 |
+| "Fai muovere questo quadro / illustrazione", "stile pittorico animato" | huashu-art-motion; disegno-procedurale per dipingere l'immagine | huashu-art-motion, disegno-procedurale | — | MP4 |
+| "Video esplicativo stile Vox" | `vox-explainer` di motion-graphics-skills (gratis); con immagini e voce AI: vox-explainer-atlas solo dopo il costo | motion-graphics-skills, vox-explainer-atlas | — | MP4 |
+| "Lyric video" con testo da ricavare dall'audio | `trascrizione-whisper` → Remotion | Remotion | — | SRT a tempo + MP4 |
+| "Scaricami questo riferimento" (link) | `scarica-riferimento`, poi §6 | reanimate | — | file di riferimento (mai in consegna) |
 | "Taglia / riadatta per social" | FFmpeg + skill | `video-editing`, `short-video-distribution` | — (Adobe for creativity è spento, §4) | MP4 9:16 |
 | "B-roll o clip generate dall'AI" | fal | `fal-ai-media` | fal | clip a 480p per la bozza → HD dopo l'ok |
 | "Direzione creativa / look" | — | `taste`, `tasteforge-video` + registro §13 | — | moodboard, palette, storyboard |
@@ -657,24 +678,82 @@ da solo. L'autore dice: Windows non testato.
   l'audio, per analizzare un video di riferimento. ✅ esiste nel catalogo · ⚪ non provato qui.
 
 ### 10.10 Altri strumenti: skill da GitHub, Whisper, yt-dlp
-Tutti gratis tranne MotionClone di blixvip (può richiedere un piano ChatGPT), e da installare **sul PC** (Claude Code). Per le skill da GitHub: `npx skills add <owner/repo>` (dove le
-mette lo chiede la CLI, ⚪); a mano si copia la cartella della skill in `%USERPROFILE%\.claude\skills` (tutti i
-progetti) o in `.claude\skills` (un progetto).
-**Legenda di questa tabella**: ✅ = esistenza, versione e licenza verificate sulla fonte; ⚪ **nessuno di questi
-strumenti è stato eseguito qui**.
+Tutto gratis tranne `vox-explainer-atlas` (modelli AI a consumo) e la clonazione della voce di huashu-art-motion
+(facoltativa, a pagamento). Claude non può caricare skill sull'account da una chat: le carica l'utente (A, un clic per file) o le
+installa Claude Code sul PC (B, un testo da incollare).
+
+**A. Sull'account (claude.ai, Desktop, Cowork): carica gli zip.** I pacchetti sono in `docs/video-studio/skills/`
+del repository VFX SYNTECH (ramo `claude/nifty-knuth-euwlq9`, oppure `main` dopo il merge): su GitHub apri il file
+e premi **Download raw file**. Fa eccezione `huashu-art-motion.zip` (26 MB, troppo grande per il repository): è stato
+consegnato in chat il 2026-12-10; se serve di nuovo, chiedi a Claude Code di rifarlo seguendo `skills/README.md`
+(oppure installalo sul PC con la strada B). Ogni zip contiene una cartella con il suo
+`SKILL.md` alla radice: un indice breve, in inglese e italiano, che dice quale file originale leggere. I file
+originali sono invariati (sotto `guide/`, oppure rinominati `GUIDA.md`); `skills/README.md` dice da dove viene ogni
+pacchetto e cosa è stato tolto. Passi: claude.ai → **Impostazioni → Capacità** → attiva *Esecuzione di codice e
+creazione di file* → sezione **Skill** → **Carica skill** → scegli lo zip; ripeti per ogni zip. (⚪ i nomi dei menu
+possono cambiare; il caricamento non è stato provato da qui.) Le skill caricate valgono in claude.ai, Desktop e Cowork,
+non in Claude Code (lì vale B).
+
+| Zip | Contiene | In chat (claude.ai) | Stato |
+|---|---|---|---|
+| `threejs-skills.zip` | le 13 guide `threejs-*` di CloudAI-X | sì: sono guide per scrivere codice | ✅ MIT · zip controllato |
+| `motion-graphics-skills.zip` | le 15 skill di charlie947 | scrive brief, prompt e codice; il render HyperFrames va fatto sul PC | ✅ MIT · zip controllato |
+| `barty-motion-graphics.zip` | le 6 skill di Barty-Bart + 109 suoni CC0 (altri 41 suoni Mixkit si scaricano al momento: uso commerciale sì, ridistribuzione no) | piano e codice; SAM 2, Playwright e il passaggio sonoro girano sul PC | ✅ MIT (LICENSE), suoni CC0 · zip controllato |
+| `trascrizione-whisper.zip` | skill scritta per te: faster-whisper → SRT per frase, SRT parola per parola, JSON, parole incerte | serve il PC (il modello si scarica da Hugging Face) | ✅ script provato con un modello finto · ⚪ trascrizione vera non provata qui |
+| `scarica-riferimento.zip` | skill scritta per te: yt-dlp con le regole (Termini, mai in consegna, niente cookie) | serve il PC (dai server cloud molti siti bloccano) | ✅ opzioni controllate su yt-dlp 2026.12.6 · ⚪ download non provato qui |
+| `bang-motion.zip` | Bang Motion v1.19.0 (guida in indonesiano, Claude risponde in italiano); senza la galleria `docs/` | scrive l'HTML; l'export MP4 (Puppeteer + FFmpeg) sul PC | ✅ MIT · zip controllato |
+| `disegno-procedurale.zip` | Claude Drawing di cloveric (guida in cinese) con librerie ed esempi `.py`, senza le immagini d'esempio (156 MB) | sì se la chat può eseguire Python con numpy e Pillow | ✅ MIT · zip controllato |
+| `vox-explainer-atlas.zip` | vox-explainer di CK42BB, rinominato per non sovrascrivere quello gratuito | serve il PC e la chiave Atlas Cloud; **a pagamento** | ✅ MIT · zip controllato · ⚪ non eseguito (a pagamento) |
+| `huashu-art-motion.zip` (26 MB, consegnato in chat) | Huashu Art Motion v1.3.1 (guida in cinese) senza GIF dimostrative, test e immagini di lavoro | scrive scaletta e specifiche; il render (uv + Playwright + FFmpeg) sul PC | ✅ MIT · zip controllato · ⚪ caricamento di 26 MB non provato |
+
+**B. Sul PC (Claude Code): incolla questo testo in Claude Code.** I comandi `npx skills` sono stati provati qui
+(Linux, cartella `~/.claude/skills`): 13 + 15 + 6 skill, poi bang-motion e huashu-art-motion. Su Windows la cartella
+è `%USERPROFILE%\.claude\skills` (⚪ non provato su Windows). vox-explainer di CK42BB e Claude Drawing **non** vanno
+installati con `npx`: il primo sovrascrive il vox-explainer gratuito, il secondo ha una descrizione di 31.000
+caratteri che occupa spazio in ogni sessione. Per loro si usano gli zip (passo 7).
+
+```text
+Installa per me, a livello utente, questi strumenti video. Prima controlla di avere Node 22+, Python 3.11+ e FFmpeg, e dimmi se manca qualcosa.
+1. npx -y skills add cloudai-x/threejs-skills -g -a claude-code -y
+2. npx -y skills add charlie947/motion-graphics-skills -g -a claude-code -y
+3. npx -y skills add Barty-Bart/motion-graphics -g -a claude-code -y
+4. npx -y skills add bangtutorial/bang-motion -g -a claude-code -y
+5. npx -y skills add alchaincyf/huashu-art-motion -g -a claude-code -y
+6. python -m pip install -U faster-whisper yt-dlp
+7. Ti trascino qui (o ti do il percorso di) trascrizione-whisper.zip, scarica-riferimento.zip, vox-explainer-atlas.zip e disegno-procedurale.zip: ogni zip contiene già la sua cartella: estrailo direttamente nella mia cartella delle skill utente e controlla che esista ...\skills\<nome>\SKILL.md (non ...\skills\<nome>\<nome>\SKILL.md).
+8. claude-shorts SOLO se ho WSL 2 con Ubuntu; altrimenti salta questo passo e dimmelo.
+   a) wsl -u root -- bash -lc "apt-get update && apt-get install -y git rsync python3-venv ffmpeg jq"
+   b) wsl -- bash -ic "node -v": se manca o è sotto la 22, fermati e dimmelo (in WSL Node si installa con nvm; -ic serve perché nvm si carica solo nelle shell interattive).
+   c) wsl -- bash -ic "cd ~ && git clone https://github.com/AgriciDaniel/claude-shorts.git && cd claude-shorts && bash setup.sh && bash install.sh"
+   d) Dimmi che /shorts funziona solo con Claude Code avviato DENTRO Ubuntu (WSL), con il suo login: la skill è nella home di Linux.
+Alla fine elenca ogni voce come installata, già presente o fallita (con l'errore), e dimmi di riavviare Claude Code.
+```
+
+**C. Non installati, e perché**
+- **ghost-editor** (kurbaitaev): è fatto per Mac Apple silicon; su Windows il port non è più provato. Link:
+  https://github.com/kurbaitaev/ghost-editor
+- **MotionClone** (blixvip): è un'app Windows che lavora con il tuo account **ChatGPT/Codex** (può richiedere un piano
+  a pagamento, fuori budget) e manda fotogrammi a OpenAI; lo stesso lavoro lo fa reanimate (§10.5). Link:
+  https://github.com/blixvip/MotionClone
+
+**Dettagli e fonti**
 
 | Strumento | Installazione | Requisiti / note | Stato |
 |---|---|---|---|
-| **Three.js Skills** (CloudAI-X/threejs-skills) | `npx skills add cloudai-x/threejs-skills` | three.js r186, React Three Fiber 9.8; in Remotion serve `@remotion/three` | ✅ MIT (README e LICENSE) |
-| **claude-shorts** (AgriciDaniel/claude-shorts) | `git clone https://github.com/AgriciDaniel/claude-shorts.git` → `cd claude-shorts` → `bash setup.sh` → `bash install.sh` | **Su Windows solo dentro WSL 2** (serve bash). `setup.sh` installa le dipendenze (faster-whisper, MediaPipe, OpenCV, PyTorch, Remotion), `install.sh` la skill. NVIDIA consigliata (CUDA + NVENC) | ✅ MIT (README) · ⚪ non provato qui |
-| **motion-graphics-skills** (charlie947) | `npx skills add charlie947/motion-graphics-skills` | Si appoggia a HyperFrames (già installato); nessuna chiave API | ✅ MIT (README) |
-| **motion-graphics** (Barty-Bart) | `npx skills add Barty-Bart/motion-graphics` | Scegli solo le skill che servono | 🟡 MIT secondo il README (GitHub non riconosce la licenza) |
-| **faster-whisper** | `pip install faster-whisper` | Python 3.9+; su GPU NVIDIA è molto più veloce (⚪ su Windows la GPU richiede le librerie CUDA di NVIDIA) | ✅ PyPI 1.2.1, MIT |
+| **Three.js Skills** (CloudAI-X/threejs-skills) | zip A, oppure B1 | three.js r186, React Three Fiber 9.8; in Remotion serve `@remotion/three` | ✅ MIT · ✅ B1 provato |
+| **motion-graphics-skills** (charlie947) | zip A, oppure B2 | Rende con HyperFrames (Node 22+); nessuna chiave API | ✅ MIT · ✅ B2 provato |
+| **barty-motion-graphics** (Barty-Bart/motion-graphics) | zip A, oppure B3 | `object-separation` scarica SAM 2 al primo avvio (meglio con GPU); `sound-effects` usa suoni CC0 | ✅ MIT (LICENSE) · ✅ B3 provato |
+| **claude-shorts** (AgriciDaniel/claude-shorts) | B8 | **Solo da Claude Code avviato dentro WSL 2** (la skill va in `~/.claude/skills/shorts` di Linux, comando `/shorts`, e usa il Python di Linux). Prerequisiti in WSL: git, rsync, python3-venv, Node 22+ (con nvm i comandi vanno lanciati con `bash -ic`), ffmpeg, jq. `setup.sh` installa faster-whisper, MediaPipe, OpenCV, PyTorch, Remotion. NVIDIA consigliata. Non caricabile sull'account | ✅ MIT · ✅ `install.sh` letto e provato (si ferma senza rsync) · ⚪ `setup.sh` non provato |
+| **bang-motion** (bangtutorial/bang-motion) | zip A, oppure B4 | HTML + CSS + GSAP; Node (Puppeteer) e FFmpeg facoltativi, per anteprime ed export MP4 | ✅ MIT · ✅ B4 provato |
+| **huashu-art-motion** (alchaincyf/huashu-art-motion) | zip A (in chat), oppure B5 | Python con `uv`, Playwright, FFmpeg; voce facoltativa (clonazione su Volcengine, a pagamento) | ✅ MIT · ✅ B5 provato |
+| **disegno-procedurale** (cloveric/claude-drawing-skill) | zip A, oppure B7 | Python 3 con numpy e Pillow | ✅ MIT · ✅ zip controllato |
+| **vox-explainer-atlas** (CK42BB/vox-explainer-skill) | zip A, oppure B7 | Python con `requests`, FFmpeg, chiave `ATLASCLOUD_API_KEY`; **a pagamento** a consumo | ✅ MIT · ⚪ non eseguito |
+| **faster-whisper** | B6 (o la skill `trascrizione-whisper`) | Python 3.9+; su GPU NVIDIA è molto più veloce (⚪ su Windows servono le librerie CUDA di NVIDIA) | ✅ PyPI 1.2.1, MIT · installato qui |
 | **whisperX** | `pip install whisperx` | Python 3.10–3.13; tempi parola per parola più precisi | ✅ PyPI 3.8.6, BSD-2 |
 | openai-whisper | `pip install openai-whisper` | l'originale, più lento | ✅ PyPI 20250625, MIT |
-| **yt-dlp** | `pip install yt-dlp` (aggiornalo spesso: `pip install -U yt-dlp`) | Python 3.11+, usa FFmpeg. Uso: `yt-dlp -o "ref.%(ext)s" <link>` | ✅ PyPI 2026.12.6, Unlicense |
-| ghost-editor (kurbaitaev) | da Claude Code: clona `https://github.com/kurbaitaev/ghost-editor` in `~/.claude/skills/ghost-editor` e segui `docs/INSTALL.md` | Mac Apple silicon; Windows = port non più provato dalla v0.3.0; ~4 GB; chiave Gemini facoltativa (manda fotogrammi a Google), ElevenLabs solo per il narratore | ✅ MIT (README) |
-| MotionClone (blixvip) | launcher Windows del repo `blixvip/MotionClone` (Git, Python 3.11+, Node 22+, FFmpeg, Chrome, **Codex CLI con account ChatGPT**) | Esce un progetto HyperFrames modificabile | ✅ MIT (README) · ⚪ non provato qui |
+| **yt-dlp** | B6 (o la skill `scarica-riferimento`); aggiornalo spesso con `python -m pip install -U yt-dlp` | Python 3.11+, usa FFmpeg | ✅ PyPI 2026.12.6, Unlicense · installato qui |
+| ghost-editor (kurbaitaev) | vedi C | Mac Apple silicon; ~4 GB; chiave Gemini facoltativa (manda fotogrammi a Google) | ✅ MIT (README) · non installato |
+| MotionClone (blixvip) | vedi C | Git, Python 3.11+, Node 22+, FFmpeg, Chrome, **Codex CLI con account ChatGPT** | ✅ MIT (README) · non installato |
 | ~~MotionClone (LPengYang, ICLR 2025)~~ | — | Modello di ricerca: **nessuna licenza** (non usabile per lavori ai clienti), GPU CUDA. **Escluso** | ✅ verificato |
 
 ---
@@ -755,6 +834,8 @@ ffmpeg -i in.mov -c:v prores_ks -profile:v 4444 -pix_fmt yuva444p10le out.mov
 | `select=…mod(N…)` | Errore: si scrive `n` |
 | "Tutti i 34 repo sono gratis" | video-use richiede ElevenLabs Scribe; HyperFrames Studio Pro è un abbonamento; il MotionClone di ricerca non ha licenza e richiede GPU NVIDIA; il MotionClone di blixvip usa il tuo account ChatGPT |
 | "MotionClone" come un solo progetto | Sono due: il modello di ricerca (LPengYang, senza licenza, escluso) e l'app di blixvip (MIT, Windows, rifà un video in HyperFrames) |
+| "Bang Motion" da un repo qualsiasi | L'originale è bangtutorial/bang-motion; su GitHub c'è anche una copia di un altro utente (`eduardoferreira465-sys/…`): non usarla |
+| "vox-explainer" è uno solo | Sono due con lo stesso nome: quello di charlie947 (gratis, solo codice, dentro motion-graphics-skills) e quello di CK42BB (AI a pagamento, qui `vox-explainer-atlas`). Installati con `npx skills` sullo stesso PC, il secondo **sovrascrive** il primo |
 | "Ghost Editor: simple markdown editor" | Il Ghost Editor per video non è un editor markdown: è kurbaitaev/ghost-editor, una skill per reel talking-head su Mac |
 | Skill "30–50 token" | Nessuna fonte: Claude carica prima solo nome e descrizione di ogni skill |
 | "Basta incollare il testo delle skill in un file per averle" | Falso per le skill con script (reanimate ha ~2.600 righe di codice): il testo spiega il metodo, ma gli script vanno installati (§10.5) |
