@@ -1,0 +1,161 @@
+# DR — Verifica dei report GPT e Gemini e delle due infografiche (2026-12-10)
+
+**Esito centrale.** Lo scheletro dei due report regge: Remotion, HyperFrames, un MCP di Blender e MCP comunitari per Adobe esistono davvero. Quasi tutti i **comandi di installazione** di GPT, però, sono sbagliati o inventati. Gemini è più preciso sui nomi, ma il suo comando per l'overlay trasparente produce un file senza alfa. Le infografiche hanno nomi in gran parte reali, con descrizioni e "tutto gratis" inaffidabili.
+
+**Calibro:** campagna. **Perimetro:** stato dei progetti al 10 dicembre 2026, uso su Windows (principale) e Mac.
+
+**Limiti di questa verifica**
+- Pagine non raggiungibili dalla sessione: github.com (solo raw), blender.org, remotion.dev, adobe.com, elevenlabs.io, fal.ai, ffmpeg.org.
+- Le fonti lette sono i file raw dei repo, i registri npm e PyPI, code.claude.com, support.claude.com, anthropic.com e claude.com.
+- Le stelle GitHub non sono verificabili.
+
+Livelli delle fonti:
+- **A** = fonte primaria (codice, registro, documentazione ufficiale del produttore).
+- **B** = README del progetto stesso (autodichiarazione).
+- **C** = terzi.
+- **T** = test eseguito qui con FFmpeg 6.1.1.
+
+## 1. Tabella dei verdetti
+
+### Blender
+| # | Affermazione (fonte) | Verdetto | Prova | Liv. |
+|---|---|---|---|---|
+| B1 | Esiste un MCP ufficiale di Blender Lab, Blender 5.1+ (GPT) | **VERO in sostanza** | Directory Anthropic: connettore "Blender", "Made by Blender Lab", Anthropic verified, aggiunto aprile 2026, estensione v1.0.1 (claude.com/marketplace/connectors/blender); annuncio Anthropic "Claude for Creative Work", 28-04-2026. "5.1+" e "sperimentale" solo da fonti di terzi | A + C |
+| B1b | Licenza GPL, avvio come server TCP/REST (GPT) | **NON VERIFICABILE** | blender.org e projects.blender.org bloccati | — |
+| B2 | MCP for Blender: MIT fino a 2.3.4, GPL da 2.4.0 (GPT) | **PARZIALE** | Il README dice così, ma l'artefatto PyPI 2.4.0 è ancora MIT; il primo GPL è 2.4.1 (01-12-2026) | A |
+| B2b | `npm install -g mcp-for-blender` (GPT) | **FALSO** | npm 404. È un pacchetto PyPI: `uvx mcp-for-blender` | A |
+| B2c | "Attivo (agg. 2024)" (GPT) | **FALSO** | Nasce nel 2025; v2.5.2 dell'08-12-2026, 36 release da settembre | A |
+| B3 | axcel-blade/Blender-MCP, MIT, v1.9.0, 339 strumenti (GPT) | **VERO con riserva** | 339 solo con `BLENDER_MCP_TOOL_PROFILE=full`; di base 16; il README dice «~340», 339 è il conteggio nel sorgente | A |
+| B3b | `npm install -g blender-mcp` per axcel-blade (GPT) | **FALSO** | Il nome npm è di un altro progetto (react-frameui, 7 strumenti) | A |
+| B4 | `look(mode="angles")` e `look(mode="frames")` (Gemini) | **VERO per MCP for Blender** | Lo strumento `look` ha le modalità viewport, camera, angles, frames; axcel-blade ha "angles" ma non "frames" | A |
+| B6 | "ie3 Design Bridge MCP" per Blender, `npx -y blender-mcp-server@latest`, `npx skills add ia-blender` (GPT) | **FALSO / confuso** | Design Bridge by IE3 è l'MCP di **Illustrator** (README ie3jp); `blender-mcp-server` e `ia-blender` danno npm 404 | A/B |
+| B7 | "Blender MCP ★37K" (INF2) | **NON VERIFICABILE** (stelle) | — | — |
+| B8 | `blender -b scene.blend -a`; motion blur 0.5 = 180° (Gemini) | **NON VERIFICATO QUI** | Manuale Blender bloccato; è la sintassi standard | — |
+
+### Motion
+| # | Affermazione | Verdetto | Prova | Liv. |
+|---|---|---|---|---|
+| M1 | Remotion gratis fino a 3 persone, source-available (GPT) | **VERO** | LICENSE.md 4.0.549 e FAQ; il freelance che consegna solo l'MP4 non conta i dipendenti del cliente; Company $25/mese a persona o $0,01 a render (minimo $100) | A |
+| M1b | `npm i -g @remotion/cli`, `npx remotion create`, `npx remotion init` (GPT) | **FALSO** | La CLI 4.0.549 risponde "Command not found"; lo scaffolding è `npx create-video@latest` | A |
+| M1c | Skill ufficiali in `remotion-dev/claude-code-plugin` (GPT), `remotion-dev/skills` (Gemini) | **VERO entrambi** | Plugin: `claude plugin install remotion@remotion`; skill: `npx remotion skills add` | A |
+| M1d | `npx remotion add @remotion/player` "installa skill" (GPT) | **PARZIALE** | Il comando è valido, ma installa il pacchetto npm del Player, non skill | A |
+| M1e | `@remotion/google-charts` (GPT) | **FALSO** | npm 404; `@remotion/lottie`, `/rive`, `/gsap` esistono | A |
+| M1f | Overlay alfa con `--codec=prores --prores-profile=4444 --image-format=png` (Gemini) | **INCOMPLETO** | Serve anche `--pixel-format=yuva444p10le`; il formato predefinito è yuv420p (render-media.ts) | A |
+| M1g | Molle mass/stiffness/damping (Gemini) | **SCELTA STILISTICA** | I valori predefiniti di `spring()` sono 1/100/10 | A |
+| M2 | HyperFrames: Apache-2.0, Node 22.19+, `npx skills add heygen-com/hyperframes`, Studio gratis (GPT) | **VERO** | README e package.json; Studio ha un piano gratis (20.000 crediti una volta), Pro $25/mese | A/B |
+| M2b | `npx hyperframes skills add heygen-com/hyperframes` (GPT, tabella) | **FALSO nella forma** | Le forme reali sono `npx skills add heygen-com/hyperframes` o `npx hyperframes skills update` | B |
+| M2c | `npx hyperframes init reel` (INF2) | **VERO** | README: `npx hyperframes init my-video` | B |
+| M3 | Manim, MIT, `pip install manim` (GPT) | **VERO** | 0.22.1, Python 3.11+ | A |
+| M4 | "Motion Skills", "Three.js Skills" (INF1) | **PARZIALE** | CloudAI-X/threejs-skills esiste (MIT); le voci "Motion Skills" non sono identificabili con certezza | A/C |
+| M5 | MotionClone "clona stili di movimento" (INF1) | **FUORVIANTE** | Modello di ricerca (ICLR 2025), richiede GPU CUDA, senza LICENSE; non è motion design | A |
+
+### Claude
+| # | Affermazione | Verdetto | Prova | Liv. |
+|---|---|---|---|---|
+| C1 | `npm i -g @claude/cli` (GPT) | **INVENTATO** | npm 404. Reale: `irm https://claude.ai/install.ps1 \| iex` (Windows), `curl -fsSL https://claude.ai/install.sh \| bash` (Mac), `winget install Anthropic.ClaudeCode` | A |
+| C1b | `claude mcp call elevenlabs {...}` (GPT) | **FALSO** | Testato sul binario: "unknown command 'call'" | T/A |
+| C1c | `claude plugin install <nome>` (GPT) | **PARZIALE** | La forma è `<plugin>@<marketplace>` | A |
+| C2 | Skill da "30–50 token" (GPT) | **SENZA FONTE** | La documentazione dice che si caricano prima nome e descrizione, troncati a 1.536 caratteri | A |
+| C3 | Attenzione che "degrada oltre 100–200k" (GPT) | **SENZA FONTE** | Non c'è nella documentazione ufficiale | — |
+| C4 | "Tier 3 computer use max 5%, vietato per keyframe" (Gemini) | **INTERPRETAZIONE** | Il computer use esiste in Desktop su Windows e Mac (Pro); la regola del 5% è di Gemini | A + giudizio |
+| C5 | Cowork comanda MCP locali | **VERO, con condizione** | Anche in cloud, MCP locali, file e computer use richiedono l'app Desktop aperta e collegata | A |
+| C6 | "Claude Code: paid plan" (INF2) | **VERO** | Il piano Free non include Claude Code | A |
+
+### Adobe
+| # | Affermazione | Verdetto | Prova | Liv. |
+|---|---|---|---|---|
+| A1 | "Adobe non offre un MCP ufficiale" (GPT) | **FALSO** | Plugin/connettore "Adobe for creativity" di Adobe (3.5.0, Apache-2.0, `adobe-creativity.adobe.io/mcp`): solo operazioni cloud; c'è anche l'MCP integrato in Illustrator Beta 30.4+ (B, secondo ie3jp) | A/B |
+| A2 | Dakkshin/after-effects-mcp, MIT, AE 2022+, Win/Mac (GPT) | **VERO** | README e LICENSE | A |
+| A2b | "Attivo (agg. 2023)" (GPT) | **FALSO** | Dipendenze del 2026; copyright 2025 | A (inferenza) |
+| A2c | `npm install -g @aarderal/claude-mcp-ae` (GPT) | **INVENTATO** | npm 404, ricerca "aarderal" vuota; il nome è libero (rischio di registrazione malevola) | A |
+| A3 | Premiere MCP hetpatel-11, MIT, "composer install" (GPT) | **PARZIALE** | MIT sì; installazione reale `npm install -g adobe-premiere-pro-mcp` + `premiere-pro-mcp --install-cep`; 283 strumenti; `verify_premiere_connection` (Gemini) **VERO** | B |
+| A4 | Photoshop MCP alisaitteke, 111 strumenti + 17 ricette (GPT) | **VERO** | README: 128 = 111 + 17; MIT, non ufficiale. Il comando reale è `claude mcp add photoshop -- npx -y @alisaitteke/photoshop-mcp` | B |
+| A5 | Illustrator MCP ie3jp, 66 strumenti, `npm install -g illustrator-mcp-server` (GPT) | **VERO** (il comando consigliato è `npx -y illustrator-mcp-server@latest`) | README e npm 1.14.0 | A/B |
+| A6 | AJSMonty/adobe-mcp (Gemini) | **VERO** | 72 strumenti, 10+ app incluse AE e Blender; MIT | B |
+| A7 | "Flexile" come MCP di AE (Gemini) | **NON IDENTIFICATO** | Nessuna traccia | — |
+| A8 | `aerender … -OMtemplate "High Quality"` (Gemini) | **PARZIALE** | Gli argomenti esistono in codice di terzi; il template "High Quality" non è verificato | C |
+
+### AI, audio, editing, infografiche
+| # | Affermazione | Verdetto | Prova | Liv. |
+|---|---|---|---|---|
+| G1 | ElevenLabs MCP ufficiale, a pagamento (GPT) | **PARZIALE** | Ufficiale sì, MIT; piano gratis da 10k crediti/mese; MCP ospitato OAuth | B |
+| G2 | fal.ai MCP (Gemini) | **VERO** | Server remoto ufficiale `mcp.fal.ai/mcp-relay`, a consumo, con `get_pricing` | B |
+| G3 | Piper e Kokoro voci gratis (INF2) | **VERO** | Kokoro Apache-2.0; Piper 1.9.0 **GPL-3.0** | A |
+| G4 | ChatCut con MCP e export XML (GPT, Gemini) | **NON VERIFICATO** | Sito non letto | — |
+| I1 | "Tutti i 34 repo sono gratis" (INF2) | **FALSO** | video-use richiede ElevenLabs Scribe; OpenMontage è AGPL; AI Shorts Gen richiede API a pagamento | A/B |
+| I2 | Ghost Editor "Simple markdown editor" (INF1) | **FALSO** | kurbaitaev/ghost-editor è una skill per reel su Mac Apple Silicon | B |
+| I3 | FavStash come repo (INF2) | **DUBBIO** | Sembra un servizio SaaS (solo snippet) | C |
+| I4 | Stelle di tutti i repo | **NON VERIFICABILE** | API GitHub bloccata | — |
+
+### Comandi FFmpeg (testati, livello T)
+| Comando | Esito |
+|---|---|
+| `-vsync cfr` | Funziona ma è deprecato ("Use -fps_mode") |
+| `select='not(mod(N\,30))'` | **Errore** ("Undefined constant"); con `n` funziona |
+| `-c:a pcm_s16le` in `.mp4` | FFmpeg 6.1 lo scrive; la compatibilità con gli NLE non è testata → `.mov` |
+| `ebur128=peak=true`, `loudnorm=I=-14:TP=-1:LRA=11`, `drawbox` | Funzionano |
+| `prores_ks -profile:v 4444 -pix_fmt yuva444p10le` | Funziona; l'alfa c'è |
+
+## 2. Le affermazioni inventate
+- `npm i -g @claude/cli`
+- `claude mcp call`
+- `npm install -g @aarderal/claude-mcp-ae`
+- `npm install -g mcp-for-blender`
+- `npx -y blender-mcp-server@latest`
+- `npx skills add ia-blender`
+- `npx remotion create` / `npx remotion init`
+- `@remotion/google-charts`
+- "Flexile"
+- "30–50 token per skill"
+
+## 3. Le intuizioni che restano (passate nel manuale)
+- Da Gemini:
+  - il ciclo con controllo visivo (`look` di MCP for Blender);
+  - `verify_premiere_connection` prima di toccare Premiere;
+  - la catena bozza a bassa risoluzione → HD;
+  - l'uso del computer use solo come ultima risorsa.
+- Da GPT: la mappa per categorie e l'avviso sulle licenze (GPL di MCP for Blender, source-available di Remotion).
+- Dalle infografiche:
+  - HyperFrames, faster-whisper, auto-editor e Demucs come strumenti gratis;
+  - la mappa per fasi (registra → trascrivi → taglia → audio → motion → consegna).
+- Dalle verifiche di questa sessione:
+  - il connettore Adobe ufficiale non comanda le app desktop;
+  - Cowork richiede Desktop aperto per gli MCP locali;
+  - Remotion è gratis per un freelance che consegna MP4;
+  - il master dell'artista non si normalizza.
+
+## 4. Robustezza
+- **Lavoro fatto.** Sei esploratori in parallelo, poi chiusura dei gap fatta in prima persona: i riavvii del container hanno interrotto gli agenti. I file di lavoro di quella sessione non sono stati conservati.
+- **Verificatore cieco.** 15 gruppi di affermazioni controllati contro i file scaricati: tutti supportati. Dei 5 rilievi, 4 sono corretti nel manuale (versione 1.0.1 del connettore Blender, ~340 strumenti, disaccordo GPL 2.4.0/2.4.1, comando Photoshop); il quinto (supporto Mac dell'MCP di After Effects) è respinto: install-bridge.js ha un ramo `isMac` con i percorsi /Applications.
+- **Contro-prova.** Il controllo di possibilità è stato fatto su versioni e date (ad esempio la licenza GPL attribuita alla 2.4.0 contro l'artefatto PyPI).
+- **Lacune dichiarate.**
+  - Pagina blender.org/lab/mcp-server: versione, licenza, trasporto.
+  - Zone sicure ufficiali delle piattaforme.
+  - ChatCut.
+  - Stelle GitHub.
+
+## 5. Seconda verifica (2026-12-10, manuale v2)
+
+Fatta per il manuale v2 (memoria del gusto, reverse engineering, catalogo skill). Fonti: catalogo dei plugin e
+dei connettori dell'account claude.ai, lo zip `reanimate-main.zip` caricato dall'utente, test eseguiti qui.
+
+| # | Affermazione | Verdetto | Prova | Liv. |
+|---|---|---|---|---|
+| V1 | Il plugin Remotion è nella directory dei plugin di Anthropic | **VERO** | Catalogo: "Remotion", autore Remotion, versione 4.0.528, 12 skill (`remotion-best-practices`, `remotion-create`, `remotion-render`, `remotion-captions`…); non attivo sull'account | A |
+| V2 | HyperFrames è nella directory dei plugin di Anthropic | **NON TROVATO** | Ricerca "hyperframes", "heygen": nessun risultato. Si installa da Claude Code (`hyperframes@hyperframes`) | A |
+| V3 | L'utente ha già il connettore Blender | **NON a livello di account** | Elenco dei connettori dell'account: Adobe, Exa, higgsfield, invideo Editor collegati; Higgsfield AI, perplexity, Three.js 3D Viewer incompleti; nessun Blender. Un'estensione locale di Desktop non compare in questo elenco: va controllata sul PC (manuale §10.2) | A |
+| V4 | reanimate: MIT, lavora anche da mp4/gif | **VERO** | LICENSE e SKILL.md nello zip; `frames.ts` legge il video ed estrae i fotogrammi, `compare.ts` confronta fotogramma per fotogramma (testati qui con Bun 1.4.4 su un video di prova) | A + T |
+| V5 | reanimate: contact sheet senza installazioni extra | **FALSO** | `sheet.ts` usa Playwright/Chromium 1.64.1: senza quel browser si ferma. `setup.sh` lo installa | T |
+| V6 | reanimate gira su Windows | **NON VERIFICATO** | Il README dice "Windows is untested" | B |
+| V7 | Gli script di reanimate fanno chiamate di rete o eseguono comandi arbitrari | **Solo l'uso di rete previsto** | `capture.ts` apre in Chromium l'URL che gli dai (`page.goto`); `setup.sh` scarica una volta i pacchetti npm e Chromium. Nessun `fetch`. L'unico programma esterno avviato è ffmpeg (`spawnSync` in `lib.ts` e `frames.ts`) | A |
+| V8 | Motion Reel consegna a −14 LUFS | **VERO (autodichiarato)** | Descrizione nel catalogo dei plugin: "frame-exact 16:9 / 9:16 / 1:1 delivery at -14 LUFS" → in conflitto con "il master non si tocca" | B |
+| V9 | FontHound è gratis | **NON VERIFICATO** | Il catalogo dice "Windows app, free trial" | B |
+
+**Comandi FFmpeg nuovi (livello T, FFmpeg 6.1.1)**, provati su un video di prova di 4 s con un taglio a 2 s:
+- `select='gt(scene,0.3)',showinfo` → trova il taglio a `pts_time:2`;
+- `hstack=inputs=2` (affiancato), `blend=all_mode=difference` (differenza), `-lavfi ssim` (SSIM All 0.99 su una copia
+  schiarita del 5 %), `fps=2,scale=320:-1` (fotogrammi), `palettegen=max_colors=8` (palette): funzionano tutti.
+
+**Lacune dichiarate**: il connettore Blender sul PC dell'utente (visibile solo da lì), la pagina
+blender.org/lab/mcp-server, il comando d'installazione di Bun su Windows, il funzionamento di reanimate su
+Windows, se un plugin attivato sull'account arriva anche in Claude Code.

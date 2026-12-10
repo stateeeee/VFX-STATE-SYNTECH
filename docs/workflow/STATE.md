@@ -1247,6 +1247,20 @@ Non riaprirle.
 
 ## Log
 
+### 2026-12-10 — Manuale "Claude Video Studio" v2 (solo documentazione, l'app non cambia)
+
+Richiesta: *"vorrei creare un documento MD che faccia performare Claude nell'editing video … Claude sceglie da solo
+la skill … deve imparare dalle modifiche che gli faccio"*. Nuova cartella `docs/video-studio/`:
+- `CLAUDE-VIDEO-STUDIO.md` (v2): l'unico file da allegare alle chat video. Memoria del gusto con livelli
+  MAI / SEMPRE / PREFERITO / DIPENDE / PROVA e protocollo di correzione e conflitti (§3, registro in §13);
+  reverse engineering con inventario degli asset di terzi (§6); VFX SYNTECH come prima scelta per gli effetti,
+  con gli strumenti reali del server `mcp/` (§7.1); catalogo e scelta delle skill (§8); guida Blender
+  "quale MCP hai" (§10.2), Remotion (§10.3), HyperFrames (§10.4), reanimate (§10.5).
+- `CLAUDE-VIDEO-STUDIO-VERIFICA.md`: le prove, con la seconda verifica (§5): Remotion nella directory dei plugin,
+  HyperFrames no, nessun connettore Blender a livello di account; reanimate (frames + compare) e i nuovi comandi
+  FFmpeg provati qui.
+- `reanimate-skill.zip`: la sola skill reanimate (MIT, 86 KB) da caricare su claude.ai / Cowork.
+
 ### 2026-10-11 (notte) — Timer di lavoro, timeline per tutti, solo IMAGE · VIDEO · WEBCAM
 
 Richiesta: *"dove comparirà il video … scrivere solo: image video webcam, con questo
