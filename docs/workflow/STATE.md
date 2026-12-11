@@ -1290,6 +1290,11 @@ la skill … deve imparare dalle modifiche che gli faccio"*. Nuova cartella `doc
   `hyperframes-media`, ghost-editor senza script (solo piano del montaggio); ora tutti nel repository (≤ 4 MB).
   `controlla_zip.py` controlla anche gli zip interni. VERIFICA §5.6. **Prossimo passo:** l'utente carica i 4 zip;
   poi Gemini.
+- v2.6 (2026-12-11): tutte le skill risultano caricate sull'account (anche huashu, ghost-editor, hyperframes-video,
+  hyperframes-media). Nuovo §8.1 del manuale: Claude decide da solo **quali e quanti** MCP, plugin e skill usare
+  (una scelta per fase, numero secondo il lavoro, piano dichiarato in poche righe, domande all'utente solo per
+  costi, strumenti mancanti o scelte creative); avviso anche nel blocco "Per Claude"; tolta la regola "al massimo
+  due di supporto" e la domanda che faceva scegliere lo strumento all'utente (§5.2). **Prossimo passo:** Gemini.
 
 ### 2026-10-11 (notte) — Timer di lavoro, timeline per tutti, solo IMAGE · VIDEO · WEBCAM
 

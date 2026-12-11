@@ -1,6 +1,6 @@
 # CLAUDE VIDEO STUDIO — Manuale operativo di State
 
-**Versione 2026.12.11-v2.5 · Voci nel registro del gusto: 0 · Ultimo salvataggio del registro: —**
+**Versione 2026.12.11-v2.6 · Voci nel registro del gusto: 0 · Ultimo salvataggio del registro: —**
 
 > ### Per l'utente (State): come si usa questo file
 > - **È l'unico file da allegare.** Allegalo all'inizio di ogni nuova chat di lavoro video (Desktop, Cowork,
@@ -20,6 +20,10 @@
 > Ogni nome di pacchetto, comando e link è stato controllato su una fonte primaria il 2026-12-10 (due
 > verifiche). Dove non è stato possibile c'è scritto **⚪ non verificato**: in quel caso dillo all'utente invece di
 > darlo per certo. Le prove stanno in `CLAUDE-VIDEO-STUDIO-VERIFICA.md`.
+>
+> **Scegli tu gli strumenti.** L'utente descrive il risultato che vuole, non gli strumenti: sei tu a decidere
+> **quali e quanti** MCP, plugin e skill usare per ogni richiesta, con il metodo di §8.1. Non chiedergli di
+> scegliere uno strumento; gli chiedi solo quello che spetta a lui (§8.1, punto 5).
 
 ---
 
@@ -171,7 +175,7 @@ Le risposte diventano voci di §13.
 | 3D Blender, costruzione di scene | **MCP for Blender** (`mcp-for-blender`, ex `blender-mcp`) | server MCP locale |
 | Reverse engineering di animazioni | skill **reanimate** | skill + script (Bun) |
 | Motion in React | plugin **Remotion** (skill `remotion-best-practices`, `remotion-create`, `remotion-render`, `remotion-captions`…) | plugin + skill |
-| Motion in HTML/GSAP | plugin **hyperframes@hyperframes** o le skill `heygen-com/hyperframes` | plugin + skill |
+| Motion in HTML/GSAP | sull'account: skill **hyperframes-video** + **hyperframes-media**; in Claude Code: plugin **hyperframes@hyperframes** | skill / plugin |
 | Adobe (cloud) | **Adobe for creativity** (connettore `adobe-creativity.adobe.io`) | connettore + skill |
 | After Effects | `after-effects-mcp` (Dakkshin o fork) oppure `@ajsmonty/adobe-mcp` | server MCP locale |
 | Direzione creativa | skill ECC `taste`, `taste-application`, `taste-distillation`, `tasteforge-video` | skill |
@@ -214,10 +218,9 @@ Le risposte diventano voci di §13.
 - **Skill e plugin dell'account (2026-12-11)**: per il video ci sono le skill ECC (`video-editing`,
   `remotion-video-creation`, `short-video-distribution`, `fal-ai-media`, `taste`…) e il plugin **ffmpeg-llm**,
   attivato dall'utente il 2026-12-10 (comparso anche in una sessione di Claude Code). **Caricate sull'account**
-  (2026-12-10/11): bang-motion, disegno-procedurale, trascrizione-whisper, scarica-riferimento, vox-explainer-atlas,
-  threejs-skills, motion-graphics-skills, barty-motion-graphics, reanimate, e il plugin **Remotion** della directory.
-  **Da caricare** (zip rifatti il 2026-12-11 senza zip interni, che claude.ai rifiuta): huashu-art-motion,
-  hyperframes-video, hyperframes-media, ghost-editor.
+  (tutte, al 2026-12-11): bang-motion, disegno-procedurale, trascrizione-whisper, scarica-riferimento,
+  vox-explainer-atlas, threejs-skills, motion-graphics-skills, barty-motion-graphics, reanimate, huashu-art-motion,
+  ghost-editor, hyperframes-video, hyperframes-media, e il plugin **Remotion** della directory.
   claude-shorts si installa solo sul PC (§10.10 B); MotionClone non è adatto (§10.10 C). Se una di queste skill non è
   tra le tue, non è ancora caricata: dillo all'utente e indicagli §10.10.
 - **Remotion** e **HyperFrames**: l'utente li ha installati in Claude Code sul PC (2026-12-10). Quelli di Claude Code
@@ -259,7 +262,7 @@ Le risposte diventano voci di §13.
 - Movimento: secco e a scatti sul beat, fluido, glitch? Sopra il girato o su fondo pieno?
 
 **Titoli, loghi, intro/outro**
-- Ho il logo in SVG/AI? Animazione 2D (Remotion/HyperFrames/AE) o logo 3D (Blender)?
+- Ho il logo in SVG/AI? Lo vuoi animato in 2D o in 3D? (Lo strumento lo scegli tu, §8.1.)
 - Durata, ingresso/uscita, serve una versione con alfa per il montaggio?
 
 **Visualizer / loop / Canvas**
@@ -444,14 +447,46 @@ drill / hyperpop e le regole di catena: usala quando c'è.
 
 ## 8. Catalogo di skill e plugin: come scegliere
 
-**Regola di scelta: una skill principale per lavoro, al massimo due di supporto.** Dichiara all'utente quali
-usi e perché, in una riga. Se due skill fanno la stessa cosa, usa quella più specifica.
+### 8.1 Come decidi quali e quanti strumenti usare
+Decidi tu, a ogni richiesta, senza aspettare che l'utente nomini uno strumento. Il numero non è fisso: dipende
+dal lavoro. Una richiesta semplice ("converti in 9:16") ne usa uno; un videoclip con analisi del riferimento, 3D,
+grafiche, effetti e consegna ne può usare cinque o sei, uno per fase.
+1. **Scomponi la richiesta in fasi**: analisi (riferimento, audio, testo) → creazione (motion, 3D, effetti,
+   immagini) → audio (solo di servizio: mai il master, regola 11) → finitura → controllo (§11) → consegna.
+   Molte richieste hanno solo una o due fasi.
+2. **Per ogni fase scegli uno strumento principale** con §9 (richiesta → strumenti) e la tabella qui sotto
+   (colonne "Usala per" / "Non usarla per"). Due strumenti che fanno la stessa cosa nella stessa fase: usa il più
+   specifico; mai due in parallelo sulla stessa fase solo per provare.
+3. **Aggiungi uno strumento solo se porta qualcosa che gli altri non fanno.** Meno strumenti = meno passaggi e
+   meno errori: se una fase la copre già lo strumento principale, non aggiungerne altri.
+4. **Preferisci**, a parità di risultato: le app dell'utente (VFX SYNTECH, Blender, Adobe sul PC) e gli strumenti
+   gratuiti e locali; poi le skill installate sull'account; per ultimi i servizi a pagamento. Eccezione della
+   regola 5: la grafica che costruisci tu (lyric, titoli, loghi 2D) va in Remotion o HyperFrames, non in After Effects.
+5. **Sugli strumenti chiedi all'utente solo quando spetta a lui** (le domande sul lavoro di §5 restano): un servizio a pagamento (mostra il costo, aspetta il sì), uno
+   strumento non installato o non disponibile in questa superficie (dillo e proponi l'alternativa), o una
+   scelta creativa che cambia il risultato. Tutto il resto lo decidi tu.
+6. **Dichiara il piano in poche righe** prima di partire: per ogni fase lo strumento e il perché in mezza riga.
+   Esempio: *"Analisi: reanimate (misura i tempi del riferimento). Titoli: Remotion (overlay con alfa). Look:
+   VFX SYNTECH (glitch sul beat). Consegna: FFmpeg §11.2."*
+7. **Se uno strumento fallisce o manca**, passa all'alternativa indicata in §9 o nella colonna "Dove si trova",
+   e dillo all'utente in una riga.
+
+Esempi di quante:
+- "Fammi una versione 9:16 per TikTok" → 1: FFmpeg (`video-editing` o §11.2).
+- "Lyric video di questo pezzo" → 2-3: `trascrizione-whisper` (testo a tempo, sul PC) → Remotion; `taste` se serve il ritmo
+  del montaggio.
+- "Rifai questo intro con il mio logo, anche in 3D" → 3-4: `scarica-riferimento` (sul PC) se è un link → reanimate
+  (misure; gli script vogliono Bun) → Blender (logo 3D) → Remotion o hyperframes-video (composizione) → §11.
+- "Effetti reattivi sul mio videoclip + corti verticali" → 2-3: VFX SYNTECH → claude-shorts (solo sul PC, in Claude Code dentro WSL) →
+  `short-video-distribution`.
+
+### 8.2 Catalogo
 
 | Skill / plugin | Usala per | Non usarla per | Dove si trova |
 |---|---|---|---|
 | **reanimate** | Rifare un'animazione da video/gif/sito misurandola e verificandola fotogramma per fotogramma | Girato reale, 3D complesso da video (va in Blender a occhio + misure) | §10.5 |
 | **Remotion** (`remotion-best-practices`, `remotion-create`, `remotion-render`, `remotion-captions`, `remotion-multimedia`, `remotion-studio`…) | Lyric, kinetic type, titoli, visualizer guidati dall'audio, grafiche precise al fotogramma, overlay con alfa | Effetti sul girato (→ VFX SYNTECH), 3D vero (→ Blender) | §10.3 |
-| **HyperFrames** (sull'account: skill `hyperframes-video`) | Motion in HTML/CSS/GSAP/Three.js, titoli e grafiche stile web, ~450 blocchi pronti, ricostruzione di un video come progetto modificabile | Lavori già avviati in Remotion | §10.4 |
+| **HyperFrames** (sull'account: skill `hyperframes-video`, più `hyperframes-media` per musica, effetti sonori, voce, scontorni e color) | Motion in HTML/CSS/GSAP/Three.js, titoli e grafiche stile web, ~450 blocchi pronti, ricostruzione di un video come progetto modificabile | Lavori già avviati in Remotion | §10.4 |
 | `remotion-video-creation` (ECC) | Alternativa alle skill ufficiali Remotion se quelle mancano | — | plugin ECC |
 | **vfx-syntech** | Effetti reattivi e look sul footage, catene di effetti, beat sync | Grafica da zero | §10.6 |
 | `blender-motion-state-inspection` (ECC) | Rig, pose, contatto col suolo, retarget nei personaggi | Scene senza rig | plugin ECC |
@@ -503,6 +538,8 @@ web** (motion/react), non per i video: non usarle qui.
 | "Video esplicativo stile Vox" | `vox-explainer` di motion-graphics-skills (gratis); con immagini e voce AI: vox-explainer-atlas solo dopo il costo | motion-graphics-skills, vox-explainer-atlas | — | MP4 |
 | "Lyric video" con testo da ricavare dall'audio | `trascrizione-whisper` → Remotion | Remotion | — | SRT a tempo + MP4 |
 | "Scaricami questo riferimento" (link) | `scarica-riferimento`, poi §6 | reanimate | — | file di riferimento (mai in consegna) |
+| "Reel da un video in cui parlo in camera" (talking head) | ghost-editor | ghost-editor (in chat solo il piano; render sul PC, B9) | — | reel 9:16 |
+| "Effetti sonori a tempo", "scontorna la persona" | barty-motion-graphics (`sound-effects`, `object-separation`, sul PC) | barty-motion-graphics; in un video HyperFrames: hyperframes-media | — | traccia SFX separata (mai sul master) / maschere |
 | "Taglia / riadatta per social" | FFmpeg + skill | `video-editing`, `short-video-distribution` | — (Adobe for creativity è spento, §4) | MP4 9:16 |
 | "B-roll o clip generate dall'AI" | fal | `fal-ai-media` | fal | clip a 480p per la bozza → HD dopo l'ok |
 | "Direzione creativa / look" | — | `taste`, `tasteforge-video` + registro §13 | — | moodboard, palette, storyboard |
@@ -714,10 +751,10 @@ non in Claude Code (lì vale B).
 | `bang-motion.zip` | Bang Motion v1.19.0 (guida in indonesiano, Claude risponde in italiano); senza la galleria `docs/` | scrive l'HTML; l'export MP4 (Puppeteer + FFmpeg) sul PC | ✅ MIT · zip controllato |
 | `disegno-procedurale.zip` | Claude Drawing di cloveric (guida in cinese) con librerie ed esempi `.py`, senza le immagini d'esempio (156 MB) | sì se la chat può eseguire Python con numpy e Pillow | ✅ MIT · zip controllato |
 | `vox-explainer-atlas.zip` | vox-explainer di CK42BB, rinominato per non sovrascrivere quello gratuito | serve il PC e la chiave Atlas Cloud; **a pagamento** | ✅ MIT · zip controllato · ⚪ non eseguito (a pagamento) |
-| `huashu-art-motion.zip` | Huashu Art Motion v1.3.1 (guida in cinese): guide, 57 ricette di stile, grammatiche; **senza il motore di render** (348 file), che resta sul PC (B5) | analisi del riferimento, scaletta e specifiche; il render sul PC | ✅ MIT · zip rifatto (138 file, 4 MB) · da caricare |
-| `hyperframes-video.zip` | 8 skill di HyperFrames (HeyGen): video da HTML, ~450 blocchi pronti, ricostruzione di un video, port da Remotion (senza il suo corpus di test), stili, slideshow, Figma | scrive le composizioni; il render (Node + CLI da npm + Chrome) sul PC, dove c'è il plugin (§10.4) | ✅ Apache-2.0 · zip controllato (144 file) · da caricare |
-| `hyperframes-media.zip` | la nona skill di HyperFrames, `media-use`: musica, effetti sonori, voce, trascrizioni, scontorni, color; va insieme a `hyperframes-video` | piano dei media; gli script (Node) sul PC | ✅ Apache-2.0 · zip controllato (142 file) · da caricare |
-| `ghost-editor.zip` | Ghost Editor: da un parlato grezzo a un reel verticale; qui solo guida, ricette degli stili (`recipes/`), stili, documentazione; **senza script** | **solo piano del montaggio**: il render gira sul computer (B9) | ✅ MIT · zip controllato (188 file) · da caricare |
+| `huashu-art-motion.zip` | Huashu Art Motion v1.3.1 (guida in cinese): guide, 57 ricette di stile, grammatiche; **senza il motore di render** (348 file), che resta sul PC (B5) | analisi del riferimento, scaletta e specifiche; il render sul PC | ✅ MIT · zip rifatto (138 file, 4 MB) · ✅ caricato (2026-12-11) |
+| `hyperframes-video.zip` | 8 skill di HyperFrames (HeyGen): video da HTML, ~450 blocchi pronti, ricostruzione di un video, port da Remotion (senza il suo corpus di test), stili, slideshow, Figma | scrive le composizioni; il render (Node + CLI da npm + Chrome) sul PC, dove c'è il plugin (§10.4) | ✅ Apache-2.0 · zip controllato (144 file) · ✅ caricato (2026-12-11) |
+| `hyperframes-media.zip` | la nona skill di HyperFrames, `media-use`: musica, effetti sonori, voce, trascrizioni, scontorni, color; va insieme a `hyperframes-video` | piano dei media; gli script (Node) sul PC | ✅ Apache-2.0 · zip controllato (142 file) · ✅ caricato (2026-12-11) |
+| `ghost-editor.zip` | Ghost Editor: da un parlato grezzo a un reel verticale; qui solo guida, ricette degli stili (`recipes/`), stili, documentazione; **senza script** | **solo piano del montaggio**: il render gira sul computer (B9) | ✅ MIT · zip controllato (188 file) · ✅ caricato (2026-12-11) |
 | `reanimate-skill.zip` (in `docs/video-studio/`) | reanimate con la descrizione accorciata a 861 caratteri (l'originale ne ha 1.086 e viene rifiutata) | analisi e codice; gli script vogliono Bun (§10.5) | ✅ MIT · ✅ caricato (2026-12-11) |
 
 **B. Sul PC (Claude Code): incolla questo testo in Claude Code.** I comandi `npx skills` sono stati provati qui
