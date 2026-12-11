@@ -1284,6 +1284,12 @@ la skill … deve imparare dalle modifiche che gli faccio"*. Nuova cartella `doc
   §8, §10.3–10.5, §10.10 aggiornati; prove e correzione dei verdetti di §5.3/§5.4 in VERIFICA §5.5.
   **Prossimo passo:** l'utente ricarica i 7 zip e aggiunge Remotion; poi l'integrazione di Gemini (skill
   `gemini-aiuto`, in attesa della chiave come Network secret).
+- v2.5 (2026-12-11): caricati threejs, motion-graphics, barty, reanimate e il plugin Remotion; huashu,
+  hyperframes-video e ghost-editor rifiutati di nuovo ("Zip cannot contain nested zip files"). Rifatti senza zip
+  interni: huashu senza il motore di render (resta sul PC), HyperFrames diviso in `hyperframes-video` +
+  `hyperframes-media`, ghost-editor senza script (solo piano del montaggio); ora tutti nel repository (≤ 4 MB).
+  `controlla_zip.py` controlla anche gli zip interni. VERIFICA §5.6. **Prossimo passo:** l'utente carica i 4 zip;
+  poi Gemini.
 
 ### 2026-10-11 (notte) — Timer di lavoro, timeline per tutti, solo IMAGE · VIDEO · WEBCAM
 

@@ -1,6 +1,6 @@
 ---
 name: huashu-art-motion
-description: Art animation in code by Huashu (alchaincyf, MIT) - breaks down and recreates animations, 36 tested art styles plus 16 research recipes (Van Gogh, pixel art, ink, paper cut and more), 9 explainer grammars (3Blue1Brown-like math, keynote UI, finance chart, Kurzgesagt-like, Vox-like, whiteboard, storytime), shot list, lint, render, QA and delivery scripts; optional voiceover. Use to make a painting or an illustration move, an art-style explainer, or to break down a reference animation and rebuild it. Italiano - animazione artistica, far muovere un quadro, stili pittorici animati, video esplicativo animato.
+description: Art animation in code by Huashu (alchaincyf, MIT) - breaks down and recreates animations, 36 tested art styles plus 16 research recipes (Van Gogh, pixel art, ink, paper cut and more), 9 explainer grammars (3Blue1Brown-like math, keynote UI, finance chart, Kurzgesagt-like, Vox-like, whiteboard, storytime), shot list and specs (account version: the render engine runs on the PC); optional voiceover. Use to make a painting or an illustration move, an art-style explainer, or to break down a reference animation and rebuild it. Italiano - animazione artistica, far muovere un quadro, stili pittorici animati, video esplicativo animato.
 ---
 
 # Huashu art motion
@@ -10,12 +10,12 @@ are in `GUIDA.md`, unchanged, written in **Chinese**: read them and answer the u
 language. Paths in `GUIDA.md` are relative to this folder. Not included: `assets/showcase`
 (demo GIFs), `assets/新风格v2_证据` (work-in-progress evidence images) and `tests/`.
 
-**First step before any script:** the render engine is packed as `scripts/engine.zip` (348 files;
-a Claude account accepts at most 200 files per zip). Unzip it in place once, so that
-`scripts/engine/` exists as `GUIDA.md` expects: `cd scripts && unzip -q -o engine.zip` (or
-`python -c "import zipfile; zipfile.ZipFile('engine.zip').extractall('.')"`). If the skill folder is read-only, first copy the whole
-folder to a writable working folder and work from the copy. In a copy that already has
-`scripts/engine/` (installed on the PC with npx), skip this step.
+**Account version: no render engine.** `scripts/engine/` (348 files: render library, fonts, scenes,
+demos, reference films) is left out, because a Claude account accepts at most 200 files per zip and
+no zip inside a zip. Here, use the guides, the 57 style recipes and the explainer grammars to break
+down a reference and write the shot list and the specs; the render runs on the PC, where the full
+skill is installed with `npx skills add alchaincyf/huashu-art-motion` (`CLAUDE-VIDEO-STUDIO.md`
+§10.10 B5). Scripts in `scripts/` that import the engine do not work in this version.
 
 ## Rules
 

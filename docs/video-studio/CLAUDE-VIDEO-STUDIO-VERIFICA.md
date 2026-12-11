@@ -236,9 +236,18 @@ frontmatter: **tre zip su nove erano sbagliati** (e un quarto troppo pieno). Lo 
 | Regole di claude.ai per uno zip di skill | un solo `SKILL.md`, ≤ 200 file, `description` ≤ 1.024 caratteri | messaggi d'errore riportati dall'utente: "exactly one SKILL.md file. Currently there are 7" (barty) e "14" (threejs), "too many files (maximum 200)" (huashu), "description … at most 1024 characters" (reanimate-main); "Plugin failed validation with 2 errors" (motion-graphics-skills, 16 SKILL.md) | T (utente) |
 | Caricati senza errori | bang-motion, disegno-procedurale, trascrizione-whisper, scarica-riferimento, vox-explainer-atlas | elenco delle skill attive nella sessione | T |
 | `controlla_zip.py` riconosce gli errori | **sì** | sui vecchi zip dà `BAD` proprio per threejs (14 SKILL.md), motion-graphics (16) e barty (7); `OK` sui 5 caricati | T |
-| Zip rifatti | tutti `OK` | threejs 15 file, motion-graphics 19, barty 152, huashu 139 (motore in `scripts/engine.zip`), reanimate 19 (descrizione 861), hyperframes-video 131 (Apache-2.0), ghost-editor 4 (repo in zip interno, 12 MB) | T |
+| Zip rifatti | tutti `OK` (superato da §5.6: huashu, hyperframes-video e ghost-editor rifiutati per gli zip interni) | threejs 15 file, motion-graphics 19, barty 152, huashu 139 (motore in `scripts/engine.zip`), reanimate 19 (descrizione 861), hyperframes-video 131 (Apache-2.0), ghost-editor 4 (repo in zip interno, 12 MB) | T |
 | Riferimenti dopo la rinomina `SKILL.md` → `GUIDE.md` | coerenti | gli indici puntano a `guide/<nome>/GUIDE.md`; nelle guide i riferimenti a `SKILL.md` sono spiegati dall'indice; `<SKILLS>` di HyperFrames = cartella `guide/` | T |
 | Caricamento dei nuovi zip su claude.ai | ⚪ da fare dall'utente | non possibile da qui; peso massimo accettato non noto (huashu 26 MB, ghost-editor 12 MB) | ⚪ |
 | Remotion sull'account | plugin della directory Anthropic (12 skill, autore Remotion, 4.0.528) | ricerca nel catalogo plugin, scheda di installazione mostrata all'utente | T |
 | Nomi cinesi in huashu (revisione) | **corretto** | la prima versione, fatta con `zip` senza lingua UTF-8, aveva 99 nomi senza flag UTF-8 (Python li estraeva storpiati); rifatta con Python `zipfile`, anche `scripts/engine.zip`: 0 nomi errati; `controlla_zip.py` ora lo controlla | T |
 | Remotion e HyperFrames "spariti" | non spariti: installati in Claude Code sul PC, che non li mostra sull'account | §4 del manuale | A |
+
+### 5.6 Niente zip dentro gli zip (2026-12-11, manuale v2.5)
+| Cosa | Verdetto | Prova | Liv. |
+|---|---|---|---|
+| Caricati con gli zip v2.4 | threejs-skills, motion-graphics-skills, barty-motion-graphics, reanimate; plugin Remotion | elenco delle skill attive nella sessione del 2026-12-11 | T |
+| Rifiutati: huashu-art-motion, hyperframes-video, ghost-editor | regola nuova: **nessuno zip dentro lo zip** | errore riportato dall'utente: "Zip cannot contain nested zip files" | T (utente) |
+| Zip rifatti senza zip interni | tutti `OK` | huashu 138 file (senza `scripts/engine/`), hyperframes-video 144, hyperframes-media 142 (`media-use` separata), ghost-editor 188 (senza script); `controlla_zip.py` ora segnala `.zip`/`.skill` interni (il vecchio hyperframes-video risulta `BAD`) | T |
+| Cosa si perde sull'account | il render di huashu e di ghost-editor; il corpus di test di remotion-to-hyperframes | le guide lo dicono; il render resta sul PC (B5, B9, §10.4) | A |
+| Caricamento dei 4 nuovi zip | ⚪ da fare dall'utente | — | ⚪ |

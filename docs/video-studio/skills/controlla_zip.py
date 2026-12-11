@@ -3,7 +3,7 @@
 Uso: python3 controlla_zip.py <zip> [<zip> ...]
 Regole (dagli errori veri di claude.ai, 2026-12-10): un solo SKILL.md, al massimo 200 voci,
 una sola cartella in cima con lo stesso nome della skill, name [a-z0-9-] <= 64 senza
-"claude"/"anthropic", description 1-1024 caratteri, nomi non ASCII salvati come UTF-8.
+"claude"/"anthropic", description 1-1024 caratteri, nessuno zip dentro lo zip, nomi non ASCII salvati come UTF-8.
 """
 import os
 import re
@@ -39,6 +39,9 @@ def check(path):
     tops = {i.filename.split("/")[0] for i in entries}
     if len(tops) != 1:
         problems.append(f"{len(tops)} cartelle in cima")
+    nested = [i.filename for i in files if i.filename.lower().endswith((".zip", ".skill"))]
+    if nested:
+        problems.append(f"{len(nested)} zip dentro lo zip (non ammessi)")
     badenc = [i.filename for i in entries if not i.filename.isascii() and not i.flag_bits & 0x800]
     if badenc:
         problems.append(f"{len(badenc)} nomi non UTF-8 (rifai lo zip con Python zipfile)")

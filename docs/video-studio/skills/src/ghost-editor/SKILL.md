@@ -6,9 +6,11 @@ description: Ghost Editor by kurbaitaev (MIT) - turns a raw talking-head phone r
 # Ghost Editor (account version)
 
 Skill `ghost-editor` by kurbaitaev (commit 68584c7, MIT, see `LICENSE`). The original instructions
-are in `GUIDE.md`, unchanged. Everything else of the repository (scripts, recipes, styles,
-templates, docs; not the demo GIFs of `docs/media`) is in `ghost-editor-files.zip`, because a Claude account accepts at most 200
-files per zip.
+are in `GUIDE.md`, unchanged. This account version holds only what is needed to plan an edit:
+`recipes/` (the styles), `styles/`, `references/`, `docs/` (without the demo GIFs of
+`docs/media`), `taste.json` and `people-rules.example.json`. Scripts, templates, examples (`examples/gallery/`
+mentioned in the guides is not here), the sound and model library and the tools are left out (a Claude account accepts at most 200 files per zip and
+no zip inside a zip): every `scripts/...` command in `GUIDE.md` runs only on the PC.
 
 ## Where it really works
 
@@ -17,9 +19,7 @@ files per zip.
   Windows 10/11 is a community port (Git Bash, `python` not `python3`, `setx PYTHONUTF8 1`) that
   has not been run on Windows since v0.3.0: expect rough edges. On the PC it is installed with
   the steps in `CLAUDE-VIDEO-STUDIO.md` §10.10 B.
-- **In a chat (claude.ai):** unzip `ghost-editor-files.zip` into a writable working folder
-  (`python -c "import zipfile; zipfile.ZipFile('ghost-editor-files.zip').extractall('ghost-editor')"`),
-  read `GUIDE.md` and the recipe or style the user names, and plan the edit: takes, cut list,
+- **In a chat (claude.ai):** read `GUIDE.md` and the recipe or style the user names, and plan the edit: takes, cut list,
   beats, captions, the style. Do not promise a rendered reel here: hand the plan to Claude Code
   on the PC.
 
