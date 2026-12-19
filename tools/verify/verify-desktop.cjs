@@ -87,6 +87,7 @@ async function launch() {
      runner: each sample delayed by the app mounting underneath, max 97%). */
   await page.evaluate(() => {
     const p = document.querySelector('[data-testid="intro-pct"]');
+    if (!p) return; // already gone: the steps below report why (data-intro-end)
     const read = () => parseInt((p.textContent || '').replace(/\D/g, ''), 10) || 0;
     window.__introMaxPct = read();
     new MutationObserver(() => { window.__introMaxPct = Math.max(window.__introMaxPct, read()); })

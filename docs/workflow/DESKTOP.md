@@ -233,8 +233,8 @@ contiene **solo** `dist/`, `dist-desktop/`, l'icona e `package.json`: niente
   build falliva sul Mac di GitHub (quindi niente Release, niente .exe nuovo): la
   macchina impiega ~7 s a FAR PARTIRE il video e il vecchio "chiudi dopo 14 s dal
   montaggio" lo tagliava a 6 s (`ended by give-up@6.09`, ora il test stampa il
-  motivo). Ora l'intro si chiude da sola solo se il video non parte in 10 s, si
-  ferma per 4 s, o dopo 30 s in tutto; un Mac lento vede tutta l'animazione.
+  motivo). Ora l'intro si chiude da sola solo se il video non parte in 20 s, si
+  ferma per 4 s, o dopo 40 s in tutto (10 s non bastavano al runner); un Mac lento vede tutta l'animazione.
 - **`.env.local` ora viene letto davvero.** `server.ts` faceva `dotenv.config()`,
   che legge solo `.env`, mentre tutta la documentazione dice `.env.local`: una
   chiave Groq messa lì veniva ignorata. Ora legge `.env.local` e poi `.env`.

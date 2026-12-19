@@ -23,10 +23,10 @@ const SRC = '/assets/intro/logo-to-pet.mp4';
    a slow machine that needs seconds to START the video (the macOS CI runner:
    ~7 s, which cut the intro at 6 s with the old 14 s-from-mount timer) still
    sees the whole animation; only a video that does not start, or stops moving,
-   is given up. HARD_MS caps everything. */
-const START_MS = 10000;
+   is given up (the runner once needed > 10 s just to start it). HARD_MS caps everything. */
+const START_MS = 20000;
 const STALL_MS = 4000;
-const HARD_MS = 30000;
+const HARD_MS = 40000;
 const FADE_MS = 700;
 
 export function shouldPlayIntro(): boolean {

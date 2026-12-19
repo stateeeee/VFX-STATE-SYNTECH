@@ -35,7 +35,7 @@ prendere i prossimi aggiornamenti … come nelle app Adobe … Creative Cloud, a
 - **Perché il Windows nuovo non c'era:** dal 3/12 OGNI build desktop falliva sul Mac di GitHub (2 controlli dell'intro), quindi
   il job di pubblicazione era saltato e la Release era ferma alla 0.14.0 (bd5e3c7). Causa misurata (nuova diagnostica
   `html[data-intro-end]`, stampata dal test): `give-up@6.09` — il runner impiega ~7 s a far partire il video e il timer di 14 s
-  dal montaggio lo tagliava. Ora un watchdog: chiude solo se il video non parte in 10 s, si ferma 4 s, o dopo 30 s.
+  dal montaggio lo tagliava. Ora un watchdog: chiude solo se il video non parte in 20 s, si ferma 4 s, o dopo 40 s (10 s non bastavano al runner Mac).
 - **Aggiornamento automatico** (`desktop/updater.ts`, DESKTOP.md "Aggiornamenti automatici"): shell (Electron + main.ts) fissa,
   codice dell'app (`dist/` + `dist-desktop/server.cjs` + `build.json`) scaricato come `.pack` dalla Release più recente,
   sha256, scompattato in `<dati app>/updates/b<build>/`, "Riavvia ora / Al prossimo avvio", menu "Cerca aggiornamenti…".
