@@ -85,9 +85,9 @@ export interface KnownModel {
 /** The models this build knows. The picker does NOT follow this order: it
  *  sorts every row by strengthOf() (strongest first — operator, 2026-11-19:
  *  "metti in ordine tutti i modelli in base alla loro forza").
- *  `strength` = the operator's ranking (2026-11-25): Carbon > Neon >
- *  Argon > Hydrogen (reordered by the operator; was Neon > Carbon > Hydrogen
- *  > Argon, 2026-11-19), on the
+ *  `strength` = the operator's ranking: Carbon > Neon > Helium > Argon >
+ *  Hydrogen (operator, 2026-12-19: Helium index 55; earlier 2026-11-25
+ *  Carbon > Neon > Argon > Hydrogen), on the
  *  same scale strengthOf() gives unknown ids (version × 100 + tier).
  *  free 'no' = no free tier on Google's published pricing: the server PROBES
  *  those for each key (ModelInfo.locked) — a paid key unlocks them. */
@@ -96,6 +96,8 @@ export const KNOWN_MODELS: readonly KnownModel[] = [
     note: 'Il più forte (indice 61), uscito il 18-11-2026.' },
   { id: 'gemini-4-carbon', name: 'Gemini 4 Carbon', efforts: ['low', 'medium', 'high'], defaultEffort: 'high', free: 'no', strength: 462,
     note: 'Per i progetti più lunghi e difficili.' },
+  { id: 'gemini-helium', name: 'Gemini Helium', efforts: ['low', 'medium', 'high', 'xhigh'], defaultEffort: 'high', free: 'yes', strength: 455,
+    note: 'Nuovo (18-12-2026, indice 55): più forte e 2× più veloce di Hydrogen, gratis.' },
   { id: 'gemini-4-hydrogen', name: 'Gemini 4 Hydrogen', efforts: ['low', 'medium', 'high', 'xhigh'], defaultEffort: 'high', free: 'yes', strength: 450,
     note: 'Vede video, foto e webcam e sente la musica.' },
   { id: 'gemini-4-argon', name: 'Gemini 4 Argon', efforts: ['low', 'medium', 'high'], defaultEffort: 'medium', free: 'no', strength: 454,
@@ -108,18 +110,46 @@ export const KNOWN_MODELS: readonly KnownModel[] = [
     note: 'Generazione precedente.' },
 ];
 
-/** How strong a model is, for the picker's order (higher = stronger). A known
- *  model uses its KnownModel.strength; any other `gemini-<version>-…` id gets
- *  version × 100 + a tier bonus (pro 9, a named model such as "neon" 8,
- *  flash 5, flash-lite 2), so a newer version always ranks above an older
- *  one and, inside one version, Pro > named > Flash > Flash-Lite. Suffixes
- *  such as -preview-… / -exp-… / -001 do not change the tier. */
+/** Strengths learned at run time for models this build does not know
+ *  (400 + Artificial Analysis Intelligence Index, found by the server asking
+ *  Gemini itself — ai-provider.ts). A fact about the model, shared by all keys. */
+const learnedStrength = new Map<string, number>();
+
+/** Records a learned strength (ignored unless a finite number). */
+export function learnStrength(id: string, strength: number): void {
+  if (Number.isFinite(strength) && strength > 0) learnedStrength.set(id, strength);
+}
+
+/** The learned strength of a model, or undefined. */
+export function learnedStrengthOf(id: string): number | undefined {
+  return learnedStrength.get(id);
+}
+
+/** Heuristic for a versionless NAMED id (gemini-helium, gemini-krypton-preview-…):
+ *  treated as the newest generation, 400 + 8 (named tier) for now — above every
+ *  numbered 3.x model, below the known 4-series scores — until its real
+ *  strength is learned. Pure; revise the constant when a new generation ships. */
+export const VERSIONLESS_STRENGTH = 408;
+
+/** How strong a model is, for the picker's order (higher = stronger). Order of
+ *  precedence: KnownModel.strength, then a learned strength (learnStrength),
+ *  then the heuristic: `gemini-<version>-…` gets version × 100 + a tier bonus
+ *  (pro 9, a named model such as "neon" 8, flash 5, flash-lite 2), so a newer
+ *  version always ranks above an older one and, inside one version, Pro >
+ *  named > Flash > Flash-Lite; a versionless named id (`gemini-<word>[-…]`)
+ *  gets VERSIONLESS_STRENGTH. Suffixes such as -preview-… / -exp-… / -001 do
+ *  not change the tier. Anything else (e.g. `gemini-pro-latest`) is 0. */
 export function strengthOf(id: string): number {
   const known = KNOWN_MODELS.find((m) => m.id === id);
   if (known) return known.strength;
+  const learned = learnedStrength.get(id);
+  if (learned !== undefined) return learned;
   const m = /^gemini-(\d+(?:\.\d+)?)-?(.*)$/.exec(id);
   const version = m ? Number(m[1]) : NaN;
-  if (!Number.isFinite(version)) return 0;
+  if (!Number.isFinite(version)) {
+    return /^gemini-[a-z][a-z0-9]*(-.*)?$/.test(id) && !/-latest$/.test(id) && !/^gemini-exp(-|$)/.test(id)
+      ? VERSIONLESS_STRENGTH : 0;
+  }
   const rest = m![2];
   const tier = /(^|-)pro(-|$)/.test(rest) ? 9
     : /(^|-)flash-lite(-|$)/.test(rest) ? 2

@@ -302,3 +302,59 @@
 
   window.SynExtras={ attach:attach, workMs:function(){ return workMs; }, isWorking:isWorking, media:media };
 })();
+
+/* ═══════════════════════════════════════════════════════════════════════
+   SYNTECH-UNIFORM — SOURCE-LOADED flag (operator request, 2026-12-19).
+   <html data-syn-src="on"> while an image / video / webcam is shown in the
+   canvas; the attribute is ABSENT in the empty "load a source" state. The shell
+   CSS uses it to run the violet light round #frame-outline only once there is a
+   source. No effect code is touched: the flag is derived from the real
+   visibility of the effect's empty-state overlay (#drop-overlay, painting: #idle
+   — hidden class / display / visibility / opacity), plus window.SynLab (an
+   external stream fed by the Lab chain counts as a source). A MutationObserver
+   on the overlay's class/style gives instant updates; a 500 ms poll covers the
+   rest (fade-outs, SynLab). No per-frame work. Same block in syn-chrome.js AND syn-extras.js (BOKEH loads only the latter); runs once.
+   ═══════════════════════════════════════════════════════════════════════ */
+(function(){
+  'use strict';
+  if(window.__synSrcFlag) return; window.__synSrcFlag=true;
+  var root=document.documentElement, ov=null, obs=null, cur=null;
+  function overlay(){
+    var el=document.getElementById('drop-overlay')||document.getElementById('idle');
+    if(el!==ov){
+      ov=el;
+      if(obs){ try{obs.disconnect();}catch(e){} obs=null; }
+      if(ov && window.MutationObserver){
+        obs=new MutationObserver(check);
+        obs.observe(ov,{attributes:true,attributeFilter:['class','style','hidden']});
+      }
+    }
+    return ov;
+  }
+  function overlayShown(el){
+    var cs=getComputedStyle(el);
+    return cs.display!=='none' && cs.visibility!=='hidden' && parseFloat(cs.opacity)>0.05;
+  }
+  function orbit(){ // the orbit light's markup in #frame-outline: head + 15 tail dots (CSS: syn-violet.css)
+    var fo=document.getElementById('frame-outline');
+    if(!fo || fo.querySelector('.syn-orbit')) return;
+    var o=document.createElement('span'); o.className='syn-orbit'; o.setAttribute('aria-hidden','true');
+    for(var k=0;k<16;k++) o.appendChild(document.createElement('i'));
+    fo.appendChild(o);
+  }
+  function loaded(){
+    try{ var L=window.SynLab; if(L && L.state){
+      var hidden=false; try{ hidden=!!(L.layout && L.layout().mode==='panel'); }catch(e){} // a Lab node off screen
+      if(hidden) return false; // a Lab node in panel layout is never seen: no flag, no orbit
+      var s=L.state(); if(s && (s.hasSource||s.external)) return true; } }catch(e){}
+    var el=overlay();
+    return !!el && !overlayShown(el);
+  }
+  function check(){
+    var on=loaded();
+    if(on===cur) return; cur=on;
+    if(on) root.setAttribute('data-syn-src','on'); else root.removeAttribute('data-syn-src');
+  }
+  function start(){ orbit(); overlay(); check(); setInterval(function(){ orbit(); check(); },500); }
+  if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',start); else start();
+})();

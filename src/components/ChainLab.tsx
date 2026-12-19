@@ -88,6 +88,8 @@ const LAB_FPS_MIN = 24; // a 8-15 fps / time-lapse clip must not step every node
 const LAB_FPS_MAX = 60;
 /** after a node's link comes up, an effect that drops the Lab stream by itself in this window is re-fed */
 const RESTORE_GUARD_MS = 4000;
+/** The orbit light round the OUTPUT frame: head + 15 tail dots (syn-violet.css .syn-orbit). */
+const ORBIT_DOTS = Array.from({ length: 16 }, (_, i) => i);
 /** photo INPUT: redraw cadence, so its captured track keeps delivering frames */
 const PHOTO_REDRAW_MS = 100;
 const PHOTO_MAX_SIDE = 1920;
@@ -2902,8 +2904,11 @@ const ChainLab = forwardRef<LabHandle, ChainLabProps>(function ChainLab(
             onDragLeave={() => setDragOver(false)}
             onDrop={onStageDrop}
           >
-            <div className="fxl-wrap" style={{ width: frame.w, height: frame.h }}>
-              <div className="fxl-frame-outline" />
+            <div className="fxl-wrap" data-src={kind !== 'none' ? 'on' : undefined} style={{ width: frame.w, height: frame.h }}>
+              <div className="fxl-frame-outline">
+                {/* the orbit light (syn-violet.css): shown only with a source (data-src above) */}
+                <span className="syn-orbit" aria-hidden="true">{ORBIT_DOTS.map((k) => <i key={k} />)}</span>
+              </div>
               {/* INPUT elements: laid out under the OUTPUT (they feed node 1, the analyser, Gemini) */}
               <div className="fxl-layer fxl-media" data-testid="lab-layer-input">
                 <video ref={(el) => { inputVideoRef.current = el; if (el && !el.dataset.init) { el.dataset.init = '1'; el.muted = true; } }} data-testid="lab-input-video" playsInline preload="auto" className={kind === 'video' ? '' : 'fxl-gone'} />

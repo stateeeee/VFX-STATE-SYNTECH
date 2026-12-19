@@ -29,6 +29,33 @@ lighting, frame cost and the platform traps, harness playbook, open items).
 
 ## Next step
 
+**SESSIONE 2026-12-19 — GEMINI HELIUM + MODELLI NUOVI AUTOMATICI + LUCE CHE GIRA ATTORNO AL CANVAS. FATTO.**
+Operatore: *"è uscito Helium … dentro la mia app c'è? … ogni volta che esce un modello nuovo deve automaticamente inserirsi …
+attorno al canvas la luce viola sia animata in senso orario … deve apparire solo quando uno carica un'immagine, un video o attiva la
+webcam, non prima."* Screenshot del picker + 2 video da 5 s approvati prima di iniziare. Orchestrazione: `syn-builder` Sonnet ×2
+(ordinamento automatico; flag sorgente negli effetti), Lab + CSS nella sessione principale, revisione Opus (`syn-reviewer`).
+- **Helium:** non c'era e NON poteva entrare da solo — l'id Google è `gemini-helium` (senza numero), il filtro `versionOf < 2.5` lo
+  scartava. Ora è in `KNOWN_MODELS` (indice AA 55 → 455, gratis, LOW…X-HIGH): Carbon › Neon › **Helium** › Argon › Hydrogen.
+  Con una key gratuita è la scelta automatica.
+- **Modelli nuovi automatici:** `keepListedModel()` tiene anche gli id senza versione (via `-latest`, `gemini-exp-…`); un modello
+  sconosciuto viene classificato da Gemini stesso (ricerca Google, risposta = solo il numero dell'indice → 400 + n,
+  `learnStrength()` in `contract.ts`) — 03-SPEC-SHELL §9.14. Testato sulle funzioni pure; la chiamata reale con ricerca Google NON
+  è stata provata (nessuna key qui): se Google risponde in prosa il modello resta al posto euristico (408), mai un numero sbagliato.
+- **Luce orbitale:** `syn-violet.css` `.syn-orbit` — una cometa viola/bianca (testa con alone + 15 puntini di scia) che corre in
+  senso orario lungo il bordo arrotondato del canvas (`offset-path: inset(0 round 12px)`, 4 s/giro, velocità costante, angoli
+  compresi) sopra il bordo che respira, in tutti gli effetti e nel Lab, SOLO con una sorgente: `html[data-syn-src]` + markup
+  aggiunto a `#frame-outline` (blocco condiviso in `syn-chrome.js` + `syn-extras.js` per Bokeh: visibilità reale di
+  `#drop-overlay` / `#idle` di Painting, o `SynLab.state()` fuori dal layout `panel`), `.fxl-wrap[data-src]` nel Lab
+  (`kind !== 'none'`, `ORBIT_DOTS`). Verificato: 10 effetti × (prima, immagine, video, webcam) + Lab prima/dopo. Reduced-motion:
+  nascosta. **Perf (gate Opus, 1° giro FAIL):** la prima versione (anello conico grande quanto il canvas, angolo animato +
+  blur) costava 30–50% degli fps dell'anteprima; anche la rotazione compositor di un quadrato 150% era peggio in raster
+  software (11 fps). La cometa costa come il LED che respira: blob_reveal ~21 vs ~24-25, time_machine ~38 vs ~40 rAF/s
+  (swiftshader, caso peggiore).
+- **Ranking, dopo il gate:** solo id di nuova generazione (senza versione o ≥ 4) vengono cercati; il ranker deve essere listato per
+  la key e non bloccato; thinking LOW + 2048 token; risposta non numerica ricordata 24 h, errore/429 10 min.
+- **Da verificare con una key vera:** che Helium accetti video/audio come Hydrogen (è la scelta automatica delle key gratuite —
+  se no, scegliere Hydrogen nel picker) e che la ricerca dell'indice risponda con il solo numero.
+
 **SESSIONE 2026-12-09 — GIORNO COME LA NOTTE (luna, card, scritta) + KIT PER METTERE ONLINE L'MCP GRATIS (Oracle + DuckDNS). FATTO.**
 Operatore: *"di giorno la luna … grigia non nera … nella sezione verticale degli effetti … l'immagine … più visibile … il liquid
 glass è troppo poco presente, copia quello della sezione nodi … la scritta grande VFX SYNTECH … il giallo è troppo scuro, deve

@@ -44,6 +44,8 @@ import {
   GEMINI_MODEL_HEADER,
   KNOWN_MODELS,
   byStrength,
+  learnStrength,
+  learnedStrengthOf,
   MODEL_ID_PATTERN,
   UNKNOWN_MODEL_EFFORTS,
   type AiErrorKind,
@@ -354,7 +356,7 @@ export function classifyError(err: unknown, ctx?: { model: string; effort: Effor
     }
     if (code === 429) {
       if (/limit:\s*0\b/i.test(g.message) || /limit:\s*0\b/i.test(err.message)) {
-        return failure('quota', `"${modelId}" has no free quota for this key (paid only). Pick a free model — e.g. Gemini 4 Hydrogen — in the Gemini panel.`);
+        return failure('quota', `"${modelId}" has no free quota for this key (paid only). Pick a free model — e.g. Gemini Helium — in the Gemini panel.`);
       }
       return failure('quota', quotaMessage(g));
     }
@@ -541,6 +543,101 @@ const versionOf = (id: string): number => {
   return Number.isFinite(n) ? n : 0;
 };
 
+/** Does the picker list this Google model id? Numbered ids need >= 2.5; a
+ *  versionless NAMED id (gemini-helium, gemini-helium-preview-12-2026) is the
+ *  current generation and is kept. Dropped: -latest aliases, gemini-exp-…,
+ *  LIST_EXCLUDE kinds (embedding, image, audio, live, …). Pure. */
+export function keepListedModel(id: string): boolean {
+  if (LIST_EXCLUDE.test(id) || /-latest$/.test(id) || /^gemini-exp(-|$)/.test(id)) return false;
+  const v = versionOf(id);
+  if (v > 0) return v >= 2.5;
+  return /^gemini-[a-z][a-z0-9]*(-[a-z0-9.-]+)?$/.test(id);
+}
+
+/* ── learned strengths ───────────────────────────────────────────
+   A listed model this build does not know is ranked once by asking Gemini
+   itself (Google Search grounding) for its Artificial Analysis Intelligence
+   Index; strength = 400 + index. The answer is a fact about the model, so it is
+   shared by all keys. Only NEW-generation ids are looked up (versionless, or
+   version >= 4): older numbered ones keep their heuristic place, so the free
+   quota is not spent on them. A transport error / 429 is retried after 10 min,
+   an answer that is not a bare number after 24 h. Never a user run, never
+   touches the lock cache, never logs the key. */
+const RANK_FAIL_MS = 10 * 60_000;
+const RANK_NO_ANSWER_MS = 24 * 3_600_000;
+const RANK_WAIT_MS = 10_000;
+const RANK_MAX_PER_LISTING = 3;
+const RANK_CALL_TIMEOUT_MS = 20_000;
+const RANK_MODELS = ['gemini-helium', 'gemini-4-hydrogen', 'gemini-3.8-flash'];
+const rankFailed = new Map<string, number>(); // id -> time from which it may be retried
+const rankFlight = new Map<string, Promise<void>>();
+
+/** Parses the model's answer: an integer 10-99 -> 400 + n, else null. Pure. */
+export function parseIndexAnswer(text: string | undefined): number | null {
+  const t = (text ?? '').trim();
+  /* strict: the answer must be the bare number (markdown bold / a final dot tolerated) —
+     a sentence could hold another number (an index version, a date), so prose is refused
+     and the model keeps its heuristic place */
+  const m = /^\**\s*(\d{2})\s*\**\.?$/.exec(t);
+  if (!m) return null;
+  const n = Number(m[1]);
+  return n >= 10 && n <= 99 ? 400 + n : null;
+}
+
+async function learnOne(apiKey: string, id: string, usable: (m: string) => boolean): Promise<void> {
+  const ranker = RANK_MODELS.find(usable);
+  if (!ranker) { rankFailed.set(id, Date.now() + RANK_FAIL_MS); return; }
+  try {
+    const res = await getClient(apiKey).models.generateContent({
+      model: ranker,
+      contents: `What is the Artificial Analysis Intelligence Index (latest index version) of the Google Gemini model with API id "${id}"? Answer ONLY with the number (an integer), or the word "unknown" if you cannot find it.`,
+      /* LOW thinking + room for it: thinking tokens count toward maxOutputTokens, so a
+         small cap could leave res.text empty (all three rankers accept LOW) */
+      config: {
+        tools: [{ googleSearch: {} }], maxOutputTokens: 2048,
+        thinkingConfig: { thinkingLevel: 'LOW' as unknown as ThinkingLevel },
+        httpOptions: { timeout: RANK_CALL_TIMEOUT_MS },
+      },
+    });
+    const s = parseIndexAnswer(res.text);
+    if (s === null) rankFailed.set(id, Date.now() + RANK_NO_ANSWER_MS);
+    else { learnStrength(id, s); listCache.clear(); /* re-sort on next listing */ }
+  } catch {
+    rankFailed.set(id, Date.now() + RANK_FAIL_MS); // any failure (incl. 429) is not a lock, only "try later"
+  }
+}
+
+/** Starts (at most RANK_MAX_PER_LISTING) lookups for listed ids with no known or
+ *  learned strength and waits at most RANK_WAIT_MS; never throws. Results that
+ *  land later stay in the cache for the next listing. */
+async function learnUnknownStrengths(apiKey: string, ids: string[]): Promise<boolean> {
+  const now = Date.now();
+  const todo = ids.filter((id) => !KNOWN_MODELS.some((k) => k.id === id) && learnedStrengthOf(id) === undefined
+    && (versionOf(id) === 0 || versionOf(id) >= 4)
+    && now >= (rankFailed.get(id) ?? 0)).slice(0, RANK_MAX_PER_LISTING);
+  if (!todo.length) return false;
+  const listed = new Set(ids);
+  /* a ranker must be listed for this key (a 404 model never answers) and not locked */
+  const usable = (m: string) => listed.has(m) && !knownLock(apiKey, m);
+  const runs = todo.map((id) => {
+    let p = rankFlight.get(id);
+    if (!p) {
+      p = learnOne(apiKey, id, usable).finally(() => { rankFlight.delete(id); });
+      rankFlight.set(id, p);
+    }
+    return p;
+  });
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      Promise.allSettled(runs),
+      new Promise<void>((r) => { timer = setTimeout(r, RANK_WAIT_MS); }),
+    ]);
+  } catch { /* never fails the listing */ }
+  finally { if (timer) clearTimeout(timer); }
+  return true;
+}
+
 /* ── per-key model locks ─────────────────────────────────────────
    A model is "locked" for a key when Google says that key has no quota on it
    at all (429 "limit: 0" — paid only, the key has no billing). Known paid
@@ -712,9 +809,10 @@ async function listModelsRun(apiKey: string): Promise<ModelsResponse> {
       const id = (m.name ?? '').replace(/^models\//, '');
       if (!m.name?.startsWith('models/gemini-') || !MODEL_RE.test(id)) continue;
       if (!m.supportedActions?.includes('generateContent')) continue;
-      if (LIST_EXCLUDE.test(id) || versionOf(id) < 2.5) continue;
+      if (!keepListedModel(id)) continue;
       found.set(id, { displayName: m.displayName, description: m.description, inputTokenLimit: m.inputTokenLimit });
     }
+    await learnUnknownStrengths(apiKey, [...found.keys()]);
     const rows = byStrength([...found.keys()].map((id) => rowFor(id, found.get(id), apiKey)));
     value = await withLocks(apiKey, { models: rows, recommended: GEMINI_MODEL_DEFAULT, source: 'google' });
   } catch (err) {

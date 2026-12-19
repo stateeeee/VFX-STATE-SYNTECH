@@ -842,12 +842,22 @@ the music through its own reactive controls, which are ordinary parameters.
   buttons) with one dot per stop inside the track and the labels under it
   (LOW · MEDIUM · HIGH · X-HIGH for Hydrogen).
 - The rows come from `GET /api/gemini/models`: every `gemini-…` model the key
-  can call with generateContent, version ≥ 2.5, minus embedding / image /
-  TTS / live / Gemma models, **strongest first** (operator, 2026-11-19; reordered 2026-11-25):
+  can call with generateContent, version ≥ 2.5 **or versionless and named**
+  (`gemini-helium`, 2026-12-19 — `keepListedModel()`), minus embedding / image /
+  TTS / live / Gemma models, `-latest` aliases and `gemini-exp-…`, **strongest first** (operator, 2026-11-19; reordered 2026-11-25):
   `strengthOf()` — known models by the operator's ranking (Carbon 462 > Neon
-  461 > Argon 454 > Hydrogen 450 > 3.8 Flash 385 > 3.1 Pro Preview > 2.5
-  Pro), any other by version × 100 + tier (Pro 9, named 8, Flash 5,
-  Flash-Lite 2).
+  461 > Helium 455 > Argon 454 > Hydrogen 450 > 3.8 Flash 385 > 3.1 Pro Preview > 2.5
+  Pro; strength = 400 + Artificial Analysis Intelligence Index), then a
+  **learned** strength, then version × 100 + tier (Pro 9, named 8, Flash 5,
+  Flash-Lite 2; a versionless named id = 408).
+- **New models rank themselves** (operator, 2026-12-19: "ogni volta che esce un
+  modello nuovo deve automaticamente inserirsi"): for a listed model the build
+  does not know, the server asks once a free known model of the same key
+  (Helium → Hydrogen → 3.8 Flash) with Google Search grounding for its
+  Intelligence Index; a bare number 10–99 → strength 400 + n, kept in server
+  memory for all keys (≤ 3 lookups per listing, ≤ 10 s wait, a failure retried
+  after 10 min, never a lock, never a user run). Until then it sits at its
+  heuristic place. No code change is needed for a new release.
 - **No Free / Paid / New text anywhere** (not even tooltips). A row shows
   only its name, plus a **closed lock** (`ai-model-lock-<id>`, row disabled)
   when THIS key cannot use the model; never an open lock. The server probes
@@ -858,7 +868,7 @@ the music through its own reactive controls, which are ordinary parameters.
   locks that model for the key; a successful one unlocks it). A key with
   billing sees no lock. Until the list arrives nothing is locked.
 - **Auto pick**: with nothing chosen, the panel picks the strongest KNOWN
-  unlocked model (`recommended`: a free key → Hydrogen, a billing key → Neon)
+  unlocked model (`recommended`: a free key → Helium, a billing key → Carbon)
   and stores it with `auto: true`; an auto pick follows `recommended` on
   every load. Any pick by the operator (row, effort) has no `auto` and is
   never replaced. A model unknown to the build is never auto-picked.
