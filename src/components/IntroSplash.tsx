@@ -33,7 +33,17 @@ export default function IntroSplash({ onDone }: { onDone: () => void }) {
   const [pct, setPct] = useState(0);
   const [leaving, setLeaving] = useState(false);
 
-  const finish = useCallback(() => setLeaving(true), []);
+  /* Why the intro ended is left on <html data-intro-end> — the desktop test
+     prints it, so an early end on a CI machine says what caused it. */
+  const finish = useCallback((why: string | Event = 'skip') => {
+    const root = document.documentElement;
+    if (!root.dataset.introEnd) {
+      const v = videoRef.current;
+      const reason = typeof why === 'string' ? why : why.type;
+      root.dataset.introEnd = `${reason}@${v ? v.currentTime.toFixed(2) : '?'}${v?.error ? ` err${v.error.code} ${v.error.message}` : ''}`;
+    }
+    setLeaving(true);
+  }, []);
 
   useEffect(() => {
     const v = videoRef.current;
@@ -50,11 +60,11 @@ export default function IntroSplash({ onDone }: { onDone: () => void }) {
     /* rAF may not fire at all (macOS CI runner: no vsync / occluded window,
        counter stuck at 0% while the video ran); timeupdate does not depend on frames. */
     v.addEventListener('timeupdate', update);
-    const onEnded = () => { setPct(100); finish(); };
+    const onEnded = () => { setPct(100); finish('ended'); };
     v.addEventListener('ended', onEnded);
     v.addEventListener('error', finish);
-    v.play().catch(finish);
-    const giveUp = window.setTimeout(finish, GIVE_UP_MS);
+    v.play().catch((e) => finish(`play-rejected ${e && e.name}`));
+    const giveUp = window.setTimeout(() => finish('give-up'), GIVE_UP_MS);
     // A click or any key skips it.
     window.addEventListener('keydown', finish);
     return () => {
@@ -76,7 +86,7 @@ export default function IntroSplash({ onDone }: { onDone: () => void }) {
   return (
     <div
       data-testid="intro"
-      onClick={finish}
+      onClick={() => finish('click')}
       className="fixed inset-0 z-[1000] flex items-center justify-center cursor-default select-none"
       style={{
         background: 'var(--syn-ink-950)',

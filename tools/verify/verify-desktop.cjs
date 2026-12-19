@@ -112,7 +112,8 @@ async function launch() {
   step('LOADING counter climbs to 100%', later && later.pct > 0 && later.pct < 100 && maxPct === 100, `mid ${later && later.pct}% · max ${maxPct}%`);
   await page.waitForSelector('[data-testid="intro"]', { state: 'detached', timeout: 20000 });
   const took = (Date.now() - t0) / 1000;
-  step('intro ends by itself and hands over to the app', took > 8 && took < 13, `${took.toFixed(1)} s`);
+  const endedBy = await page.evaluate(() => document.documentElement.dataset.introEnd || '?').catch(() => '?');
+  step('intro ends by itself and hands over to the app', took > 8 && took < 13, `${took.toFixed(1)} s · ended by ${endedBy}`);
 
   await page.waitForSelector('[data-testid="effect-card-bokeh"]', { timeout: 30000 });
   step('shell rendered (effect cards present)', true);
