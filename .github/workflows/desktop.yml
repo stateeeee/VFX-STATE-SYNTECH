@@ -8,6 +8,12 @@
 #   VFX-SYNTECH-<version>-Windows.exe
 #   VFX-SYNTECH-<version>-Mac.zip
 #   LEGGIMI.txt   (how to open it, for whoever receives it)
+# plus, for the apps already installed (they update themselves —
+# desktop/updater.ts):
+#   VFX-SYNTECH-update-<build>.pack   the app code (dist/ + server)
+#   latest.json                       which build it is, its sha256
+# Only pushes to `main` publish the Release (= what installed apps update to);
+# claude/** branches build and test, and leave the files as an Artifact only.
 # See docs/workflow/DESKTOP.md.
 name: Desktop app
 
@@ -47,6 +53,8 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm run build
+      # Stamps dist-desktop/build.json with this run's number (GITHUB_RUN_NUMBER):
+      # the build number installed apps compare to decide whether to update.
       - run: npm run desktop:bundle
       - name: Package
         run: npx electron-builder ${{ matrix.target }} --publish never
@@ -67,6 +75,22 @@ jobs:
             export SYNTECH_EXE="$RUNNER_TEMP/unzipped/VFX SYNTECH.app/Contents/MacOS/VFX SYNTECH"
           fi
           node tools/verify/verify-desktop.cjs "$RUNNER_TEMP/screens"
+      - name: Test the self-update on this OS
+        shell: bash
+        run: |
+          # A pack stamped with a much higher build than the app just packaged,
+          # served locally: the real app must download it, run it, and survive a
+          # broken one. Then the stamp goes back to this run's number.
+          SYNTECH_BUILD=999999 node tools/desktop/stamp-build.cjs
+          node tools/desktop/pack-update.cjs "$RUNNER_TEMP/pub"
+          node tools/desktop/stamp-build.cjs
+          if [ "$RUNNER_OS" = "macOS" ]; then
+            export SYNTECH_EXE="$RUNNER_TEMP/unzipped/VFX SYNTECH.app/Contents/MacOS/VFX SYNTECH"
+          fi
+          node tools/verify/verify-update.cjs "$RUNNER_TEMP/pub"
+      - name: Update pack for the installed apps
+        if: runner.os == 'macOS'
+        run: node tools/desktop/pack-update.cjs release
       - name: Test screenshots
         if: always()
         uses: actions/upload-artifact@v4
@@ -78,7 +102,10 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: build-${{ matrix.name }}
-          path: ${{ matrix.file }}
+          path: |
+            ${{ matrix.file }}
+            release/*.pack
+            release/latest.json
           if-no-files-found: error
           retention-days: 3
 
@@ -106,16 +133,22 @@ jobs:
           retention-days: 90
           # .exe and .zip are already compressed; zipping them again only costs time
           compression-level: 0
-      # The same three files as plain links on the Releases page: one click, no
+      # The same files as plain links on the Releases page: one click, no
       # GitHub login, works from a phone, never expires (artifacts need a login
       # and expire). One release per version, rebuilt from the latest push.
-      - name: Publish to Releases (direct links)
+      # ONLY from main: the newest Release is what every installed app updates
+      # to (releases/latest/download/latest.json), so a branch must never land there.
+      - name: Publish to Releases (direct links + self-update)
+        if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
           V: v${{ steps.version.outputs.v }}
         run: |
           gh release delete "$V" --cleanup-tag --yes || true
+          test -f out/latest.json
+          ls out/*.pack
           gh release create "$V" out/* \
             --target "$GITHUB_SHA" \
+            --latest \
             --title "VFX SYNTECH ${{ steps.version.outputs.v }}" \
-            --notes "Windows: scarica il file .exe e fai doppio clic. Mac: scarica il file .zip, doppio clic, poi doppio clic sull'app. Istruzioni per aprirla: LEGGIMI.txt. Build $GITHUB_SHA dal branch $GITHUB_REF_NAME, testata su Windows e macOS."
+            --notes "Prima installazione — Windows: scarica il file .exe e fai doppio clic. Mac: scarica il file .zip, doppio clic, poi doppio clic sull'app. Istruzioni: LEGGIMI.txt. Chi ha già la 0.15.0 o successiva non deve scaricare niente: l'app si aggiorna da sola (i file .pack e latest.json sono per lei). Build $GITHUB_RUN_NUMBER ($GITHUB_SHA), testata su Windows e macOS."

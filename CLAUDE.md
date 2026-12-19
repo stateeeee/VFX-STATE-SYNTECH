@@ -46,7 +46,9 @@ npm run desktop:dist # package the desktop app for this OS into release/
 ```
 
 The desktop app (Windows .exe + macOS .zip) is built and tested on every push
-by `.github/workflows/desktop.yml` — see `docs/workflow/DESKTOP.md`.
+by `.github/workflows/desktop.yml`; pushes to `main` publish the Release that
+every installed app (≥ 0.15.0) updates itself to — see `docs/workflow/DESKTOP.md`
+("Aggiornamenti automatici", and when to raise `SHELL_API`).
 
 The Gemini panel (Art Director / Agent / Optimizer) needs a Gemini key:
 paste it in the panel, or put `GEMINI_API_KEY` in `.env.local` (used only for
@@ -64,6 +66,7 @@ server.ts                       Express: /api/gemini/* endpoints, serves /effect
 ai-provider.ts                  Gemini client: key resolution (header / loopback .env), errors, Files upload
 ai-roles.ts                     The three roles: prompts, per-request schemas, plan validator
 desktop/main.ts                 Electron shell: runs server.ts inside the app on 127.0.0.1:47291
+desktop/updater.ts              Self-update (Creative-Cloud style): app code from the newest pack on Releases; SHELL_API
 src/App.tsx                     Shell: top bar, left nav, layout, composition state, save/projects
 src/components/VfxCanvas.tsx    Animated "brain graph" hero (canvas), hub-drag chaining
 src/components/NodalComposition.tsx  Node graph panel (INPUT → effects → OUTPUT)

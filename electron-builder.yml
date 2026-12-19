@@ -4,8 +4,9 @@
 #   .github/workflows/desktop.yml  builds Windows + macOS on GitHub's machines
 #
 # Everything the app needs at runtime is in dist/ (the built web app + all ten
-# effects, fully offline) and dist-desktop/main.cjs (Electron main + server.ts,
-# bundled with express, dotenv and the AI clients). So node_modules is left out
+# effects, fully offline) and dist-desktop/ (main.cjs = the Electron shell +
+# self-updater; server.cjs = server.ts bundled with express and the AI clients;
+# build.json = which build this is — desktop/updater.ts). So node_modules is left out
 # entirely: the app ships nothing it does not load.
 appId: com.state.vfxsyntech
 productName: VFX SYNTECH

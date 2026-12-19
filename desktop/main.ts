@@ -22,14 +22,20 @@
  * by another program does the app fall back to a free one (it still works; the
  * saved presets just are not visible in that run).
  *
+ * Updates: the app code (dist/ + the server) is loaded from the newest
+ * update the app has downloaded, or from inside the app — see desktop/updater.ts.
+ * This file is the "shell" that does not update itself: change it only with
+ * SHELL_API in updater.ts in mind.
+ *
  * AI keys: nothing but the Gemini panel needs one. Paste it in the panel,
  * or put GEMINI_API_KEY=... in a file named ".env" in the app's data folder —
  * see docs/workflow/DESKTOP.md for the path per OS.
  */
-import { app, BrowserWindow, desktopCapturer, dialog, screen, session, shell, systemPreferences } from "electron";
+import { app, BrowserWindow, desktopCapturer, dialog, Menu, screen, session, shell, systemPreferences } from "electron";
 import path from "path";
 import net from "net";
 import dotenv from "dotenv";
+import { builtInRoot, checkForUpdate, markBad, pickCodeRoot, startUpdateChecks, type CodeRoot } from "./updater";
 
 const PORT = 47291;
 const HOST = "127.0.0.1";
@@ -55,14 +61,71 @@ function portIsFree(port: number): Promise<boolean> {
   });
 }
 
-async function startBackend(): Promise<number> {
+type ServerModule = { startServer: (o: { port: number; host: string; distPath: string }) => Promise<number> };
+
+async function startFrom(root: CodeRoot): Promise<number> {
+  // Loaded only now, so the server sees SYNTECH_DESKTOP and does not self-start on :3000.
+  // A plain require of a path known only at run time: esbuild leaves it alone.
+  const { startServer } = require(root.serverPath) as ServerModule;
+  const port = (await portIsFree(PORT)) ? PORT : 0;
+  return startServer({ port, host: HOST, distPath: root.distPath });
+}
+
+/* The newest app code this app holds (an update, or what it was shipped with).
+   If an update's server does not start, that update is marked bad and the
+   shipped code runs instead — an update can never leave the app unable to open. */
+async function startBackend(): Promise<{ port: number; root: CodeRoot }> {
   dotenv.config({ path: path.join(app.getPath("userData"), ".env"), quiet: true });
   process.env.SYNTECH_DESKTOP = "1";
   process.env.NODE_ENV = "production";
-  // Loaded only now, so server.ts sees the flag above and does not self-start on :3000.
-  const { startServer } = await import("../server");
-  const port = (await portIsFree(PORT)) ? PORT : 0;
-  return startServer({ port, host: HOST, distPath: path.join(app.getAppPath(), "dist") });
+  const root = pickCodeRoot();
+  try {
+    return { port: await startFrom(root), root };
+  } catch (err) {
+    if (!root.updated) throw err;
+    console.error("[update] the downloaded code did not start, using the shipped one:", err);
+    markBad(root);
+    const shipped = builtInRoot();
+    return { port: await startFrom(shipped), root: shipped };
+  }
+}
+
+/* The menu: the platform's usual one, plus "Cerca aggiornamenti…" (Mac: under
+   the app's name; Windows: File, shown with the Alt key). */
+function installMenu(running: CodeRoot) {
+  const check = { label: "Cerca aggiornamenti…", click: () => void checkForUpdate({ win: () => win, running }, true) };
+  const about = {
+    label: `Versione ${running.info.version} (build ${running.info.build})`,
+    enabled: false,
+  };
+  const template: Electron.MenuItemConstructorOptions[] =
+    process.platform === "darwin"
+      ? [
+          {
+            label: app.name,
+            submenu: [
+              { role: "about" },
+              about,
+              check,
+              { type: "separator" },
+              { role: "hide" },
+              { role: "hideOthers" },
+              { role: "unhide" },
+              { type: "separator" },
+              { role: "quit" },
+            ],
+          },
+          { role: "editMenu" },
+          { role: "viewMenu" },
+          { role: "windowMenu" },
+        ]
+      : [
+          { label: "File", submenu: [about, check, { type: "separator" }, { role: "quit" }] },
+          { role: "editMenu" },
+          { role: "viewMenu" },
+          { role: "windowMenu" },
+        ];
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
 
 /* REC SCREEN records the whole screen (docs/workflow/13-EXPORT-PANEL.md §9). The page calls
@@ -177,9 +240,11 @@ if (!app.requestSingleInstanceLock()) {
 
   app.whenReady().then(async () => {
     try {
-      const port = await startBackend();
+      const { port, root } = await startBackend();
       installScreenCapture();
+      installMenu(root);
       createWindow(`http://${HOST}:${port}`);
+      startUpdateChecks({ win: () => win, running: root });
     } catch (err) {
       dialog.showErrorBox("VFX SYNTECH", `The app could not start.\n\n${String(err)}`);
       app.quit();

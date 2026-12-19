@@ -33,6 +33,9 @@ const os = require('os');
 const path = require('path');
 
 const ROOT = path.join(__dirname, '../..');
+/* The self-update has its own test (verify-update.cjs): here the app must not
+   reach GitHub and pop up "update ready" in the middle of the checks. */
+process.env.SYNTECH_NO_UPDATE = '1';
 /* Where electron-builder leaves the unpacked app on each OS. */
 /* SYNTECH_EXE: test an app somewhere else — CI points it at the Mac .zip
    unpacked the way Finder does, so the file people download is what is tested. */
@@ -89,10 +92,10 @@ async function launch() {
     new MutationObserver(() => { window.__introMaxPct = Math.max(window.__introMaxPct, read()); })
       .observe(p, { subtree: true, childList: true, characterData: true });
   });
-  /* Timed from the intro's own mount, as is its 14 s give-up: the seconds the
-     bundle takes to boot before it (4 s on the macOS runner) are not the intro's.
-     Video 9.13 s + 0.7 s fade ≈ 10 s; the give-up path lands at ≥ 14.2 s (this
-     poll can see the intro up to 0.5 s late), so 13 s keeps a margin both ways. */
+  /* Timed from when the video is seen playing (the bundle's boot and a slow
+     video start are not the intro's — IntroSplash gives up only on a video that
+     does not start or stops moving). Video 9.13 s + 0.7 s fade ≈ 10 s from its
+     start; 13 s keeps a margin for a slow runner. */
   const t0 = Date.now();
   const sample = () => page.evaluate(() => {
     const v = document.querySelector('[data-testid="intro-video"]');

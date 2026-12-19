@@ -37,6 +37,18 @@ MAC  (file: VFX-SYNTECH-...-Mac.zip — Apple Silicon e Intel)
    li usa.
 
 
+AGGIORNAMENTI (automatici)
+--------------------------
+L'app si aggiorna da sola, come le app di Creative Cloud. Quando esce una
+versione nuova la scarica in sottofondo mentre lavori e chiede:
+"VFX SYNTECH x.y.z è pronta" > "Riavvia ora" oppure "Al prossimo avvio".
+Non serve riscaricare il file .exe o .zip, e preset e impostazioni restano.
+Per controllare subito: menu VFX SYNTECH (Mac) o File (Windows, tasto Alt) >
+"Cerca aggiornamenti...". Serve internet solo per scaricare l'aggiornamento.
+Raramente (quando cambia la base dell'app) l'app dice che va riscaricata e
+apre la pagina di download: in quel caso si sostituisce il file a mano.
+
+
 USO
 ---
 - Dalla schermata iniziale, clic su uno dei dieci effetti nella colonna a

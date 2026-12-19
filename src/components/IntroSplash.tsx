@@ -19,8 +19,14 @@ import { useCallback, useEffect, useRef, useState } from 'react';
  */
 const SRC = '/assets/intro/logo-to-pet.mp4';
 /* The video is 9.13 s. If it cannot play, or stalls, the intro still ends —
-   nobody is ever left in front of a black screen. */
-const GIVE_UP_MS = 14000;
+   nobody is ever left in front of a black screen. A watchdog, not a stopwatch:
+   a slow machine that needs seconds to START the video (the macOS CI runner:
+   ~7 s, which cut the intro at 6 s with the old 14 s-from-mount timer) still
+   sees the whole animation; only a video that does not start, or stops moving,
+   is given up. HARD_MS caps everything. */
+const START_MS = 10000;
+const STALL_MS = 4000;
+const HARD_MS = 30000;
 const FADE_MS = 700;
 
 export function shouldPlayIntro(): boolean {
@@ -64,12 +70,24 @@ export default function IntroSplash({ onDone }: { onDone: () => void }) {
     v.addEventListener('ended', onEnded);
     v.addEventListener('error', finish);
     v.play().catch((e) => finish(`play-rejected ${e && e.name}`));
-    const giveUp = window.setTimeout(() => finish('give-up'), GIVE_UP_MS);
+    const mounted = performance.now();
+    let lastT = -1;
+    let lastMove = 0;
+    const watchdog = window.setInterval(() => {
+      const now = performance.now();
+      if (v.currentTime !== lastT) {
+        if (lastT >= 0 || v.currentTime > 0) lastMove = now;
+        lastT = v.currentTime;
+      }
+      if (now - mounted > HARD_MS) finish('give-up-hard');
+      else if (!lastMove && now - mounted > START_MS) finish('give-up-no-start');
+      else if (lastMove && !v.ended && now - lastMove > STALL_MS) finish('give-up-stalled');
+    }, 250);
     // A click or any key skips it.
     window.addEventListener('keydown', finish);
     return () => {
       cancelAnimationFrame(raf);
-      window.clearTimeout(giveUp);
+      window.clearInterval(watchdog);
       v.removeEventListener('timeupdate', update);
       v.removeEventListener('ended', onEnded);
       v.removeEventListener('error', finish);

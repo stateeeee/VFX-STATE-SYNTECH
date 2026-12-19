@@ -1,7 +1,7 @@
 {
   "name": "vfx-syntech",
   "private": true,
-  "version": "0.14.0",
+  "version": "0.15.0",
   "productName": "VFX SYNTECH",
   "description": "Audio/video-reactive VFX for videomakers",
   "author": "State",
@@ -15,9 +15,10 @@
     "lint": "tsc --noEmit",
     "mcp:lint": "npm --prefix mcp run lint",
     "mcp:test": "npm --prefix mcp test",
-    "desktop:bundle": "esbuild desktop/main.ts --bundle --platform=node --format=cjs --external:electron --external:vite --outfile=dist-desktop/main.cjs",
+    "desktop:bundle": "esbuild desktop/main.ts --bundle --platform=node --format=cjs --external:electron --outfile=dist-desktop/main.cjs && esbuild server.ts --bundle --platform=node --format=cjs --external:vite --outfile=dist-desktop/server.cjs && node tools/desktop/stamp-build.cjs",
     "desktop": "npm run build && npm run desktop:bundle && electron .",
-    "desktop:dist": "npm run build && npm run desktop:bundle && electron-builder --publish never"
+    "desktop:dist": "npm run build && npm run desktop:bundle && electron-builder --publish never",
+    "desktop:pack": "node tools/desktop/pack-update.cjs"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",

@@ -29,6 +29,23 @@ lighting, frame cost and the platform traps, harness playbook, open items).
 
 ## Next step
 
+**SESSIONE 2026-12-19 (2) — APP DESKTOP CHE SI AGGIORNA DA SOLA (0.15.0) + BUILD MAC SBLOCCATA + WINDOWS. FATTO.**
+Operatore: *"il file per scaricare l'app … Mac … deve essere aggiornata … Windows … bisogna proprio creare tutto … facilità nel
+prendere i prossimi aggiornamenti … come nelle app Adobe … Creative Cloud, aggiorna e me la aggiorna da sola … pusha su main."*
+- **Perché il Windows nuovo non c'era:** dal 3/12 OGNI build desktop falliva sul Mac di GitHub (2 controlli dell'intro), quindi
+  il job di pubblicazione era saltato e la Release era ferma alla 0.14.0 (bd5e3c7). Causa misurata (nuova diagnostica
+  `html[data-intro-end]`, stampata dal test): `give-up@6.09` — il runner impiega ~7 s a far partire il video e il timer di 14 s
+  dal montaggio lo tagliava. Ora un watchdog: chiude solo se il video non parte in 10 s, si ferma 4 s, o dopo 30 s.
+- **Aggiornamento automatico** (`desktop/updater.ts`, DESKTOP.md "Aggiornamenti automatici"): shell (Electron + main.ts) fissa,
+  codice dell'app (`dist/` + `dist-desktop/server.cjs` + `build.json`) scaricato come `.pack` dalla Release più recente,
+  sha256, scompattato in `<dati app>/updates/b<build>/`, "Riavvia ora / Al prossimo avvio", menu "Cerca aggiornamenti…".
+  Niente certificati: il .app/.exe non viene mai modificato. Build = numero della run del workflow. Server che non parte →
+  build segnata bad, si apre il codice interno. `SHELL_API` = 1 (alzarlo solo se cambia la shell).
+- **Release solo da `main`** (`--latest`): i branch `claude/**` non pubblicano più (le app si aggiornerebbero a un branch).
+- Verificato in sandbox (Linux, app impacchettata): `verify-update.cjs` 10/10, `verify-desktop.cjs` 38/38 (intro `ended@9.13`).
+  Il workflow esegue entrambi su Windows e Mac veri.
+- **Una sola volta a mano:** sul Mac sostituire la 0.14.0 con la 0.15.0; sul Windows scaricare l'.exe. Da lì, automatico.
+
 **SESSIONE 2026-12-19 — GEMINI HELIUM + MODELLI NUOVI AUTOMATICI + LUCE CHE GIRA ATTORNO AL CANVAS. FATTO.**
 Operatore: *"è uscito Helium … dentro la mia app c'è? … ogni volta che esce un modello nuovo deve automaticamente inserirsi …
 attorno al canvas la luce viola sia animata in senso orario … deve apparire solo quando uno carica un'immagine, un video o attiva la
