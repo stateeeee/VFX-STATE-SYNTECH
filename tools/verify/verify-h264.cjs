@@ -195,7 +195,7 @@ function synthetic() {
     ch.on('exit', (code) => res(got || { done: 0, bad: [`child ${p} died (exit ${code})`] }));
   }))).then((rs) => {
     const done = rs.reduce((s, r) => s + r.done, 0), bad = rs.flatMap((r) => r.bad);
-    bad.slice(0, 10).forEach((b) => console.log('      ' + b));
+    bad.slice(0, APPLE ? all : 10).forEach((b) => console.log('      ' + b));
     check(done === all && !bad.length, `a. synthetic moving pictures${APPLE ? ", Apple's decoder" : ''}: ${done}/${all} streams decoded, ${bad.length} not bit-exact or with decoder warnings (${parts} processes)`);
   });
 }
