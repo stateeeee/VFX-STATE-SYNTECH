@@ -1,0 +1,42 @@
+# TEMPORARY — measures the export's fidelity on a real Mac and a real Windows
+# (tools/diag/). Removed before main; see docs/workflow/15-EXPORT-LOSSLESS.md.
+name: Export diagnostic
+
+on:
+  push:
+    branches: ["claude/dreamy-lamport-4fkt4y"]
+    paths: ["tools/diag/**", ".github/workflows/diag-export.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: diag-export-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  diag:
+    name: Diagnostic (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, macos-15, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm install --no-save playwright-core@1.56.1 ffmpeg-static@5.2.0 ffprobe-static@3.1.0 big-buck-bunny-1080p@0.0.6
+      - run: node tools/diag/media.cjs node_modules/big-buck-bunny-1080p/video.mp4
+      - run: node tools/diag/diag.cjs gpu,colour
+        shell: bash
+      - if: always()
+        run: node tools/diag/diag.cjs codec
+        shell: bash
+      - if: always()
+        run: node tools/diag/diag.cjs e2e
+        shell: bash
