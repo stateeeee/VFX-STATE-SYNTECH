@@ -115,7 +115,7 @@ export function registerRenderTools(server: McpServer, ctx: ToolCtx): void {
       input: inputSchema.describe(hint),
       ...chainArgs,
       ...framingArgs,
-      quality: z.number().int().min(1).max(100).optional().describe('1–100, default 90; use 100 for the final export (the highest bitrate the encoder accepts)'),
+      quality: z.number().int().min(1).max(100).optional().describe('1–100, default 80; use 100 for the final export (near-lossless master, about 1 GB per minute in 1080p)'),
       audio: z.boolean().optional().describe('keep the source audio in the MP4 (default true)'),
       audio_input: inputSchema.optional().describe('an audio (or video) file whose sound drives the effects and is muxed instead of the source audio; required to make a photo animation audio-reactive'),
       seconds: z.number().min(1).max(3600).optional().describe('photo input only: length of the animation in seconds (default 8)'),
@@ -133,7 +133,7 @@ export function registerRenderTools(server: McpServer, ctx: ToolCtx): void {
     /* its whole sound is decoded in the browser: a long VIDEO given as audio_input would take GBs (musicSkip) */
     if (audio && musicSkip(audio) === 'too_long') throw new Error(`${AUDIO_INPUT_TOO_LONG} Give a song (or a clip) of 15 min or less.`);
     const a = await allowance(ctx);
-    const quality = args.quality ?? 90;
+    const quality = args.quality ?? 80;
     const fps = args.fps ?? 30;
     const seconds = args.seconds ?? 8;
 

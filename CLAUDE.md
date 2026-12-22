@@ -32,6 +32,7 @@ done, what is next, and every decision made so far. Then follow
 | `12-PREVIEW-QUALITY.md` | Live preview like Premiere "Auto": screen-resolution canvas (never above the source), video uploaded only on new frames, 120/144 Hz cap, Lab at the source fps (SynView) |
 | `13-EXPORT-PANEL.md` | One EXPORT panel everywhere (QUALITY 0–100 · FOTO · VIDEO), true-alpha PNG (SynFx.matte, A = max(M,U)), MP4 from a photo, REC SCREEN, synced LEDs |
 | `14-MCP.md` | **The MCP server** (`mcp/`): the real effects as tools for Claude / ChatGPT / Gemini / Cursor / Codex, local (stdio) + remote (HTTP + OAuth 2.1), plugin / .mcpb / Docker; threat model in `mcp/SECURITY.md` |
+| `15-EXPORT-LOSSLESS.md` | Why EXPORT MP4 lost quality (measured: the browser's H.264 encoder), the app's own encoder SYN-H264 at QUALITY 80–100, exact colours, limits, fallback, tests |
 | `DESKTOP.md` | The double-click desktop app (Electron): how it is built, tested, delivered |
 
 ## Commands
@@ -89,10 +90,12 @@ src/engine/PersonMask.ts        ★ STUB — MediaPipe selfie segmentation servi
 src/effects-registry.ts         ModuleId → iframe src mapping
 mcp/                            The MCP server: own package (npm ci / lint / test inside mcp/), headless render of the real effects — 14-MCP.md
 .claude-plugin/                 Claude Code plugin + marketplace (skill + MCP server from mcp/)
+tools/h264/                     C source + build.sh of the app's own H.264 encoder (syn-h264.wasm) — 15-EXPORT-LOSSLESS.md
 public/effects/<id>/index.html  The 10 standalone effect apps (SOURCE OF TRUTH for effect look)
 public/effects/shared/          syn-chrome.css/.js — Bokeh's chrome + day theme, shared by all 10 (§5.1); syn-extras.js — work timer + timeline;
                                 syn-lab.js — the Lab chain link (window.SynLab, §5.2);
                                 syn-export.js — offline MP4 render engine (window.SynExport, §5.3);
+                                syn-h264.js/.wasm — the app's own H.264 encoder for EXPORT MP4 at QUALITY 80–100 (window.SynH264);
                                 syn-still.js — PNG / JPEG / PDF of a photo (window.SynStill; each effect's window.SynFx);
                                 syn-view.js — live preview quality (window.SynView, §5.4): preview size, new-frame gate, refresh cap
                                 syn-panel.js — the one EXPORT panel (QUALITY · FOTO · VIDEO) mounted in every effect (window.SynPanel, 13-EXPORT-PANEL.md)

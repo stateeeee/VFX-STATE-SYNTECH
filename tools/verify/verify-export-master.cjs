@@ -255,6 +255,8 @@ async function checkOutput(tag, r, srcInfo, opts) {
     check(o.v.width === tw && o.v.height === th, `${tag}: size ${o.v.width}x${o.v.height} == target ${tw}x${th} (source ${srcInfo.v.width}x${srcInfo.v.height})`);
   }
   check(o.v.r_frame_rate === srcInfo.v.r_frame_rate, `${tag}: r_frame_rate ${o.v.r_frame_rate} == ${srcInfo.v.r_frame_rate}`);
+  const ticks = Math.round(+o.v.time_base.split('/')[1] / ratio(o.v.r_frame_rate));
+  check(ticks >= 100, `${tag}: ${ticks} clock ticks per picture (${o.v.time_base}): with 1, Chromium shows the next picture at some points`);
   check(o.frames === srcInfo.frames, `${tag}: nb_read_frames ${o.frames} == source ${srcInfo.frames}`);
   const hasA = !!o.a;
   check(hasA === !!srcInfo.a, `${tag}: audio stream ${hasA ? 'present' : 'absent'} (source ${srcInfo.a ? 'has' : 'has no'} audio)`);
@@ -271,7 +273,7 @@ async function checkOutput(tag, r, srcInfo, opts) {
     const an = analyseSeq(seq, srcInfo.frames);
     check(an.ok, `${tag}: barcode sequence 0..${srcInfo.frames - 1} (${an.n} decoded, dups=${an.dups}, gaps=${an.gaps}${an.firstBad >= 0 ? ', first mismatch at output frame ' + an.firstBad + ' = ' + seq[an.firstBad] : ''})`);
   }
-  return { bpp, quality: last && last.quality, cfgBitrate: last && last.bitrate };
+  return { bpp, quality: last && last.quality, bitrate: last && last.bitrate, engine: last && last.engine, qp: last && last.qp };
 }
 
 const results = {};
@@ -341,10 +343,12 @@ async function main() {
         check(r.bpp > 0, `high: bpp ${r.bpp.toFixed(3)}`);
         const m = results.f25 || results.master;
         if (m) {
-          /* the CONFIGURED encoder target must be lower for high (60) than master (100); the ACTUAL bpp of this near-static
-             barcode fixture saturates OpenH264's minimum QP at both (same 0.012 bpp), so it can only be <= */
-          check(m.quality === 100 && r.quality === 60, `high: quality master=${m.quality} high=${r.quality} (expect 100 / 60)`);
-          check(r.cfgBitrate < m.cfgBitrate, `high: configured bitrate ${r.cfgBitrate} < master ${m.cfgBitrate}`);
+          /* 100 = the app's own encoder at a fixed quantizer (15-EXPORT-LOSSLESS.md): its bitrate is the result, not a setting; 60 = the browser's
+             encoder at the bitrate rule 0.02 · 50^0.6 per pixel. This barcode picture is near-static: hardly any bits at either
+             (sizes on a real picture: verify-export-fidelity.cjs) */
+          check(m.engine === 'syn-h264' && m.qp === 10, `high: master uses ${m.engine} at quantizer ${m.qp} (expect syn-h264 at 10)`);
+          const rule = Math.round(1920 * 1080 * 25 * 0.02 * Math.pow(50, 0.6));
+          check(r.engine === 'webcodecs' && r.bitrate === rule, `high: ${r.engine} asked for ${r.bitrate} bit/s (expect webcodecs, ${rule})`);
           check(r.bpp <= m.bpp * 1.05, `high: actual bpp ${r.bpp.toFixed(3)} <= master bpp ${m.bpp.toFixed(3)} x1.05 (static fixture saturates both)`);
         } else info('no master bpp in this run to compare (run f25 too)');
       }

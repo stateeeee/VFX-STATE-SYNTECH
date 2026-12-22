@@ -75,6 +75,11 @@ jobs:
             export SYNTECH_EXE="$RUNNER_TEMP/unzipped/VFX SYNTECH.app/Contents/MacOS/VFX SYNTECH"
           fi
           node tools/verify/verify-desktop.cjs "$RUNNER_TEMP/screens"
+      # EXPORT MP4 writes H.264 with the app's own encoder: Apple's decoder (QuickTime, Final Cut, Premiere on a Mac) must
+      # read it bit for bit, as ffmpeg does in the same test — and open the file the packaged app has just exported.
+      - name: Apple's decoder reads the exports
+        if: runner.os == 'macOS'
+        run: node tools/verify/verify-h264.cjs --apple "$RUNNER_TEMP/screens/export.mp4"
       - name: Test the self-update on this OS
         shell: bash
         run: |

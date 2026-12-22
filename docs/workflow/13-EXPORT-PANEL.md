@@ -43,7 +43,8 @@ EXPORT
 | PNG | nessun effetto (sempre lossless) | lossless, alpha vera |
 | PDF | nessun effetto (sempre lossless, Flate + SMask) | lossless |
 | JPEG | qualità `toBlob` 0,05 → 1,0 | q 1,0 = 4:4:4, quantizzazione 1 (il massimo del formato) |
-| MP4 (EXPORT e REC SCREEN) | bit per pixel crescenti | il **bitrate più alto che l'encoder di questa macchina accetta** per W×H@fps (si prova dall'alto, fino al livello H.264 6.2); verificato misurando la differenza dall'originale contro il tetto del formato (conversione 4:2:0 senza compressione) |
+| MP4 · EXPORT MP4 (dal 2026-12-22, vedi `15-EXPORT-LOSSLESS.md`) | 0–79: codificatore del browser, bit per pixel crescenti; 80–100: codificatore dell'app (SYN-H264) a qualità fissa, quantizzatore 20 → 10 | quasi senza perdita: il peso del file segue l'immagine |
+| MP4 · REC VIDEO e REC SCREEN (tempo reale) | codificatore del browser, bit per pixel crescenti | il **bitrate più alto che l'encoder di questa macchina accetta** per W×H@fps (si prova dall'alto, fino al livello H.264 6.2) |
 
 H.265: a 100 non darebbe più qualità (il limite è 4:2:0 8 bit, uguale in H.264 e H.265); dà solo file
 più piccoli a pari qualità e qui non esiste. Resta H.264 (Premiere lo legge ovunque).

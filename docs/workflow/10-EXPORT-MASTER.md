@@ -57,7 +57,10 @@ Generico, riusabile da tutti e 10 gli effetti (e più avanti dal Lab). Fa:
    (`(i+0.5)/fps`), aspetta che sia decodificato, chiama `getFrame(i, t)` dell'effetto, e
    codifica il canvas restituito con **WebCodecs `VideoEncoder`** (timestamp esatti
    `i/fps`, nessun fotogramma perso o doppio).
-3. **Qualità**:
+3. **Qualità** (la regola sotto è quella della prima stesura. **Dal 2026-12-22**, vedi `15-EXPORT-LOSSLESS.md`:
+   il cursore QUALITY di `13-EXPORT-PANEL.md` ha sostituito MASTER / HIGH; da 80 a 100 EXPORT MP4 usa il codificatore
+   H.264 dell'app a qualità fissa, da 0 a 79 quello del browser a bitrate; se il codificatore dell'app non parte si
+   usa quello del browser e il messaggio finale dice "fallback"):
    - **MASTER** (default, "quasi lossless"): H.264 High, ~1 bit per pixel per fotogramma
      (≈ 60 Mbps a 1080p30, tetto 240 Mbps), keyframe ogni secondo (comodo per il montaggio),
      `latencyMode: 'quality'`.
@@ -79,7 +82,7 @@ Generico, riusabile da tutti e 10 gli effetti (e più avanti dal Lab). Fa:
    avviso che nomina il codec; nessun audio nel file → video muto senza errori).
 5. **Salvataggio su disco in streaming** quando il browser lo permette (File System Access
    API, finestra "Salva con nome" all'inizio): niente gigabyte in RAM per un 4K lungo.
-   Altrimenti in memoria + download, come oggi.
+   Altrimenti in memoria + download, come oggi (dal 2026-12-22 a pezzi in Blob, vedi `15-EXPORT-LOSSLESS.md`).
 6. **STOP** in qualsiasi momento (non salva nulla), avanzamento con percentuale e velocità.
 
 ### 2.2 Ogni effetto: un blocco delimitato `SYNTECH-EXPORT` (quarta modifica permessa, §5.3)
@@ -124,4 +127,5 @@ Prima stesura:
 - Lo stesso per 30 fps e 29,97 fps (MOV con `moov` in fondo) e 25 fps senza audio.
 - Audio presente e lungo quanto il video (quando la sorgente ce l'ha).
 - Bitrate MASTER ≥ ~0,8 bpp su materiale con dettaglio/grana (tetto VBR); il colore/look uguale all'anteprima (stesso shader, stessi parametri).
+  (Criterio sul bitrate superato dal 2026-12-22: vale quello sulla fedeltà di `15-EXPORT-LOSSLESS.md` §4.)
 - Anteprima live, REC, webcam/camera, Lab, Save/restore dell'effetto invariati.

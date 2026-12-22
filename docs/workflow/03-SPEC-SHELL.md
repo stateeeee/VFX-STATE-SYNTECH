@@ -412,11 +412,12 @@ about the export (deterministic clock `t = i/fps`, live loop paused, full source
 Rules:
 
 - **RENDER MP4** works on a loaded video file only: the source is read frame by frame
-  (seek → effect draws that frame → WebCodecs encode), so the file has exactly the
+  (seek → effect draws that frame → encoder), so the file has exactly the
   source's frame count, frame rate (read from the MP4/MOV container) and resolution
   (desqueeze / letterbox crop applied), never fewer frames because the machine is slow.
-- Quality MASTER (default, H.264 High ≈ 1 bit/pixel/frame, ≤ 240 Mbps, keyframe every
-  second) or HIGH (≈ 0.35 bpp). Codec fallback H.264 → HEVC → AV1 → VP9, reported.
+- Quality = the EXPORT panel's QUALITY 0–100 (`13-EXPORT-PANEL.md`), default 100. **80–100: the app's
+  own H.264 encoder at a fixed quality** (`15-EXPORT-LOSSLESS.md`), keyframe every second. Below 80, over
+  4K, or where it cannot run: WebCodecs at a bitrate, H.264 → HEVC → AV1 → VP9, reported.
   Audio = the source file's own AAC packets copied losslessly (MP4/MOV); otherwise decoded and
   re-encoded AAC 320 kbps (Opus fallback, reported). Colour: BT.709 limited range, tagged.
 - Saved through the browser's "Save as" stream when available (no RAM ceiling), else a

@@ -12,6 +12,7 @@
  *      three.js / MediaPipe / fonts (wasm with the right MIME type).
  *   3. The Gemini API answers with no key: /status says there is none (never a 500).
  *   4. All ten effects open from their cards, with no uncaught error in the shell.
+ *   4b. EXPORT MP4 inside the app uses its own encoder and keeps the picture (desktop-fidelity.cjs).
  *   5. localStorage survives a quit + relaunch (why the port is fixed).
  *   6. A second launch does not open a second app (single instance).
  *   7. If port 47291 is taken by some other program, the app still opens.
@@ -31,6 +32,7 @@ const fs = require('fs');
 const net = require('net');
 const os = require('os');
 const path = require('path');
+const { exportFidelity } = require('./desktop-fidelity.cjs');
 
 const ROOT = path.join(__dirname, '../..');
 /* The self-update has its own test (verify-update.cjs): here the app must not
@@ -170,6 +172,9 @@ async function launch() {
       `${f ? want : 'never loaded'}${errors.length > before ? ' · ' + errors.slice(before).join(' | ') : ''}`);
     await page.screenshot({ path: path.join(SCRATCH, `desktop-${id}.png`) });
   }
+
+  // ── 4b. EXPORT MP4 keeps the picture ──────────────────────────────────────
+  await exportFidelity(page, step, path.join(SCRATCH, 'export.mp4'));
 
   const codecs = await page.evaluate(async () => {
     if (!('VideoEncoder' in window)) return 'no WebCodecs';

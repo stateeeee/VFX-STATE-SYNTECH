@@ -140,7 +140,7 @@ export function optimizerIssues(f: CheckFacts): Issue[] {
   if (f.quality < 70) add('warning', `quality ${f.quality} is low: compression blocks will show.`, 'Use quality 100 for the final export.');
 
   /* ── tips ── */
-  if (f.quality >= 70 && f.quality < 100) add('tip', `quality ${f.quality}.`, 'Use 100 for the final export (the highest bitrate the encoder accepts).');
+  if (f.quality >= 70 && f.quality < 100) add('tip', `quality ${f.quality}.`, 'Use 100 for the final export (near-lossless master, about 1 GB per minute in 1080p).');
   const ana = chain.findIndex((n) => n.effect === 'anamorphic_lab');
   if (ana >= 0 && ana < chain.length - 1) add('tip', 'anamorphic_lab is not the last effect, so the effects after it rework its grade and flares.', 'Put anamorphic_lab last (grades go last).');
   if (chain.length >= 3) add('tip', `${chain.length} effects: each one adds render time and they can muddy each other.`, 'Keep only the effects that earn their place (1–3 is usually best).');
@@ -178,7 +178,7 @@ export function registerCheckTools(server: McpServer, ctx: ToolCtx): void {
       input: inputSchema.describe(deps.media.inputHint),
       ...chainArgs,
       ...framingArgs,
-      quality: z.number().int().min(1).max(100).optional().describe('as render_video (default 90; 100 for the final export)'),
+      quality: z.number().int().min(1).max(100).optional().describe('as render_video (default 80; 100 for the final export)'),
       audio: z.boolean().optional().describe('as render_video (default true)'),
       audio_input: inputSchema.optional().describe('as render_video'),
       seconds: z.number().min(1).max(3600).optional().describe('as render_video (photo input only, default 8)'),
@@ -188,7 +188,7 @@ export function registerCheckTools(server: McpServer, ctx: ToolCtx): void {
     annotations: READ_ONLY,
   }, safe('check_render', async (args: CheckArgs, extra) => {
     const frame = parseFraming(args);
-    const quality = args.quality ?? 90;
+    const quality = args.quality ?? 80;
     const a = await allowance(ctx);
     const media = await deps.media.resolveInput(args.input, ctx.owner);
     const base = { audioInput: !!args.audio_input, audio: args.audio !== false, quality, allowance: a };

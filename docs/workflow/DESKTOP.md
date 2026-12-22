@@ -153,7 +153,7 @@ npm run desktop:dist   # crea lo .zip in release/ (sul Mac) o l'.exe (su Windows
 | `desktop/icon.png` | Icona 1024², generata da `tools/gen/gen-app-icon.cjs` da `desktop/icon-source.webp` (l'artwork dell'operatore) |
 | `desktop/LEGGIMI.txt` | Istruzioni per chi riceve l'app; il workflow la mette nel pacchetto |
 | `.github/workflows/desktop.yml` | Build + test su `windows-latest` e `macos-latest`, poi un artifact unico e la Release `v<versione>` (ricreata a ogni push) |
-| `tools/verify/verify-desktop.cjs` | Apre la build impacchettata con Playwright/Electron e la verifica (38 controlli: intro, i dieci effetti, API Gemini senza chiave…) |
+| `tools/verify/verify-desktop.cjs` | Apre la build impacchettata con Playwright/Electron e la verifica (40 controlli: intro, i dieci effetti, export MP4 contro originale, API Gemini senza chiave…) |
 
 `npm run desktop:bundle` compila `desktop/main.ts` + `desktop/updater.ts` in
 `dist-desktop/main.cjs` (la shell) e `server.ts` (con express e i client AI) in

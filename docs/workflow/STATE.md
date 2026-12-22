@@ -29,6 +29,31 @@ lighting, frame cost and the platform traps, harness playbook, open items).
 
 ## Next step
 
+**SESSIONE 2026-12-22 — EXPORT MP4 SENZA PERDITA VISIBILE (codificatore H.264 dell'app). FATTO.**
+Operatore: *"Quando uso l'app e importo un video, l'export perde molta qualità. Vorrei che fosse come in Premiere PRO, che importo un
+video e lo esporto senza che perda qualità … voglio che continui ad esportare in MP4, non in sequenze di PNG. Deve essere il più
+possibile senza perdita di qualità. Quando è finito pusha tutto su main."* Piano, misure e criteri: **`15-EXPORT-LOSSLESS.md`**.
+Orchestrazione: diagnosi, codificatore e motore nella sessione principale; `syn-builder` Sonnet per audit degli effetti, test e testi;
+revisione Opus (`syn-reviewer`).
+- **Causa (misurata su Linux, Windows e Mac veri):** il disegno era pulito; perdeva tutto il codificatore H.264 del browser, che si
+  ferma a ~38-42 dB qualunque bitrate gli si chieda (40 o 287 Mbps = stessa immagine).
+- **SYN-H264** (`tools/h264/` → `syn-h264.wasm`, `syn-h264.js`): codificatore nostro, senza librerie esterne, a **qualità fissa** come
+  ProRes. EXPORT MP4 di video, foto e Lab a QUALITY 80-100 (100 = default). File finale contro originale a QUALITY 100, clip con grana:
+  **luce 39,8 → 50,5 dB, SSIM 0,939 → 0,996**; stessa velocità dove il tempo lo decide il disegno dell'effetto. Sotto 80, REC VIDEO,
+  REC SCREEN e sopra il 4K: browser, come prima.
+- **Colori esatti:** la conversione a metà risoluzione ora è l'inverso di quella della scheda grafica (prima ogni export li ammorbidiva
+  un poco); se l'immagine non lo permette resta la media (`chromaVotes`, `__synExportLast.chroma`).
+- **File grandi:** pezzi in Blob (niente limite di ~2 GB di memoria), indice in testa; provato 4K da 4,6 GB. Disco pieno: si ferma subito
+  e lo dice (prima errore incomprensibile alla fine). Almeno 1000 tick per fotogramma (prima 1 agli fps interi): il file
+  reimportato si scorre esatto anche a 25 e 50 fps.
+- **Peso a QUALITY 100:** 1080p24 80-200 Mbps (0,6-1,5 GB al minuto), 4K24 450-520 Mbps: come un ProRes 422 HQ. 90 ≈ metà, 80 ≈ un quarto.
+- **MCP:** qualità predefinita 90 → 80 (peso simile a prima, immagine migliore: 42 contro 38,5 dB); 100 per la consegna.
+- **Test:** `verify-h264.cjs` (ogni flusso riletto da ffmpeg, bit per bit), `verify-export-fidelity.cjs` (rosso sull'app di prima, verde ora;
+  prova anche disco pieno e codificatore del browser che muore), `verify-export-master.cjs`, `desktop-fidelity.cjs` dentro `verify-desktop.cjs` (gira su Mac e Windows a ogni push).
+- **Prima di vendere l'app:** verificare le condizioni dei brevetti H.264 (consorzio Via LA); il codice del codificatore è nostro.
+- **Da sapere (scelte degli effetti, non toccate):** POINTCLOUD e PAINTING ridisegnano sempre l'immagine; INVISIBLE ricostruisce lo sfondo
+  da una lastra a metà risoluzione anche nell'export (possibile miglioramento futuro).
+
 **SESSIONE 2026-12-19 (2) — APP DESKTOP CHE SI AGGIORNA DA SOLA (0.15.0) + BUILD MAC SBLOCCATA + WINDOWS. FATTO.**
 Operatore: *"il file per scaricare l'app … Mac … deve essere aggiornata … Windows … bisogna proprio creare tutto … facilità nel
 prendere i prossimi aggiornamenti … come nelle app Adobe … Creative Cloud, aggiorna e me la aggiorna da sola … pusha su main."*

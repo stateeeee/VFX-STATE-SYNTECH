@@ -9,8 +9,8 @@
  *          end of the file, 64-bit sizes); other containers: estimated with requestVideoFrameCallback;
  *       2. for each frame i: seek the <video> to the frame centre (i+0.5)/fps, wait until that frame is
  *          decoded (rVFC; mediaTime checked, re-seek once when the wrong frame is presented), call the
- *          effect's getFrame(i, t), encode the returned canvas region with WebCodecs at the exact
- *          timestamp i·den/num;
+ *          effect's getFrame(i, t), encode the returned canvas region (openSink: the app's own encoder at
+ *          QUALITY ≥ 80, WebCodecs below) at the exact timestamp i·den/num;
  *       3. the source's own audio, trimmed to the video: AAC in MP4/MOV is COPIED packet for packet
  *          (lossless, audioCodec 'aac (copy)'; edit-list priming handled); anything else is decoded
  *          from the file (not recorded) and re-encoded AAC-LC 320k → Opus 256k (warned) → none;
@@ -18,8 +18,8 @@
  *          bt709/bt709/bt709 tv (what Premiere / Resolve / QuickTime expect); no WebGL2 → the
  *          browser's RGB path (full range), reported in result.colour;
  *       4. mp4-muxer (vendored, loaded on first use); streamed to disk when the File System Access API
- *          is there (the save dialog opens FIRST, inside the click), else in memory + <a download>.
- *     The size is NEVER reduced: the codec + level are chosen for the native W×H @ fps
+ *          is there (the save dialog opens FIRST, inside the click), else in Blobs + <a download>.
+ *     The size is NEVER reduced: with WebCodecs the codec + level are chosen for the native W×H @ fps
  *     (H.264 High up to level 6.2 → HEVC → AV1 → VP9); if no encoder of this machine accepts it the
  *     render stops with an error that says so (no file, no silent downscale).
  *
@@ -57,10 +57,12 @@
  *     or open-ended (EXPORT MP4 of a PHOTO: paced ≤ realtime, stop() fixes the length at the wall time, a slow
  *     machine completes the missing frames after the stop). Full contract above the function.
  *
- * QUALITY (2026-11-28): every `quality` option is a number 0…100 (or the old 'master' = 100 / 'high' = 60):
- *   bpp(q) = 0.02 · 50^(q/100) bits per pixel per frame below 100; at 100 the HIGHEST bitrate the machine's H.264
- *   encoder accepts for W×H @ fps (maxBitrateEncoder). Never a smaller picture. The panel's value: localStorage
- *   'syntech.export.q' (storedQuality). The EXPORT panel itself is syn-panel.js, loaded by attach() (see there).
+ * QUALITY (2026-12-22, 15-EXPORT-LOSSLESS.md): every `quality` option is a number 0…100 (or the old 'master' = 100 / 'high' = 60).
+ *   render / renderSequence, 80…100: the app's own H.264 encoder (syn-h264.js) at a FIXED quantizer 20…10: near lossless at 100
+ *   (~50 dB against the source, where the browser's encoders stop at ~40 whatever the bitrate); the size follows the picture.
+ *   Below 80, live takes, over 4K, or where it cannot run: the browser's encoder at bpp(q) = 0.02 · 50^(q/100) bits per pixel
+ *   per frame; at 100 the HIGHEST bitrate it accepts for W×H @ fps (maxBitrateEncoder). Never a smaller picture. The panel's
+ *   value: localStorage 'syntech.export.q' (storedQuality). The EXPORT panel itself is syn-panel.js, loaded by attach() (see there).
  *
  *  D. recordScreen(opts) — REALTIME, the WHOLE SCREEN like QuickTime (2026-11-29, 13-EXPORT-PANEL.md §9): see the function.
  *
@@ -75,8 +77,8 @@
  * window.SynExport = { isSupported, probeFps, render, renderSequence, recordLive, recordScreen, attach, encoderFor,
  *   offlineAnalyser, decodeFileAudio, snapRate, normQuality, bitrateFor, storedQuality, targetSize, minLong, warmup }
  *   (render / recordLive / renderSequence also accept limitedRange:false → browser RGB path)
- * window.__synExportLast = last result: success {filename, codec, audioCodec, width, height, fps, num,
- *   den, frames, bytes, seconds, …} | {stopped:true} | {error:'…'}.  window.__synExportBusy (attach).
+ * window.__synExportLast = last result: success {filename, codec, engine 'syn-h264' | 'webcodecs', qp?, audioCodec, width, height,
+ *   fps, num, den, frames, bytes, seconds, …} | {stopped:true} | {error:'…'}.  window.__synExportBusy (attach).
  * Including this file changes nothing until an effect calls it.
  */
 (function () {
@@ -91,19 +93,21 @@
       typeof window.EncodedVideoChunk === 'function';
   }
 
-  var muxerPromise = null;
-  function loadMuxer() {
-    if (window.Mp4Muxer && window.Mp4Muxer.Muxer) return Promise.resolve(window.Mp4Muxer);
-    if (muxerPromise) return muxerPromise;
-    muxerPromise = new Promise(function (resolve, reject) {
+  /* a script next to this one, loaded once, on first use; get() returns what it defines */
+  var scripts = {};
+  function loadScript(rel, get) {
+    if (get()) return Promise.resolve(get());
+    if (!scripts[rel]) scripts[rel] = new Promise(function (resolve, reject) {
       var s = document.createElement('script');
-      s.src = SELF_SRC ? new URL('../vendor/mp4-muxer.min.js', SELF_SRC).href : '../vendor/mp4-muxer.min.js';
-      s.onload = function () { window.Mp4Muxer && window.Mp4Muxer.Muxer ? resolve(window.Mp4Muxer) : reject(new Error('mp4-muxer did not load')); };
-      s.onerror = function () { muxerPromise = null; reject(new Error('mp4-muxer could not be loaded')); };
+      s.src = SELF_SRC ? new URL(rel, SELF_SRC).href : rel;
+      s.onload = function () { if (get()) resolve(get()); else reject(new Error(rel + ' did not load')); };
+      s.onerror = function () { scripts[rel] = null; reject(new Error(rel + ' could not be loaded')); };
       document.head.appendChild(s);
     });
-    return muxerPromise;
+    return scripts[rel];
   }
+  function loadMuxer() { return loadScript('../vendor/mp4-muxer.min.js', function () { return window.Mp4Muxer && window.Mp4Muxer.Muxer ? window.Mp4Muxer : null; }); }
+  function loadOwn() { return loadScript('../shared/syn-h264.js', function () { return window.SynH264; }); }
 
   /* ───────────────────────── frame rate ───────────────────────── */
   var STD_RATES = [[24000, 1001], [24, 1], [25, 1], [30000, 1001], [30, 1], [48000, 1001], [48, 1], [50, 1],
@@ -463,7 +467,7 @@
     lad.forEach(function (l) { list.push({ codec: 'vp09.00.' + l[5] + '.08', mux: 'vp9', label: 'VP9', extra: {} }); });
     return list;
   }
-  /* ── QUALITY 0–100 (docs/workflow/13-EXPORT-PANEL.md §2.1) ──
+  /* ── QUALITY 0–100 for the browser's encoder (docs/workflow/13-EXPORT-PANEL.md §2.1; the app's own: openSink) ──
      normQuality: a number 0…100 (rounded, clamped), or the old names 'master' = 100 / 'high' = 60 (the Lab, until it
      is updated); anything else → 100.
      q < 100: bits per pixel per frame grow smoothly and exponentially, bpp(q) = 0.02 · 50^(q/100)
@@ -601,22 +605,69 @@
       return { handle: null };
     }
   }
-  /* mp4-muxer target: streamed to the picked file (moov at the end, chunked writes) or in memory. */
+  /* mp4-muxer target: streamed to the picked file (moov at the end, chunked writes), or blobTarget. mp4-muxer does not wait for
+     its writes: the first one that fails is kept in .failed, and the export stops at the next picture. */
   async function makeTarget(Mux, handle) {
-    if (handle) {
-      var writable = await handle.createWritable();
-      return { writable: writable, target: new Mux.FileSystemWritableFileStreamTarget(writable, { chunkSize: 16 * 1024 * 1024 }), fastStart: false };
-    }
-    return { writable: null, target: new Mux.ArrayBufferTarget(), fastStart: 'in-memory' };
+    if (!handle) return blobTarget(Mux);
+    var writable = await handle.createWritable(), write = writable.write, t = { writable: writable, failed: null };
+    writable.write = function (d) {
+      var p = write.call(writable, d);
+      p.catch(function (e) { t.failed = t.failed || diskError(e); });
+      return p;
+    };
+    t.target = new Mux.FileSystemWritableFileStreamTarget(writable, { chunkSize: PIECE });
+    return t;
   }
+  function diskError(e) { return e && e.name === 'QuotaExceededError' ? new Error('the disk is full — nothing was saved') : e; }
   async function saveTarget(t, handle, filename) {
     if (t.writable) {
-      await t.writable.close(); t.writable = null;
+      try { await t.writable.close(); } catch (e) { throw t.failed || diskError(e); }
+      t.writable = null;
       try { return (await handle.getFile()).size; } catch (e) { return 0; }
     }
-    var blob = new Blob([t.target.buffer], { type: 'video/mp4' });
+    var blob = await t.blob();
     downloadBlob(blob, filename);
     return blob.size;
+  }
+  /* No file picked: the MP4 is kept in 16 MB pieces as Blobs (the browser moves them to disk when they are many), never as one
+     block of memory: a long export at QUALITY 100 is several GB. blob() moves the index (moov) to the front, so the file also
+     starts at once when it is played from the web; if its offsets have no room for that it stays at the end, just as valid. */
+  var PIECE = 16 * 1024 * 1024;
+  function blobTarget(Mux) {
+    var head = null, rest = [], end = 0;
+    return {
+      writable: null,
+      target: new Mux.StreamTarget({ chunked: true, chunkSize: PIECE, onData: function (data, pos) {
+        if (head && pos + data.length <= head.length) { head.set(data, pos); return; }      /* the size of 'mdat', written last */
+        if (pos !== end) throw new Error('the MP4 pieces are out of order');
+        if (head) rest.push(new Blob([data])); else head = data.slice();
+        end += data.length;
+      } }),
+      blob: async function () {
+        var type = { type: 'video/mp4' }, all = new Blob([head].concat(rest), type), dv = new DataView(head.buffer);
+        var at = dv.getUint32(0), size = dv.getUint32(at) === 1 ? u64(dv, at + 8) : dv.getUint32(at);         /* ftyp, then mdat */
+        var moov = await all.slice(at + size).arrayBuffer();
+        if (!shiftChunks(new DataView(moov), 0, moov.byteLength, moov.byteLength)) return all;
+        return new Blob([all.slice(0, at), moov, all.slice(at, at + size)], type);
+      }
+    };
+  }
+  /* adds `by` to every chunk offset (stco / co64) of a moov box; false = one of them does not fit in 32 bits */
+  function shiftChunks(dv, from, to, by) {
+    for (var p = from; p + 8 <= to;) {
+      var n = dv.getUint32(p), t = fourcc(dv, p + 4);
+      if (n < 8 || p + n > to) return false;
+      if (/^(moov|trak|mdia|minf|stbl)$/.test(t)) { if (!shiftChunks(dv, p + 8, p + n, by)) return false; }
+      else if (t === 'stco' || t === 'co64') {
+        for (var i = 0, k = dv.getUint32(p + 12), w = t === 'co64' ? 8 : 4; i < k; i++) {
+          var q = p + 16 + i * w, v = (w === 8 ? u64(dv, q) : dv.getUint32(q)) + by;
+          if (w === 8) { dv.setUint32(q, Math.floor(v / 4294967296)); dv.setUint32(q + 4, v % 4294967296); }
+          else { if (v > 0xffffffff) return false; dv.setUint32(q, v); }
+        }
+      }
+      p += n;
+    }
+    return true;
   }
 
   /* ───────────────────────── audio (offline, from the file) ───────────────────────── */
@@ -713,26 +764,69 @@
      A small WebGL2 pass writes the I420 planes packed 4 bytes per RGBA texel into one target
      (Y rows, then U, then V: exactly the I420 byte layout), one readPixels, and a VideoFrame
      'I420' tagged bt709/bt709/bt709 fullRange:false. Without WebGL2 (or if it fails) the caller
-     falls back to VideoFrame(canvas) (Chrome: full-range, sRGB-tagged). */
+     falls back to VideoFrame(canvas) (Chrome: full-range, sRGB-tagged).
+     Chroma (15-EXPORT-LOSSLESS.md §2.2): graphics cards spread each 4:2:0 sample of a video linearly over the pixels around it.
+     Averaging 2×2 pixels does not give the samples back: the colours get softer at every export (46-51 dB). D() undoes the
+     spreading: each of the 4 pixels, with its neighbours on the outer side, gives the sample. Where the four answers agree their
+     mean is used (54-67 dB); where they do not (drawn graphics, hard colour edges) the average stays, so they get no colour
+     fringes (only 2-pixel patterns that sit exactly on the chroma grid can fool it). Software decoders, and 2D canvases read
+     back by the page, repeat the samples instead: there the average is exact and D() would be wrong. Which of the two it is,
+     is seen in the picture itself (chromaVotes). */
   var BT709 = { primaries: 'bt709', transfer: 'bt709', matrix: 'bt709', fullRange: false };
   var YUV_FS = '#version 300 es\n' +
     'precision highp float; precision highp int;\n' +
-    'uniform highp sampler2D uSrc; uniform ivec2 uOff; uniform ivec2 uSize; uniform int uWp; uniform int uHp;\n' +
+    'uniform highp sampler2D uSrc; uniform ivec2 uOff; uniform ivec2 uSize; uniform int uWp; uniform int uHp; uniform int uLin;\n' +
     'out vec4 o;\n' +
     'vec3 px(int x,int y){ x=clamp(x,0,uSize.x-1); y=clamp(y,0,uSize.y-1); return texelFetch(uSrc, ivec2(uOff.x+x, uOff.y+y), 0).rgb; }\n' +
     'const vec3 K=vec3(0.2126,0.7152,0.0722);\n' +
     'float Y(vec3 c){ return (16.0+219.0*dot(c,K))/255.0; }\n' +
-    'vec2 C(vec3 c){ float y=dot(c,K); return vec2(128.0+224.0*(c.b-y)/1.8556, 128.0+224.0*(c.r-y)/1.5748)/255.0; }\n' +
+    'vec2 C(int x,int y){ vec3 c=px(x,y); float l=dot(c,K); return vec2(128.0+224.0*(c.b-l)/1.8556, 128.0+224.0*(c.r-l)/1.5748); }\n' +
+    'vec2 E(vec2 p,int x,int y,int sx,int sy){ return (9.0*p-3.0*(C(x+sx,y)+C(x,y+sy))+C(x+sx,y+sy))*0.25; }\n' +
+    'vec2 D(int x,int y){\n' +
+    '  vec2 a=C(x,y), b=C(x+1,y), c=C(x,y+1), d=C(x+1,y+1), avg=(a+b+c+d)*0.25;\n' +
+    '  if(uLin==0) return avg;\n' +
+    '  vec2 e=E(a,x,y,-1,-1), f=E(b,x+1,y,1,-1), g=E(c,x,y+1,-1,1), h=E(d,x+1,y+1,1,1), m=(e+f+g+h)*0.25;\n' +
+    '  vec2 s=max(max(abs(e-m),abs(f-m)),max(abs(g-m),abs(h-m)));\n' +
+    '  return avg+clamp(m-avg,-32.0,32.0)*clamp((4.0-max(s.x,s.y))*0.5,0.0,1.0);\n' +
+    '}\n' +
     'void main(){\n' +
     '  int tx=int(gl_FragCoord.x), ty=int(gl_FragCoord.y);\n' +
     '  if(ty<uHp){ int x=tx*4; o=vec4(Y(px(x,ty)),Y(px(x+1,ty)),Y(px(x+2,ty)),Y(px(x+3,ty))); return; }\n' +
     '  int r=ty-uHp, q=uHp/4; bool isV=r>=q; if(isV) r-=q;\n' +
     '  int hw=uWp/8; int cy=r*2+(tx>=hw?1:0); int cx0=(tx-(tx>=hw?hw:0))*4;\n' +
     '  vec4 res;\n' +
-    '  for(int k=0;k<4;k++){ int cx=cx0+k; vec3 m=(px(2*cx,2*cy)+px(2*cx+1,2*cy)+px(2*cx,2*cy+1)+px(2*cx+1,2*cy+1))*0.25; vec2 cc=C(m); res[k]=isV?cc.y:cc.x; }\n' +
+    '  for(int k=0;k<4;k++){ vec2 cc=D(2*(cx0+k),2*cy); res[k]=(isV?cc.y:cc.x)/255.0; }\n' +
     '  o=res;\n' +
     '}\n';
-  function makeYuv(W, H) {
+  /* How was the chroma of this RGBA window spread? One vote per 2×2 block that has a colour detail: votes.linear when the samples
+     D() finds, spread linearly again, give its pixels back; votes.repeated when its 4 pixels are equal and that does not. */
+  var WIN_W = 128, WIN_H = 64;
+  function chromaVotes(px, votes) {
+    var cw = WIN_W / 2, ch = WIN_H / 2, n = cw * ch, p = new Float32Array(n * 4), s = new Float32Array(n), avg = new Float32Array(n);
+    var inside = new Float32Array(n), off = new Float32Array(n);                 /* squared distances: from the average, from the re-spread samples */
+    for (var c = 0; c < 2; c++) {
+      for (var i = 0; i < n * 4; i++) {
+        var r = px[i * 4], b = px[i * 4 + 2], l = 0.2126 * r + 0.7152 * px[i * 4 + 1] + 0.0722 * b;
+        p[i] = c ? (r - l) * 0.5578 : (b - l) * 0.4734;                          /* Cr, Cb in 8-bit steps */
+      }
+      for (var pass = 0; pass < 2; pass++) for (var y = 1 + pass; y < ch - 1 - pass; y++) for (var x = 1 + pass; x < cw - 1 - pass; x++) {
+        var j = y * cw + x, e = 0, m = 0;
+        for (var k = 0; k < 4; k++) {
+          var dx = k & 1 ? 1 : -1, dy = k > 1 ? 1 : -1, q = (2 * y + (k >> 1)) * WIN_W + 2 * x + (k & 1), v = p[q];
+          if (!pass) { m += v; e += 9 * v - 3 * (p[q + dx] + p[q + dy * WIN_W]) + p[q + dx + dy * WIN_W]; continue; }
+          var a = v - avg[j], o = v - (9 * s[j] + 3 * (s[j + dx] + s[j + dy * cw]) + s[j + dx + dy * cw]) / 16;
+          inside[j] += a * a; off[j] += o * o;
+        }
+        if (!pass) { avg[j] = m / 4; s[j] = e / 16; }
+      }
+    }
+    for (j = 0; j < n; j++) {
+      if (inside[j] > 2 && inside[j] > 4 * off[j]) votes.linear++;
+      else if (off[j] > 2 && off[j] > 4 * inside[j]) votes.repeated++;
+    }
+  }
+  /* exact: undo the linear spreading of the chroma when the picture has it (openSink); false = always the average (live takes) */
+  function makeYuv(W, H, exact) {
     try {
       var Wp = Math.ceil(W / 8) * 8, Hp = Math.ceil(H / 4) * 4, tw = Wp / 4, th = Hp * 3 / 2;
       var cv = typeof OffscreenCanvas === 'function' ? new OffscreenCanvas(tw, th) : document.createElement('canvas');
@@ -748,7 +842,7 @@
       gl.linkProgram(prog);
       if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
       gl.useProgram(prog);
-      var U = {}; ['uSrc', 'uOff', 'uSize', 'uWp', 'uHp'].forEach(function (n) { U[n] = gl.getUniformLocation(prog, n); });
+      var U = {}; ['uSrc', 'uOff', 'uSize', 'uWp', 'uHp', 'uLin'].forEach(function (n) { U[n] = gl.getUniformLocation(prog, n); });
       gl.uniform1i(U.uSrc, 0); gl.uniform2i(U.uSize, W, H); gl.uniform1i(U.uWp, Wp); gl.uniform1i(U.uHp, Hp);
       var tex = gl.createTexture();
       gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tex);
@@ -759,17 +853,42 @@
       gl.viewport(0, 0, tw, th);
       var buf = new Uint8Array(Wp * Hp * 3 / 2);
       var layout = [{ offset: 0, stride: Wp }, { offset: Wp * Hp, stride: Wp / 2 }, { offset: Wp * Hp * 5 / 4, stride: Wp / 2 }];
-      return {
-        frame: function (src, sx, sy, ts, dur) {
+      var fb = null, win = null, looks = 0, votes = { linear: 0, repeated: 0 };
+      /* chromaVotes on 6 windows of the picture in tex: at the first frames, then now and then, until there are enough votes */
+      var look = function (sx, sy) {
+        if (votes.linear + votes.repeated >= 1500 || W < WIN_W * 3 || H < WIN_H * 2 || (looks++ > 8 && looks % 12)) return;
+        if (!fb) { fb = gl.createFramebuffer(); win = new Uint8Array(WIN_W * WIN_H * 4); }
+        gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+        for (var k = 0; k < 6; k++) {
+          gl.readPixels(sx + 2 * Math.round((k % 3 + 0.5) * W / 6 - WIN_W / 4), sy + 2 * Math.round((Math.floor(k / 3) + 0.5) * H / 4 - WIN_H / 4), WIN_W, WIN_H, gl.RGBA, gl.UNSIGNED_BYTE, win);
+          chromaVotes(win, votes);
+        }
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        yuv.linear = votes.linear >= 100 && votes.linear > 2 * votes.repeated;
+        gl.uniform1i(U.uLin, yuv.linear ? 1 : 0);
+      };
+      var yuv = {
+        stride: Wp, rows: Hp,
+        linear: false,                   /* the picture's chroma is spread linearly: it is being undone */
+        /* the region's I420 bytes (one buffer, reused by the next call) */
+        bytes: function (src, sx, sy) {
           gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src);
+          if (exact) look(sx, sy);
           gl.uniform2i(U.uOff, sx, sy);
           gl.drawArrays(gl.TRIANGLES, 0, 3);
           gl.readPixels(0, 0, tw, th, gl.RGBA, gl.UNSIGNED_BYTE, buf);
+          if (gl.isContextLost()) throw new Error('the graphics context was lost');
+          return buf;
+        },
+        /* those bytes as a tagged VideoFrame */
+        wrap: function (ts, dur) {
           return new window.VideoFrame(buf, { format: 'I420', codedWidth: Wp, codedHeight: Hp, timestamp: ts, duration: dur,
             visibleRect: { x: 0, y: 0, width: W, height: H }, displayWidth: W, displayHeight: H, layout: layout, colorSpace: BT709 });
         },
         destroy: function () { try { gl.getExtension('WEBGL_lose_context').loseContext(); } catch (e) { /* */ } }
       };
+      return yuv;
     } catch (e) { return null; }
   }
 
@@ -779,24 +898,29 @@
     var x = c.getContext('2d', { alpha: false }); x.imageSmoothingQuality = 'high';
     return { canvas: c, ctx: x };
   }
-  /* One VideoFrame of the region at the encode size. Limited-range BT.709 I420 through the GPU pass
-     (scratchRef.yuv), else RGBA from the canvas (direct when the canvas already is the region). */
-  function frameOf(fr, W, H, ts, dur, scratchRef) {
+  /* The region's pixels at the encode size: the I420 bytes of the GPU colour pass (scratchRef.yuv; a buffer reused by the next
+     call), else a VideoFrame of the canvas (the browser's RGB path; direct when the canvas already is the region). */
+  function grab(fr, W, H, ts, dur, scratchRef) {
     var cvs = fr.canvas, sx = fr.sx || 0, sy = fr.sy || 0, sw = fr.sw || cvs.width, sh = fr.sh || cvs.height;
     if (sw - W === 1) sw = W;                     /* odd source size: crop the last column / row, never resample */
     if (sh - H === 1) sh = H;
-    var exact = sw === W && sh === H;
-    if (scratchRef.yuv === undefined) { scratchRef.yuv = scratchRef.noYuv ? null : makeYuv(W, H); }
-    if (scratchRef.yuv && exact) {
-      try { return scratchRef.yuv.frame(cvs, sx, sy, ts, dur); } catch (e) { scratchRef.yuv.destroy(); scratchRef.yuv = null; scratchRef.yuvFailed = String(e && e.message || e); }
+    if (scratchRef.yuv === undefined) { scratchRef.yuv = scratchRef.noYuv ? null : makeYuv(W, H, scratchRef.exact); }
+    if (sw !== W || sh !== H || (!scratchRef.yuv && (sx || sy || cvs.width !== W || cvs.height !== H))) {
+      /* 1:1 copy for a crop; a resize for a small source or if the effect's canvas changed size mid-way */
+      if (!scratchRef.s || scratchRef.s.canvas.width !== W || scratchRef.s.canvas.height !== H) scratchRef.s = makeScratch(W, H);
+      scratchRef.s.ctx.drawImage(cvs, sx, sy, sw, sh, 0, 0, W, H);
+      cvs = scratchRef.s.canvas; sx = sy = 0;
     }
-    if (!sx && !sy && exact && cvs.width === W && cvs.height === H)
-      return new window.VideoFrame(cvs, { timestamp: ts, duration: dur });
-    if (!scratchRef.s || scratchRef.s.canvas.width !== W || scratchRef.s.canvas.height !== H) scratchRef.s = makeScratch(W, H);
-    /* 1:1 copy for a crop; a resize only if the effect's canvas changed size mid-way */
-    scratchRef.s.ctx.drawImage(cvs, sx, sy, sw, sh, 0, 0, W, H);
-    if (scratchRef.yuv) { try { return scratchRef.yuv.frame(scratchRef.s.canvas, 0, 0, ts, dur); } catch (e) { scratchRef.yuv.destroy(); scratchRef.yuv = null; } }
-    return new window.VideoFrame(scratchRef.s.canvas, { timestamp: ts, duration: dur });
+    if (!scratchRef.yuv) return new window.VideoFrame(cvs, { timestamp: ts, duration: dur });
+    try { return scratchRef.yuv.bytes(cvs, sx, sy); } catch (e) {
+      scratchRef.yuv.destroy(); scratchRef.yuv = null; scratchRef.yuvFailed = String(e && e.message || e);
+      return grab(fr, W, H, ts, dur, scratchRef);
+    }
+  }
+  /* the same as one VideoFrame */
+  function frameOf(fr, W, H, ts, dur, scratchRef) {
+    var p = grab(fr, W, H, ts, dur, scratchRef);
+    return p instanceof Uint8Array ? scratchRef.yuv.wrap(ts, dur) : p;
   }
 
   /* The encoder's decoderConfig carries the colour tags into the MP4 'colr' box. */
@@ -854,6 +978,110 @@
     return { audio: audio, audioCodec: audioCodec };
   }
 
+  /* ───────────────────────── one MP4 being written: encoder → muxer → file (render, renderSequence) ─────────────────────────
+     QUALITY 80…100: the app's own encoder (syn-h264.js, 15-EXPORT-LOSSLESS.md) at a FIXED quantizer, 20 → 10: the quality is
+     fixed and the size follows the picture. Below 80, or where it cannot run (a "fallback" warning): the browser's encoder at a
+     bitrate (encoderFor).
+     openSink({fr, W, H, num, den, quality, limitedRange, audio, Mux, handle, warnings}) also encodes fr, as frame 0: it reads it
+     before anything is awaited (a WebGL canvas may be cleared after this task).
+     → {codec, engine: 'syn-h264' | 'webcodecs', bitrate, put(fr, i), finish(filename, endUs) → {bytes, bitrate, qp?, colour, chroma}, close()} */
+  var OWN_FROM = 80;
+  function ownQp(q) { return Math.round(10 + (100 - q) / 2); }
+  /* the highest average bitrate: 3.5 bits per pixel (ProRes 422 HQ), within 300 Mbit/s (H.264 level 5.1) and 600 Mbit/s (XAVC Intra
+     4K60, the heaviest H.264 cameras and players are made for). Only noise-like pictures reach it */
+  function ownLimit(w, h, fps) { return Math.max(300e6, Math.min(600e6, 3.5 * w * h * fps)); }
+  async function openSink(o) {
+    var W = o.W, H = o.H, fps = o.num / o.den, audio = o.audio, scratchRef = { noYuv: o.limitedRange === false, exact: true };
+    var tsOf = function (i) { return Math.round(i * 1e6 * o.den / o.num); }, durOf = function (i) { return tsOf(i + 1) - tsOf(i); };
+    var kfi = Math.max(1, Math.round(fps));                       /* a key frame every ~1 s */
+    var own = null, venc = null, muxer = null, tgt = null, err = null, first = null, audioIdx = 0, written = 0, audioEnd = Infinity;
+
+    function feedAudio(us) {
+      if (!audio) return;
+      while (audioIdx < audio.items.length && audio.items[audioIdx].ts <= us && audio.items[audioIdx].ts < audioEnd) {
+        var it = audio.items[audioIdx], m = audioIdx === 0 ? audio.meta : undefined;
+        if (audio.raw) muxer.addAudioChunkRaw(it.data, 'key', it.ts, it.dur, m);
+        else muxer.addAudioChunk(it.chunk, m);
+        audioIdx++;
+      }
+    }
+    function read(fr, i) {
+      var p = grab(fr, W, H, tsOf(i), durOf(i), scratchRef);
+      if (own && !(p instanceof Uint8Array)) {                    /* the graphics context was lost: once more with a new one */
+        p.close(); scratchRef.yuv = undefined; p = grab(fr, W, H, tsOf(i), durOf(i), scratchRef);
+        if (!(p instanceof Uint8Array)) { p.close(); throw new Error('the graphics card stopped answering — nothing was saved'); }
+      }
+      return p;
+    }
+    async function encode(p, i) {
+      if (own) await own.push(p, i % kfi === 0);
+      else {
+        var f = p instanceof Uint8Array ? scratchRef.yuv.wrap(tsOf(i), durOf(i)) : p;
+        try { if (err) throw err; venc.encode(f, { keyFrame: i % kfi === 0 }); } finally { f.close(); }
+        while (venc.encodeQueueSize > 2 && !err) await new Promise(function (r) { setTimeout(r, 2); });
+      }
+      if (err || tgt.failed) throw err || tgt.failed;
+      written = i + 1;
+    }
+    async function close() {
+      if (first && first.close) { try { first.close(); } catch (e) { /* */ } }
+      if (own) own.close();
+      if (venc) { try { venc.close(); } catch (e) { /* */ } venc = null; }
+      if (scratchRef.yuv) { scratchRef.yuv.destroy(); scratchRef.yuv = null; }
+      if (tgt && tgt.writable) { try { await tgt.writable.abort(); } catch (e) { /* */ } }
+    }
+
+    try {
+      first = read(o.fr, 0);
+      if (o.quality >= OWN_FROM && !scratchRef.noYuv) {
+        try {
+          if (!(first instanceof Uint8Array)) throw new Error('no WebGL2 colour pass');
+          own = await (await loadOwn()).open({ width: W, height: H, num: o.num, den: o.den, qp: ownQp(o.quality), stride: scratchRef.yuv.stride, rows: scratchRef.yuv.rows,
+            maxBitrate: ownLimit(W, H, fps), onSample: function (data, key, i) {
+              feedAudio(tsOf(i));
+              muxer.addVideoChunkRaw(data, key ? 'key' : 'delta', tsOf(i), durOf(i), i ? undefined :
+                { decoderConfig: { codec: own.codec, codedWidth: W, codedHeight: H, description: own.description, colorSpace: Object.assign({}, BT709) } });
+            } });
+        } catch (e) { o.warnings.push('fallback: browser encoder, lower quality (' + ((e && e.message) || e) + ')'); }
+      }
+      var choice = own ? null : await encoderFor(W, H, fps, o.quality);
+      if (!own && !choice) throw noEncoderError(W, H, fps);
+      tgt = await makeTarget(o.Mux, o.handle);
+      /* frameRate = ticks per second, at least 1000 per picture, as cameras write: with one or two Chromium seeks half a picture off */
+      var muxOpts = { target: tgt.target, fastStart: false, firstTimestampBehavior: 'strict',
+        video: { codec: own ? 'avc' : choice.cand.mux, width: W, height: H, frameRate: o.num * Math.ceil(1000 / o.den) } };
+      if (audio) muxOpts.audio = audio.mux;
+      muxer = new o.Mux.Muxer(muxOpts);
+      if (!own) {
+        venc = new window.VideoEncoder({
+          output: function (chunk, meta) { try { feedAudio(chunk.timestamp); muxer.addVideoChunk(chunk, tagColour(meta, scratchRef)); } catch (e) { err = e; } },
+          error: function (e) { err = e; }
+        });
+        venc.configure(choice.config);
+      }
+      var p0 = first; first = null;
+      await encode(p0, 0);
+    } catch (e) { await close(); throw e; }
+
+    return {
+      codec: own ? 'H.264 High (' + own.codec + ')' : choice.cand.label + ' (' + choice.cand.codec + ')', engine: own ? 'syn-h264' : 'webcodecs',
+      bitrate: own ? 0 : choice.bitrate,
+      put: function (fr, i) { return encode(read(fr, i), i); },
+      /* the last frames, the audio up to endUs, the file */
+      finish: async function (filename, endUs) {
+        audioEnd = endUs;
+        if (own) await own.finish();
+        else { try { await venc.flush(); } catch (e) { throw err || e; } if (err) throw err; venc.close(); venc = null; }
+        feedAudio(endUs);
+        muxer.finalize();
+        var r = { colour: colourLabel(scratchRef, o.warnings), chroma: scratchRef.yuv && scratchRef.yuv.linear ? 'exact' : 'average', bytes: await saveTarget(tgt, o.handle, filename) };
+        if (own) { r.qp = ownQp(o.quality); r.maxQp = own.maxQp; r.bitrate = Math.round(own.bytes * 8 * fps / written); }
+        return r;
+      },
+      close: close
+    };
+  }
+
   /* ───────────────────────── A. offline render ───────────────────────── */
   async function render(opts) {
     var t0 = performance.now(), warnings = [], result = null;
@@ -862,7 +1090,7 @@
     var onProgress = typeof opts.onProgress === 'function' ? opts.onProgress : function () {};
     var signal = opts.signal || null;
     var aborted = function () { return !!(signal && signal.aborted) || (typeof opts.shouldStop === 'function' && !!opts.shouldStop()); };
-    var handle = null, picked = false, tgt = null, encoder = null, prepared = false, ok = false, playGuard = null;
+    var handle = null, picked = false, sink = null, prepared = false, ok = false, playGuard = null;
     try {
       if (!isSupported()) throw new Error('WebCodecs is not available in this browser');
       if (!video || typeof getFrame !== 'function') throw new Error('render: video and getFrame are required');
@@ -891,7 +1119,6 @@
       /* the element's duration is the authority for what is PRESENTED (seeks are in presentation time:
          edit lists / trimmed files hide samples the stts still counts) */
       if (isFinite(video.duration) && video.duration > 0) total = Math.max(1, Math.min(total, Math.round(video.duration * num / den)));
-      var tsOf = function (i) { return Math.round(i * 1e6 * den / num); };
       var videoSec = total * den / num;
       /* ready(info) (optional): rate and frame count are known, frame 0 not drawn yet (the Lab begins its nodes here) */
       if (typeof opts.ready === 'function') await opts.ready({ fps: num / den, num: num, den: den, total: total, width: video.videoWidth, height: video.videoHeight, duration: videoSec });
@@ -909,24 +1136,12 @@
       if (aborted()) return (result = { stopped: true });
 
       /* 3. frame loop */
-      var muxer = null, encErr = null, W = 0, H = 0, scratchRef = { noYuv: opts.limitedRange === false };
-      var audioIdx = 0, mismatches = 0, reseeks = 0, rvfcFrames = 0, lastProg = 0;
-      var feedAudioUpTo = function (us) {
-        if (!audio) return;
-        while (audioIdx < audio.items.length && audio.items[audioIdx].ts <= us) {
-          var it = audio.items[audioIdx], m = audioIdx === 0 ? audio.meta : undefined;
-          if (audio.raw) muxer.addAudioChunkRaw(it.data, 'key', it.ts, it.dur, m);
-          else muxer.addAudioChunk(it.chunk, m);
-          audioIdx++;
-        }
-      };
+      var W = 0, H = 0, mismatches = 0, reseeks = 0, rvfcFrames = 0, lastProg = 0;
       var guardFixes = 0, onPlay = function () { try { video.pause(); } catch (e) { /* */ } };
       video.addEventListener('play', onPlay); playGuard = onPlay;
-      var kfi = Math.max(1, Math.round(num / den));             /* keyframe every ~1 s */
       var lastT = Math.max(0, dur - 0.0005);
       for (var i = 0; i < total; i++) {
         if (aborted()) return (result = { stopped: true });
-        if (encErr) throw encErr;
         if (!video.paused) video.pause();
         var f0 = i * den / num, f1 = (i + 1) * den / num;
         var sk = await seekFrame(video, Math.min((i + 0.5) * den / num, lastT), aborted);
@@ -964,28 +1179,13 @@
         var fr = await getFrame(i, f0);
         if (aborted()) return (result = { stopped: true });
         if (i === 0) {
-          var cw = fr.canvas.width, ch = fr.canvas.height;
-          var T0 = targetSize(fr.sw || cw, fr.sh || ch, opts.minLong);   /* ≥ 1920 on the long side (§9) */
+          var T0 = targetSize(fr.sw || fr.canvas.width, fr.sh || fr.canvas.height, opts.minLong);   /* ≥ 1920 on the long side (§9) */
           W = T0.w; H = T0.h;
-          var choice = await encoderFor(W, H, num / den, quality);
-          if (!choice) throw noEncoderError(W, H, num / den);
-          tgt = await makeTarget(Mux, handle);
-          var muxOpts = { target: tgt.target, fastStart: tgt.fastStart, firstTimestampBehavior: 'strict',
-            video: { codec: choice.cand.mux, width: W, height: H, frameRate: num } };
-          if (audio) muxOpts.audio = audio.mux;
-          muxer = new Mux.Muxer(muxOpts);
-          encoder = new window.VideoEncoder({
-            output: function (chunk, meta) { try { feedAudioUpTo(chunk.timestamp); muxer.addVideoChunk(chunk, tagColour(meta, scratchRef)); } catch (e) { encErr = e; } },
-            error: function (e) { encErr = e; }
-          });
-          encoder.configure(choice.config);
-          result = { filename: filename, codec: choice.cand.label + ' (' + choice.cand.codec + ')', audioCodec: audioCodec,
-            width: W, height: H, fps: num / den, num: num, den: den, frames: total, bitrate: choice.bitrate,
+          sink = await openSink({ fr: fr, W: W, H: H, num: num, den: den, quality: quality, limitedRange: opts.limitedRange, audio: audio, Mux: Mux, handle: handle, warnings: warnings });
+          result = { filename: filename, codec: sink.codec, engine: sink.engine, audioCodec: audioCodec,
+            width: W, height: H, fps: num / den, num: num, den: den, frames: total, bitrate: sink.bitrate,
             quality: quality, fpsSource: rate.source };
-        }
-        var ts = tsOf(i), frame = frameOf(fr, W, H, ts, tsOf(i + 1) - ts, scratchRef);
-        try { encoder.encode(frame, { keyFrame: i % kfi === 0 }); } finally { frame.close(); }
-        while (encoder.encodeQueueSize > 2 && !encErr) await new Promise(function (r) { setTimeout(r, 2); });
+        } else await sink.put(fr, i);
         var now = performance.now();
         if (now - lastProg > 200 || i === total - 1) {
           lastProg = now;
@@ -996,17 +1196,11 @@
 
       /* 4. finish */
       onProgress(total, total, 'finalize', {});
-      await encoder.flush();
-      if (encErr) throw encErr;
-      encoder.close(); encoder = null;
-      feedAudioUpTo(Infinity);
-      muxer.finalize();
-      result.bytes = await saveTarget(tgt, handle, filename);
+      Object.assign(result, await sink.finish(filename, Infinity));
       result.seconds = Math.round((performance.now() - t0) / 100) / 10;
       result.renderFps = Math.round(total / Math.max(0.1, result.seconds) * 100) / 100;
       result.guardReseeks = guardFixes; result.rvfcFrames = rvfcFrames; result.reseeks = reseeks; result.frameMismatches = mismatches;
       result.savedTo = handle ? 'file' : 'download';
-      result.colour = colourLabel(scratchRef, warnings);
       result.warnings = warnings;
       ok = true;
       return result;
@@ -1015,9 +1209,7 @@
       return result;
     } finally {
       if (playGuard) { try { video.removeEventListener('play', playGuard); } catch (e) { /* */ } }
-      if (encoder) { try { encoder.close(); } catch (e) { /* */ } }
-      if (scratchRef && scratchRef.yuv) scratchRef.yuv.destroy();
-      if (tgt && tgt.writable) { try { await tgt.writable.abort(); } catch (e) { /* */ } }
+      if (sink) await sink.close();
       /* stopped / failed: nothing saved — the empty file the save dialog created goes too */
       if (!ok && picked && handle && typeof handle.remove === 'function') { try { await handle.remove(); } catch (e) { /* */ } }
       if (prepared && typeof opts.finish === 'function') { try { await opts.finish(result); } catch (e) { /* */ } }
@@ -1068,8 +1260,7 @@
     };
     var tsOf = function (i) { return Math.round(i * 1e6 * den / num); };
     var done = (async function () {
-      var tStart = performance.now(), warnings = [], handle = null, picked = false, tgt = null, encoder = null, prepared = false, ok = false, result = null;
-      var scratchRef = { noYuv: opts.limitedRange === false };
+      var tStart = performance.now(), warnings = [], handle = null, picked = false, sink = null, prepared = false, ok = false, result = null;
       var filename = opts.filename || ('sequence_' + Date.now() + '.mp4');
       try {
         if (!isSupported()) throw new Error('WebCodecs is not available in this browser');
@@ -1095,21 +1286,10 @@
           }
         }
 
-        var muxer = null, encErr = null, W = 0, H = 0, audioIdx = 0, endUs = Infinity, lastProg = 0;
-        var feedAudioUpTo = function (us) {
-          if (!audio) return;
-          while (audioIdx < audio.items.length && audio.items[audioIdx].ts <= us && audio.items[audioIdx].ts < endUs) {
-            var it = audio.items[audioIdx], m = audioIdx === 0 ? audio.meta : undefined;
-            if (audio.raw) muxer.addAudioChunkRaw(it.data, 'key', it.ts, it.dur, m);
-            else muxer.addAudioChunk(it.chunk, m);
-            audioIdx++;
-          }
-        };
-        var kfi = Math.max(1, Math.round(num / den));
+        var W = 0, H = 0, lastProg = 0;
         if (fixed) t0 = performance.now();
         for (var i = 0; ; i++) {
           if (aborted()) return (result = { stopped: true });
-          if (encErr) throw encErr;
           if (i >= target()) break;
           var t = i * den / num;
           if (pace) {                                 /* never faster than realtime: frame i is due at t0 + t */
@@ -1128,31 +1308,11 @@
           if (i === 0) {
             var T1 = targetSize(opts.width || fr.sw || fr.canvas.width, opts.height || fr.sh || fr.canvas.height, opts.minLong);   /* §9 */
             W = T1.w; H = T1.h;
-            /* the encoder search awaits: keep frame 0 in a copy taken NOW (a WebGL canvas may be cleared after this task) */
-            var c0 = document.createElement('canvas'), sw0 = fr.sw || fr.canvas.width, sh0 = fr.sh || fr.canvas.height;
-            c0.width = sw0; c0.height = sh0;
-            c0.getContext('2d').drawImage(fr.canvas, fr.sx || 0, fr.sy || 0, sw0, sh0, 0, 0, sw0, sh0);
-            fr = { canvas: c0 };
-            var choice = await encoderFor(W, H, num / den, quality);
-            if (!choice) throw noEncoderError(W, H, num / den);
-            tgt = await makeTarget(Mux, handle);
-            var muxOpts = { target: tgt.target, fastStart: tgt.fastStart, firstTimestampBehavior: 'strict',
-              video: { codec: choice.cand.mux, width: W, height: H, frameRate: num } };
-            if (audio) muxOpts.audio = audio.mux;
-            muxer = new Mux.Muxer(muxOpts);
-            encoder = new window.VideoEncoder({
-              output: function (chunk, meta) { try { feedAudioUpTo(chunk.timestamp); muxer.addVideoChunk(chunk, tagColour(meta, scratchRef)); } catch (e) { encErr = e; } },
-              error: function (e) { encErr = e; }
-            });
-            encoder.configure(choice.config);
-            result = { filename: filename, codec: choice.cand.label + ' (' + choice.cand.codec + ')', audioCodec: audioCodec,
-              width: W, height: H, fps: num / den, num: num, den: den, frames: 0, bitrate: choice.bitrate, quality: quality, sequence: true };
-          }
-          var ts = tsOf(i), frame = frameOf(fr, W, H, ts, tsOf(i + 1) - ts, scratchRef);
-          try { encoder.encode(frame, { keyFrame: i % kfi === 0 }); } finally { frame.close(); }
-          if (i === 0) fr.canvas.width = 0;
+            sink = await openSink({ fr: fr, W: W, H: H, num: num, den: den, quality: quality, limitedRange: opts.limitedRange, audio: audio, Mux: Mux, handle: handle, warnings: warnings });
+            result = { filename: filename, codec: sink.codec, engine: sink.engine, audioCodec: audioCodec,
+              width: W, height: H, fps: num / den, num: num, den: den, frames: 0, bitrate: sink.bitrate, quality: quality, sequence: true };
+          } else await sink.put(fr, i);
           framesDone = i + 1;
-          while (encoder.encodeQueueSize > 2 && !encErr) await new Promise(function (r) { setTimeout(r, 2); });
           /* behind realtime (or offline) there is no pacing wait: give the page one task per frame (the STOP click) */
           await new Promise(function (r) { setTimeout(r, 0); });
           var now = performance.now();
@@ -1164,19 +1324,12 @@
         }
         if (!framesDone) return (result = { stopped: true });
         onProgress(framesDone, framesDone, 'finalize', {});
-        endUs = tsOf(framesDone);
-        await encoder.flush();
-        if (encErr) throw encErr;
-        encoder.close(); encoder = null;
-        feedAudioUpTo(endUs);
-        muxer.finalize();
+        Object.assign(result, await sink.finish(filename, tsOf(framesDone)));
         result.frames = framesDone;
         result.endedBy = stopReq ? 'stop' : 'frames';
-        result.bytes = await saveTarget(tgt, handle, filename);
         result.seconds = Math.round((performance.now() - tStart) / 100) / 10;
         result.renderFps = Math.round(framesDone / Math.max(0.1, (performance.now() - t0) / 1000) * 100) / 100;
         result.savedTo = handle ? 'file' : 'download';
-        result.colour = colourLabel(scratchRef, warnings);
         result.warnings = warnings;
         ok = true;
         return result;
@@ -1184,9 +1337,7 @@
         result = { error: (e && e.message) || String(e), warnings: warnings };
         return result;
       } finally {
-        if (encoder) { try { encoder.close(); } catch (e) { /* */ } }
-        if (scratchRef.yuv) scratchRef.yuv.destroy();
-        if (tgt && tgt.writable) { try { await tgt.writable.abort(); } catch (e) { /* */ } }
+        if (sink) await sink.close();
         if (!ok && picked && handle && typeof handle.remove === 'function') { try { await handle.remove(); } catch (e) { /* */ } }
         if (prepared && typeof opts.finish === 'function') { try { await opts.finish(result); } catch (e) { /* */ } }
         window.__synExportLast = result;
@@ -1250,7 +1401,7 @@
         } else if (atrack) warnings.push('audio capture (MediaStreamTrackProcessor) unavailable: video without audio');
         if (stopRequested) return (result = { stopped: true });
         tgt = await makeTarget(Mux, handle);
-        var muxOpts = { target: tgt.target, fastStart: tgt.fastStart, firstTimestampBehavior: 'strict',
+        var muxOpts = { target: tgt.target, fastStart: false, firstTimestampBehavior: 'strict',
           video: { codec: choice.cand.mux, width: W, height: H, frameRate: fps } };
         if (apick) muxOpts.audio = { codec: apick.cand.mux, numberOfChannels: apick.config.numberOfChannels, sampleRate: apick.config.sampleRate };
         var muxer = new Mux.Muxer(muxOpts), err = null;
@@ -1418,13 +1569,13 @@
         var fh = await root.getFileHandle(name, { create: true });
         if (typeof fh.createWritable === 'function') {
           var writable = await fh.createWritable();
-          return { writable: writable, target: new Mux.FileSystemWritableFileStreamTarget(writable, { chunkSize: 16 * 1024 * 1024 }), fastStart: false,
+          return { writable: writable, target: new Mux.FileSystemWritableFileStreamTarget(writable, { chunkSize: PIECE }),
             tmp: { root: root, name: name, fh: fh } };
         }
         await root.removeEntry(name);
       }
-    } catch (e) { /* in memory */ }
-    return { writable: null, target: new Mux.ArrayBufferTarget(), fastStart: 'in-memory', tmp: null };
+    } catch (e) { /* no private file system: Blobs */ }
+    return blobTarget(Mux);
   }
 
   function recordScreen(opts) {
@@ -1498,7 +1649,7 @@
         } else if (atrack) warnings.push('audio capture unavailable: video without audio');
         if (stopRequested) { vf0.close(); return (result = { stopped: true }); }
         tgt = await tempTarget(Mux);
-        var muxOpts = { target: tgt.target, fastStart: tgt.fastStart, firstTimestampBehavior: 'strict', video: { codec: choice.cand.mux, width: W, height: H, frameRate: fps } };
+        var muxOpts = { target: tgt.target, fastStart: false, firstTimestampBehavior: 'strict', video: { codec: choice.cand.mux, width: W, height: H, frameRate: fps } };
         if (apick) muxOpts.audio = { codec: apick.cand.mux, numberOfChannels: apick.config.numberOfChannels, sampleRate: apick.config.sampleRate };
         var muxer = new Mux.Muxer(muxOpts), err = null;
         venc = new window.VideoEncoder({ output: function (c, m) { try { muxer.addVideoChunk(c, tagColour(m, scratchRef)); } catch (e) { err = e; } }, error: function (e) { err = e; } });
