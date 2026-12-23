@@ -8,7 +8,7 @@
  * thrown with, then renders its final rest frame and the loop stops.
  *
  * Cost: three.js is already in the main bundle (blob_tracker uses it); the 1.5 MB
- * mesh and the texture are fetched AFTER first paint (requestIdleCallback); the
+ * mesh and the texture are fetched AFTER first paint and after the desktop intro (requestIdleCallback); the
  * render loop runs at full rate only while the pet is being touched or is still
  * settling (it is started on demand and stops when settled), and it does not run
  * while the hero is fullscreen or the tab is hidden. The cage's frame-cost contract
@@ -21,6 +21,7 @@
 import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { HOLES } from '../cage/cage';
+import { afterIntro } from './IntroSplash';
 
 const MESH_URL = '/assets/pet/state_pet.bin';
 const TEX_URL = '/assets/pet/state_pet.webp';
@@ -343,16 +344,20 @@ export default function StatePet({ isDayMode, paused = false }: Props) {
       };
     };
 
-    /* after first paint: the pet must never delay the app's own startup */
+    /* after first paint and after the intro: the pet must never delay the app's own startup */
     const ric: (cb: () => void) => number = (window as any).requestIdleCallback
       ? (cb) => (window as any).requestIdleCallback(cb, { timeout: 1500 })
       : (cb) => window.setTimeout(cb, 300);
-    const handle = ric(() => {
-      boot().catch((err) => console.warn('[StatePet] not loaded:', err));
+    let handle = 0;
+    const cancelWait = afterIntro(() => {
+      handle = ric(() => {
+        boot().catch((err) => console.warn('[StatePet] not loaded:', err));
+      });
     });
 
     return () => {
       disposed = true;
+      cancelWait();
       if ((window as any).cancelIdleCallback) (window as any).cancelIdleCallback(handle); else clearTimeout(handle);
       cleanup();
     };

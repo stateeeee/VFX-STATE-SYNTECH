@@ -99,6 +99,17 @@ async function launch() {
     window.__introMaxPct = read();
     new MutationObserver(() => { window.__introMaxPct = Math.max(window.__introMaxPct, read()); })
       .observe(p, { subtree: true, childList: true, characterData: true });
+    /* When the intro left the screen, told by the page itself: right after it the
+       3D pet starts, and on GitHub's Mac that can freeze the page for seconds —
+       asked from here, the intro would look that much longer. */
+    new MutationObserver((_, o) => {
+      if (document.querySelector('[data-testid="intro"]')) return;
+      window.__introGoneAt = Date.now();
+      o.disconnect();
+      let last = Date.now();
+      window.__homeFrozen = 0;
+      setInterval(() => { const n = Date.now(); window.__homeFrozen = Math.max(window.__homeFrozen, n - last); last = n; }, 50);
+    }).observe(document.body, { childList: true, subtree: true });
   });
   /* Timed from when the video is seen playing (the bundle's boot and a slow
      video start are not the intro's — IntroSplash gives up only on a video that
@@ -122,12 +133,16 @@ async function launch() {
   maxPct = Math.max(maxPct, await page.evaluate(() => window.__introMaxPct || 0).catch(() => 0));
   step('LOADING counter climbs to 100%', later && later.pct > 0 && later.pct < 100 && maxPct === 100, `mid ${later && later.pct}% · max ${maxPct}%`);
   await page.waitForSelector('[data-testid="intro"]', { state: 'detached', timeout: 20000 });
-  const took = (Date.now() - t0) / 1000;
+  const goneAt = await page.evaluate(() => window.__introGoneAt).catch(() => 0);
+  const took = ((goneAt || Date.now()) - t0) / 1000;
   const endedBy = await page.evaluate(() => document.documentElement.dataset.introEnd || '?').catch(() => '?');
   step('intro ends by itself and hands over to the app', took > 8 && took < 13, `${took.toFixed(1)} s · ended by ${endedBy}`);
 
   await page.waitForSelector('[data-testid="effect-card-bokeh"]', { timeout: 30000 });
   step('shell rendered (effect cards present)', true);
+  await page.waitForSelector('[data-testid="state-pet"] canvas', { state: 'attached', timeout: 30000 }).catch(() => {});
+  await page.waitForTimeout(200);
+  console.log(`      (3D pet ${await page.evaluate(() => `${document.querySelector('[data-testid="state-pet"] canvas') ? 'loaded' : 'NOT loaded'} · longest freeze of the page after the intro ${((window.__homeFrozen || 0) / 1000).toFixed(1)} s`).catch(() => '?')})`);
   await page.waitForTimeout(1500);
   await page.screenshot({ path: path.join(SCRATCH, 'desktop-home.png') });
 

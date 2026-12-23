@@ -34,6 +34,23 @@ export function shouldPlayIntro(): boolean {
   return /\bElectron\//.test(navigator.userAgent) || new URLSearchParams(window.location.search).has('intro');
 }
 
+/* Heavy GPU work of the shell (the 3D pet) waits for the intro to be off the
+   screen: on a slow Mac's first launch it froze the page before the video
+   could start. Without an intro, or once it is over, runs at once. */
+let introOver = !shouldPlayIntro();
+const waiting = new Set<() => void>();
+export function afterIntro(run: () => void): () => void {
+  if (introOver) { run(); return () => {}; }
+  waiting.add(run);
+  return () => { waiting.delete(run); };
+}
+function markIntroOver() {
+  introOver = true;
+  const runs = [...waiting];
+  waiting.clear();
+  runs.forEach((run) => run());
+}
+
 export default function IntroSplash({ onDone }: { onDone: () => void }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const [pct, setPct] = useState(0);
@@ -97,7 +114,7 @@ export default function IntroSplash({ onDone }: { onDone: () => void }) {
 
   useEffect(() => {
     if (!leaving) return;
-    const t = window.setTimeout(onDone, FADE_MS);
+    const t = window.setTimeout(() => { onDone(); markIntroOver(); }, FADE_MS);
     return () => window.clearTimeout(t);
   }, [leaving, onDone]);
 

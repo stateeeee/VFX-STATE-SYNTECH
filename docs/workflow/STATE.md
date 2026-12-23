@@ -84,8 +84,13 @@ prossimo lavoro invece di pubblicarla da sola."* Orchestrazione: sessione princi
   all'operatore e da misurare: creare la mascotte solo a intro finita (il suo blocco di 4-9 s si sposterebbe sulla Home, alla prima
   apertura). Diagnosi tolta dal branch; si rivede con `git show b7d1716` (misure) e `git show 0d0d803` (test ripetuto).
 - **NON unire a `main` la sola correzione delle lenti** finché l'avvio lento non è risolto o l'operatore non decide altrimenti.
-- **Prossimo passo:** partire dal branch `claude/festive-babbage-n8ew18` (questa voce non è su `main`), far decidere all'operatore il rimedio per la mascotte e solo dopo
-  unirlo a `main` col prossimo lavoro, non da solo: ogni push su `main` fuori da `docs/` pubblica una build che tutte le app installate scaricano.
+- **PROVA SUL BRANCH, da misurare (operatore: *"Prova la mascotte"*):** `StatePet` parte solo a intro uscita dallo schermo (`afterIntro()` in
+  `IntroSplash.tsx`; senza intro, cioè nel browser, come prima). Il suo blocco si sposta sulla Home, subito dopo l'intro. Nel test la fine
+  dell'intro la segna la pagina stessa (limiti 8-13 s invariati), sennò il blocco della mascotte potrebbe farla sembrare più lunga; stampa anche
+  quanto si ferma la Home. In corso: `.github/workflows/diag-mac-launch.yml` (TEMPORANEO) ripete il test ufficiale su più Mac.
+- **Prossimo passo:** leggere quelle run, togliere il workflow, decidere con l'operatore. Partire dal branch `claude/festive-babbage-n8ew18`
+  (questa voce non è su `main`) e unirlo a `main` col prossimo lavoro, non da solo: ogni push su `main` fuori da `docs/` pubblica una build
+  che tutte le app installate scaricano.
 
 **SESSIONE 2026-12-22 — EXPORT MP4 SENZA PERDITA VISIBILE (codificatore H.264 dell'app). FATTO.**
 Operatore: *"Quando uso l'app e importo un video, l'export perde molta qualità. Vorrei che fosse come in Premiere PRO, che importo un
