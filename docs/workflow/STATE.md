@@ -80,17 +80,20 @@ prossimo lavoro invece di pubblicarla da sola."* Orchestrazione: sessione princi
   verdi 40/40, ma l'app rinuncia all'intro dopo 20 s (`START_MS`) e lì il test fallirebbe. Altri 5 Mac mai assegnati da GitHub.
   **Che cosa blocchi gli avvii lenti rimasti non è misurato.** Ipotesi: `StatePet` parte con `requestIdleCallback(…, { timeout: 1500 })`,
   proprio mentre il filmato sta per partire; senza l'attesa delle lenti il filmato parte solo 0,2-0,7 s prima di lei, e su un Mac lento
-  la perde (nelle 2 run lente il filmato era a 0,1-0,2 s alla risposta e nessun altro blocco è seguito). Rimedio da proporre
-  all'operatore e da misurare: creare la mascotte solo a intro finita (il suo blocco di 4-9 s si sposterebbe sulla Home, alla prima
+  la perde (nelle 2 run lente il filmato era a 0,1-0,2 s alla risposta e nessun altro blocco è seguito). Rimedio (provato, voce «MASCOTTE» qui sotto): creare la mascotte solo a intro finita (il suo blocco di 4-9 s si sposterebbe sulla Home, alla prima
   apertura). Diagnosi tolta dal branch; si rivede con `git show b7d1716` (misure) e `git show 0d0d803` (test ripetuto).
-- **NON unire a `main` la sola correzione delle lenti** finché l'avvio lento non è risolto o l'operatore non decide altrimenti.
-- **PROVA SUL BRANCH, da misurare (operatore: *"Prova la mascotte"*):** `StatePet` parte solo a intro uscita dallo schermo (`afterIntro()` in
-  `IntroSplash.tsx`; senza intro, cioè nel browser, come prima). Il suo blocco si sposta sulla Home, subito dopo l'intro. Nel test la fine
-  dell'intro la segna la pagina stessa (limiti 8-13 s invariati), sennò il blocco della mascotte potrebbe farla sembrare più lunga; stampa anche
-  quanto si ferma la Home. In corso: `.github/workflows/diag-mac-launch.yml` (TEMPORANEO) ripete il test ufficiale su più Mac.
-- **Prossimo passo:** leggere quelle run, togliere il workflow, decidere con l'operatore. Partire dal branch `claude/festive-babbage-n8ew18`
-  (questa voce non è su `main`) e unirlo a `main` col prossimo lavoro, non da solo: ogni push su `main` fuori da `docs/` pubblica una build
-  che tutte le app installate scaricano.
+- **Lenti e mascotte vanno a `main` insieme:** la sola correzione delle lenti non basta.
+- **MASCOTTE DOPO L'INTRO, provata sul branch (operatore: *"Prova la mascotte"*): 5 AVVII SU 5 VELOCI.** `StatePet` parte solo a intro uscita dallo
+  schermo (`afterIntro()` in `IntroSplash.tsx`; senza intro, cioè nel browser, come prima). Test ufficiale su 5 Mac nuovi di GitHub (run
+  51423035180 e 51423035054, commit d997374; altri 2 Mac mai assegnati): fra finestra e intro **1,5 · 1,8 · 2,1 · 2,2 · 3,9 s**, tutti 40/40
+  (con la sola correzione delle lenti 15,3 · 2,4 · 19,5). Windows 2,3 s, 40/40. **Il costo:** subito dopo l'intro la Home si ferma al massimo
+  0,7-2,4 s sul Mac (0,4 su Windows), non i 4-9 s temuti. Limiti: solo 5 avvii (prima 2 lenti su 3), nessuno su un
+  Mac vero; che la causa fosse la mascotte è probabile, non misurato direttamente. Nel test la fine dell'intro la
+  segna la pagina stessa (limiti 8-13 s invariati), sennò il blocco della mascotte la fa sembrare più lunga
+  (in 1 dei 5 avvii: circa 13,8 s invece di 10,6, test rosso); il test stampa anche
+  quanto si ferma la Home. Workflow temporaneo tolto (`git show d997374`).
+- **Prossimo passo:** partire dal branch `claude/festive-babbage-n8ew18` (questa voce non è su `main`) e unirlo a `main` col prossimo lavoro,
+  non da solo: ogni push su `main` fuori da `docs/` pubblica una build che tutte le app installate scaricano.
 
 **SESSIONE 2026-12-22 — EXPORT MP4 SENZA PERDITA VISIBILE (codificatore H.264 dell'app). FATTO.**
 Operatore: *"Quando uso l'app e importo un video, l'export perde molta qualità. Vorrei che fosse come in Premiere PRO, che importo un
