@@ -63,7 +63,7 @@ prossimo lavoro invece di pubblicarla da sola."* Orchestrazione: sessione princi
   - **Quanto costa: circa 5-8 s in più prima che finisca l'intro.** Fine del filmato, in tempo pagina, a cache svuotata: prima del vetro
     11,6-12,3 s, oggi 16,4-19,4 s, con `cpucanvas` 11,1-11,9 s. Macchina nuova, una misura ciascuna: 13,2 prima, oltre 21 oggi, 13,8 con
     `cpucanvas`.
-  - **Un secondo blocco c'era già e resta:** `getContext('webgl2')` del nucleo animato, a filmato già partito (pagina ferma 4,5-7,0 s
+  - **Un secondo blocco c'era già e resta:** `getContext('webgl2')` della mascotte (`StatePet.tsx`), a filmato già partito (pagina ferma 4,5-7,0 s
     prima del vetro; con `cpucanvas` 3,5-6,0 s, 9,3 s su macchina nuova). Il filmato intanto prosegue, quindi si sovrappone all'intro
     invece di sommarsi. Per questo la fine dell'ultimo blocco cambia poco: 7,8-11,7 s prima, 7,2-13,8 oggi, 6,3-13,6 con `cpucanvas`.
     È probabilmente la seconda fermata delle run 45 e 74. Il primo fotogramma visibile arriva in tempi simili in tutti i casi: con

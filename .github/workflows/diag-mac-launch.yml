@@ -1,11 +1,12 @@
-# TEMPORARY — why the app's first launch freezes for ~10 s on GitHub's Mac (tools/diag/).
+# TEMPORARY — how often the packaged app's first launch is still slow on GitHub's Mac after the
+# normalMap() fix: the Mac steps of desktop.yml, unchanged, on several new machines.
 # Only on this branch, read-only, publishes nothing. Removed before main; see docs/workflow/STATE.md.
 name: Mac launch diagnostic
 
 on:
   push:
     branches: ["claude/festive-babbage-n8ew18"]
-    paths: ["tools/diag/**", ".github/workflows/diag-mac-launch.yml"]
+    paths: [".github/workflows/diag-mac-launch.yml"]
 
 permissions:
   contents: read
@@ -15,20 +16,15 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  diag:
-    name: ${{ matrix.name }}
+  first-launch:
+    name: first-launch-${{ matrix.n }}
     strategy:
       fail-fast: false
+      max-parallel: 3
       matrix:
-        # Every job is a new machine: only its first launch is truly cold.
-        include:
-          - { name: fixed-first, plan: "base gpumaps:clear base:clear gpumaps:clear base:clear" }
-          - { name: old-first, plan: "gpumaps base:clear cpucanvas:clear base:clear cpucanvas:clear" }
-          - { name: fixed-native, plan: "base:sample base:clear" }
-          - { name: packed-fixed-first, packed: true, plan: "base gpumaps:clear base:clear gpumaps:clear base:clear" }
-          - { name: packed-native, packed: true, plan: "base:sample base:clear" }
+        n: [1, 2, 3, 4, 5, 6]
     runs-on: macos-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -36,16 +32,13 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npm install --no-save playwright-core@1.56.1
-      - run: npm run build && npm run desktop:bundle
-      - name: Package (no asar, so the probe can be added)
-        if: matrix.packed
-        run: npx electron-builder --mac --dir --arm64 --config.asar=false --publish never
-      - name: Launch and measure
+      - run: npm run build
+      - run: npm run desktop:bundle
+      - run: npx electron-builder --mac --publish never
+      - name: Open the packaged app and test it
         run: |
-          APP=.
-          if [ -n "${{ matrix.packed }}" ]; then
-            B=$(ls -d release/mac*/*.app | head -1)
-            export SYNTECH_EXE="$PWD/$B/Contents/MacOS/VFX SYNTECH"; APP="$B/Contents/Resources/app"
-          fi
-          node --max-old-space-size=5000 tools/diag/launch.cjs "$APP" ${{ matrix.plan }}
+          npm install --no-save playwright-core@1.56.1
+          ditto -x -k release/*.zip "$RUNNER_TEMP/unzipped"
+          codesign --verify --deep --strict --verbose=2 "$RUNNER_TEMP/unzipped/VFX SYNTECH.app"
+          export SYNTECH_EXE="$RUNNER_TEMP/unzipped/VFX SYNTECH.app/Contents/MacOS/VFX SYNTECH"
+          node tools/verify/verify-desktop.cjs "$RUNNER_TEMP/screens"
