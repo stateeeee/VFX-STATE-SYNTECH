@@ -41,7 +41,7 @@ prossimo lavoro invece di pubblicarla da sola."* Orchestrazione: sessione princi
 - **Non è il Mac a essere più lento, è la prima apertura dell'app** (log di tutte le run; trovato in revisione, ricontrollato): a parità di
   immagine del runner rispondeva in 1,2-6,1 s fino alla run 45 (bd5e3c7; 39 run, nessun timeout) e risponde in 7,6-14,2 s dalla run 47
   (9028c72, Liquid Glass su nodi/Gemini/card), con 4 run su 24 oltre 15 s (53, 59, 60, 72). Build e lancio dell'app sullo stesso Mac:
-  tempi invariati. Su Linux la differenza non si riproduce (0,4-0,5 s prima e dopo): la causa, non ancora nota, va cercata su un Mac.
+  tempi invariati. Su Linux la differenza non si riproduce (0,4-0,5 s prima e dopo): la causa si vede solo su un Mac (voce seguente).
 - **Riprodotto in sandbox** (app impacchettata Linux, pagina bloccata apposta, script fuori dal repo): blocco di 17 s → test vecchio rosso
   con lo stesso messaggio di GitHub, nuovo verde (`ended@9.13`, 10,0 s); app senza intro → rosso dopo 60 s.
 - **Limite che resta:** se il filmato non parte entro 20 s è l'APP a chiudere l'intro (`START_MS`, `give-up-no-start`) e il test fallisce
@@ -52,11 +52,30 @@ prossimo lavoro invece di pubblicarla da sola."* Orchestrazione: sessione princi
   branch (51226144138) **verde su Mac e Windows**, 40/40 ciascuno; la Release è rimasta quella di `main`. In quella run il Mac ha risposto
   in 6,5 s: sarebbe passata anche col limite vecchio, quindi la prova del caso lento è quella in sandbox. Nella stessa run la pagina si è
   fermata altri ~4 s a filmato già partito (visto prima solo nella 45, precedente al Liquid Glass): i controlli hanno retto.
-- **Prossimo passo:** partire dal branch `claude/festive-babbage-n8ew18` (questa voce non è su `main`). Con il via dell'operatore, cercare
-  su un Mac di GitHub perché la prima apertura è passata da ~2,5 a ~12 s con 9028c72 (i branch `claude/**` provano senza pubblicare).
-  Poi unire tutto a `main` in una volta: ogni push su `main` fuori da `docs/` pubblica una build che tutte le app installate scaricano.
-- **In corso (operatore: *"Cerca la causa"*):** diagnosi TEMPORANEA sul branch, `tools/diag/` + `.github/workflows/diag-mac-launch.yml`.
-  Da togliere prima di unire a `main`.
+- **CAUSA TROVATA (operatore: *"Cerca la causa"*; run 51233019707 e 51240076614, diagnosi tolta dal branch, si rivede con
+  `git show 7404c35`).** Alla prima apertura macOS compila gli shader di Chromium (`MTLCompilerService`): il processo GPU resta
+  occupato e ogni lettura sincrona della pagina aspetta. Dal 9028c72 ce n'è una in più prima che parta l'intro: `normalMap()` in
+  `src/lib/liquidGlass.ts` disegna le mappe delle lenti su un canvas GPU e le rilegge con `toDataURL()` (circa 5,5-7,9 s di attesa in
+  5 avvii su 6; 0,9 nel sesto).
+  - **Prova:** stesso codice, sole mappe rilette da un canvas CPU (`cpucanvas`) → la pagina risponde in 1,3-2,4 s (6 su 6) contro
+    8,5-13,3 s di oggi (5 su 6; una volta 2,5) alternati sugli stessi Mac. Senza lenti (`noglass`): 1,5-2,7 s. Senza la rifrazione ma con
+    le mappe resta a 6,7-7,2 s: non è il filtro in sé. Prima del vetro (bd5e3c7): 1,8-3,1 s.
+  - **Quanto costa: circa 5-8 s in più prima che finisca l'intro.** Fine del filmato, in tempo pagina, a cache svuotata: prima del vetro
+    11,6-12,3 s, oggi 16,4-19,4 s, con `cpucanvas` 11,1-11,9 s. Macchina nuova, una misura ciascuna: 13,2 prima, oltre 21 oggi, 13,8 con
+    `cpucanvas`.
+  - **Un secondo blocco c'era già e resta:** `getContext('webgl2')` del nucleo animato, a filmato già partito (pagina ferma 4,5-7,0 s
+    prima del vetro; con `cpucanvas` 3,5-6,0 s, 9,3 s su macchina nuova). Il filmato intanto prosegue, quindi si sovrappone all'intro
+    invece di sommarsi. Per questo la fine dell'ultimo blocco cambia poco: 7,8-11,7 s prima, 7,2-13,8 oggi, 6,3-13,6 con `cpucanvas`.
+    È probabilmente la seconda fermata delle run 45 e 74. Il primo fotogramma visibile arriva in tempi simili in tutti i casi: con
+    `cpucanvas`, come prima del vetro, i primi secondi del filmato passano quindi prima che si veda qualcosa.
+  - **Solo a cache vuote:** a bd5e3c7 la seconda apertura risponde in 0,8 s (una misura); svuotando le cache macOS dell'app l'attesa
+    torna. I tempi sono della GPU virtuale di GitHub: su un Mac vero non è misurato.
+  - **Nessuna correzione fatta, ma ce n'è una piccola e provata:** rileggere le mappe da un canvas CPU (`willReadFrequently` in
+    `normalMap()`) riporta la fine dell'intro ai tempi di prima del vetro. La prova copiava i pixel su un secondo canvas: nella versione
+    vera va verificato che le mappe escano identiche. Il secondo blocco richiederebbe meno shader all'avvio.
+- **Prossimo passo:** partire dal branch `claude/festive-babbage-n8ew18` (questa voce non è su `main`) e unirlo a `main` col prossimo
+  lavoro, non da solo: ogni push su `main` fuori da `docs/` pubblica una build che tutte le app installate scaricano. Decisione
+  dell'operatore: fare la correzione di `normalMap()` (tocca l'app).
 
 **SESSIONE 2026-12-22 — EXPORT MP4 SENZA PERDITA VISIBILE (codificatore H.264 dell'app). FATTO.**
 Operatore: *"Quando uso l'app e importo un video, l'export perde molta qualità. Vorrei che fosse come in Premiere PRO, che importo un
