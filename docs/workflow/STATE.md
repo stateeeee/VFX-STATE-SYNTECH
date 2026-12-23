@@ -48,8 +48,10 @@ prossimo lavoro invece di pubblicarla da sola."* Orchestrazione: sessione princi
   ancora (provato: blocco di 24 s). Sull'orologio del test cadono a ~22 s: il margine vero passa da 15 a ~22 s, non a 60. Se una run Mac
   è rossa con `give-up-no-start` si rilancia il job: alzare ancora questo limite non serve. Rimedio possibile, NON fatto perché tocca
   l'app: il watchdog di `IntroSplash.tsx` conti solo il tempo in cui la pagina risponde.
-- **Verifiche:** lint pulito, `verify-desktop.cjs` 40/40 in sandbox, revisione Opus **PASS** (corretto un commento); run "Desktop app" del
-  branch da confermare.
+- **Verifiche:** lint pulito, `verify-desktop.cjs` 40/40 in sandbox, revisione Opus **PASS** (corretto un commento). Run "Desktop app" 74 del
+  branch (51226144138) **verde su Mac e Windows**, 40/40 ciascuno; la Release è rimasta quella di `main`. In quella run il Mac ha risposto
+  in 6,5 s: sarebbe passata anche col limite vecchio, quindi la prova del caso lento è quella in sandbox. Nella stessa run la pagina si è
+  fermata altri ~4 s a filmato già partito (visto prima solo nella 45, precedente al Liquid Glass): i controlli hanno retto.
 - **Prossimo passo:** partire dal branch `claude/festive-babbage-n8ew18` (questa voce non è su `main`). Con il via dell'operatore, cercare
   su un Mac di GitHub perché la prima apertura è passata da ~2,5 a ~12 s con 9028c72 (i branch `claude/**` provano senza pubblicare).
   Poi unire tutto a `main` in una volta: ogni push su `main` fuori da `docs/` pubblica una build che tutte le app installate scaricano.
