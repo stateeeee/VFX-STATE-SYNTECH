@@ -94,14 +94,15 @@ in Blob, che il browser sposta su disco; l'indice va in testa, così il video pa
 | `syn-h264.js` (worker) + innesto in `syn-export.js` | orchestratore | fatto |
 | Testi di QUALITY (10, 13, CLAUDE.md, MCP) | Sonnet `syn-builder` | fatto |
 | Controllo di fedeltà nell'app impacchettata (`desktop-fidelity.cjs` in `verify-desktop.cjs`) | Sonnet `syn-builder` | fatto; gira su Mac e Windows a ogni push |
-| Revisione completa | Opus `syn-reviewer` | prima di ogni commit |
-| STATE.md, pulizia della diagnostica, push su `main`, Release | orchestratore | alla fine |
+| Prova su Mac e Windows veri, decodificatore di Apple (§4.1) | GitHub Actions | fatto; gira a ogni push |
+| Revisione completa | Opus `syn-reviewer` | fatta, prima di ogni commit |
+| STATE.md, pulizia della diagnostica, push su `main` (GitHub ne ricava la Release) | orchestratore | fatto |
 
 ## 4. Criteri di accettazione
 
 1. Ogni flusso del codificatore, letto da ffmpeg, è **identico bit per bit** all'immagine che il codificatore ha
    ricostruito: tutte le dimensioni, qualità, fasce e movimenti di `verify-h264.cjs`. Lo stesso con il **decodificatore di Apple**
-   (QuickTime, Final Cut, Premiere su Mac): `verify-h264.cjs --apple`, che GitHub esegue su un Mac vero a ogni push.
+   (QuickTime, Final Cut, Premiere su Mac): `verify-h264.cjs --apple`, che GitHub esegue su un Mac a ogni push.
 2. Export neutro a QUALITY 100 contro originale, clip con grana da cinepresa: **Y ≥ 48 dB, U e V ≥ 45 dB, SSIM ≥ 0,995**
    (prima 39,8 dB e 0,939): `verify-export-fidelity.cjs`.
 3. Stessa dimensione, stessi fps, stesso numero di fotogrammi, stessi tag colore, audio copiato: `verify-export-master.cjs` verde.
@@ -109,3 +110,19 @@ in Blob, che il browser sposta su disco; l'indice va in testa, così il video pa
 5. L'export dura come prima dove il tempo lo decide il disegno dell'effetto (ANAMORPHIC 1080p: 0,92-0,96 fps con entrambi i
    codificatori su Linux senza scheda grafica). Il codificatore da solo usa il processore: su 4 core 14 fps in 1080p e 4 in 4K,
    contro 23 e 6 di quello del browser. STOP non salva nulla. QUALITY sotto 80 come prima.
+
+### 4.1 Risultati (2026-12-22): Windows e Mac sulle macchine di GitHub, Linux nell'ambiente di sviluppo
+
+App desktop impacchettata, clip 1080p con grana, QUALITY 100, contro l'originale (il peggiore dei 3 fotogrammi confrontati su 12):
+
+| | Minimo | Linux | Windows | Mac (Apple M1) |
+|---|---|---|---|---|
+| Luce | 46 dB | 48,87 | 48,87 | 48,86 |
+| Colore | 42 dB | 45,76 | 45,76 | 46,83 |
+| Controlli dell'app superati | 40 | 40 | 40 | 40 |
+
+- **Decodificatore di Apple** (VideoToolbox, macOS 15 e 26; nella diagnosi su M1 usava l'hardware): 220 flussi, più 1080p a 23,98 fps e
+  4K a 60 fps, **identici bit per bit**; il file esportato dall'app si apre intero.
+- **Attenzione a chi legge i video con `AVAssetReader`:** se gli si chiedono fotogrammi `420v`, il lettore di Apple ricalcola il colore
+  (visto da 320×180 al 4K, non a 176×144). Lo fa anche con i file di x264, e dichiarare la posizione del colore non cambia nulla (provate:
+  a sinistra e, sui nostri file, al centro): non è una perdita del file. Per questo il controllo interroga il decodificatore.

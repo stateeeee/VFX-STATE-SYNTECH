@@ -50,6 +50,9 @@ revisione Opus (`syn-reviewer`).
 - **MCP:** qualità predefinita 90 → 80 (peso simile a prima, immagine migliore: 42 contro 38,5 dB); 100 per la consegna.
 - **Test:** `verify-h264.cjs` (ogni flusso riletto da ffmpeg, bit per bit), `verify-export-fidelity.cjs` (rosso sull'app di prima, verde ora;
   prova anche disco pieno e codificatore del browser che muore), `verify-export-master.cjs`, `desktop-fidelity.cjs` dentro `verify-desktop.cjs` (gira su Mac e Windows a ogni push).
+- **Macchine vere (GitHub):** app impacchettata 40/40 su Windows e su Mac M1; nel peggiore dei fotogrammi confrontati luce 48,9 dB, colore
+  45,8 (Windows) e 46,8 (Mac). Il decodificatore di Apple legge i flussi identici bit per bit (`verify-h264.cjs --apple`, a ogni push);
+  nella diagnosi su M1 usava l'hardware.
 - **Prima di vendere l'app:** verificare le condizioni dei brevetti H.264 (consorzio Via LA); il codice del codificatore è nostro.
 - **Da sapere (scelte degli effetti, non toccate):** POINTCLOUD e PAINTING ridisegnano sempre l'immagine; INVISIBLE ricostruisce lo sfondo
   da una lastra a metà risoluzione anche nell'export (possibile miglioramento futuro).

@@ -1,6 +1,6 @@
 // Decodes the video of an MP4 with Apple's own decoder (VideoToolbox: what QuickTime, Final Cut and Premiere use on a Mac) and writes
-// its pictures as raw I420, untouched. AVAssetReader only hands over the compressed pictures: asked for decoded ones, it may also
-// resample the colour. Used by: node tools/verify/verify-h264.cjs --apple
+// its pictures as raw I420, untouched. AVAssetReader only hands over the compressed pictures: asked for 420v ones it also resamples
+// the colour, in x264's files as in ours (measured on macOS 15 and 26). Used by: node tools/verify/verify-h264.cjs --apple
 //   swiftc -O apple-decode.swift -o apple-decode && ./apple-decode in.mp4 out.yuv      prints "frames width height"
 import AVFoundation
 import VideoToolbox
