@@ -82,7 +82,12 @@ async function launch() {
   step('exactly one window', app.windows().length === 1, String(app.windows().length));
 
   // ── 1b. the intro: logo → pet on black, LOADING 0 → 100%, then the app ────
-  await page.waitForSelector('[data-testid="intro-video"]', { timeout: 15000 });
+  /* 60 s, like electron.launch: this only waits for the page to answer. Since
+     9028c72 (3 Dec 2026) the first launch on GitHub's Mac takes 8-14 s to answer,
+     and 4 runs out of 24 went past the old 15 s (last: 51203808008). The checks
+     below stay as strict as they were, and the app has its own ceiling: it drops
+     a video that has not started within 20 s (START_MS in IntroSplash.tsx). */
+  await page.waitForSelector('[data-testid="intro-video"]', { timeout: 60000 });
   step('intro shows on launch', true);
   /* Record every value the counter actually shows. Polling alone can miss the
      100% that is on screen only during the 0.7 s fade (seen on the Windows

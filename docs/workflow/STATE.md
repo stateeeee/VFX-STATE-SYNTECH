@@ -29,6 +29,31 @@ lighting, frame cost and the platform traps, harness playbook, open items).
 
 ## Next step
 
+**SESSIONE 2026-12-23 — IL TEST DELL'APP DESKTOP NON CADE PIÙ A 15 s SUL MAC LENTO DI GITHUB. FATTO SUL BRANCH, NON SU `main`.**
+Operatore: *"il test dell'app desktop impacchettata non deve più fallire sul Mac di GitHub solo perché la macchina è lenta a far
+comparire l'intro … Alzare solo quel limite … Non togliere e non allentare i controlli che seguono … Conviene unire questa modifica al
+prossimo lavoro invece di pubblicarla da sola."* Orchestrazione: sessione principale, revisione Opus (`syn-reviewer`).
+- **Modifica:** una riga di `tools/verify/verify-desktop.cjs`: l'attesa di `intro-video` passa da 15 a 60 s, come `electron.launch`.
+  Filmato che avanza, LOADING 100%, durata 8-13 s: identici. L'app non è toccata.
+- **Misure (ultime 8 run sul Mac):** la pagina risponde dopo 7,6 · 9,7 · 10,9 · 11,2 · 11,5 · 12,3 · 14,2 s e una volta oltre 15 (run
+  51203808008; stesso commit verde nella 51203813452). Quando risponde il filmato è a ~0,1 s (6 run su 6 misurate): parte solo allora,
+  quindi la durata resta misurata giusta anche dopo un'attesa lunga. Le riaperture dell'app hanno margine (≤ 6,1 s su 30).
+- **Non è il Mac a essere più lento, è la prima apertura dell'app** (log di tutte le run; trovato in revisione, ricontrollato): a parità di
+  immagine del runner rispondeva in 1,2-6,1 s fino alla run 45 (bd5e3c7; 39 run, nessun timeout) e risponde in 7,6-14,2 s dalla run 47
+  (9028c72, Liquid Glass su nodi/Gemini/card), con 4 run su 24 oltre 15 s (53, 59, 60, 72). Build e lancio dell'app sullo stesso Mac:
+  tempi invariati. Su Linux la differenza non si riproduce (0,4-0,5 s prima e dopo): la causa, non ancora nota, va cercata su un Mac.
+- **Riprodotto in sandbox** (app impacchettata Linux, pagina bloccata apposta, script fuori dal repo): blocco di 17 s → test vecchio rosso
+  con lo stesso messaggio di GitHub, nuovo verde (`ended@9.13`, 10,0 s); app senza intro → rosso dopo 60 s.
+- **Limite che resta:** se il filmato non parte entro 20 s è l'APP a chiudere l'intro (`START_MS`, `give-up-no-start`) e il test fallisce
+  ancora (provato: blocco di 24 s). Sull'orologio del test cadono a ~22 s: il margine vero passa da 15 a ~22 s, non a 60. Se una run Mac
+  è rossa con `give-up-no-start` si rilancia il job: alzare ancora questo limite non serve. Rimedio possibile, NON fatto perché tocca
+  l'app: il watchdog di `IntroSplash.tsx` conti solo il tempo in cui la pagina risponde.
+- **Verifiche:** lint pulito, `verify-desktop.cjs` 40/40 in sandbox, revisione Opus **PASS** (corretto un commento); run "Desktop app" del
+  branch da confermare.
+- **Prossimo passo:** partire dal branch `claude/festive-babbage-n8ew18` (questa voce non è su `main`). Con il via dell'operatore, cercare
+  su un Mac di GitHub perché la prima apertura è passata da ~2,5 a ~12 s con 9028c72 (i branch `claude/**` provano senza pubblicare).
+  Poi unire tutto a `main` in una volta: ogni push su `main` fuori da `docs/` pubblica una build che tutte le app installate scaricano.
+
 **SESSIONE 2026-12-22 — EXPORT MP4 SENZA PERDITA VISIBILE (codificatore H.264 dell'app). FATTO.**
 Operatore: *"Quando uso l'app e importo un video, l'export perde molta qualità. Vorrei che fosse come in Premiere PRO, che importo un
 video e lo esporto senza che perda qualità … voglio che continui ad esportare in MP4, non in sequenze di PNG. Deve essere il più
