@@ -74,6 +74,8 @@ prossimo lavoro invece di pubblicarla da sola."* Orchestrazione: sessione princi
   Mappe identiche pixel per pixel prima e dopo (Chromium su Linux), 17 lenti come prima; lint e build puliti, revisione Opus **PASS**.
   I tempi `cpucanvas` qui sopra vengono dall'esperimento, non da questo codice: sul Mac vale la run "Desktop app" del commit. Il secondo
   blocco (`getContext('webgl2')`) resta: per toglierlo servono meno shader all'avvio.
+  **Efficacia NON confermata:** run 51405200031 verde (40/40 Mac e Windows), ma il Mac ha risposto dopo 15,3 s, lento come prima della
+  correzione (causa da distinguere). In corso: diagnosi temporanea rimessa sul branch (`tools/diag/`), sul codice vero e sull'app impacchettata.
 - **Prossimo passo:** partire dal branch `claude/festive-babbage-n8ew18` (questa voce non è su `main`) e unirlo a `main` col prossimo
   lavoro, non da solo: ogni push su `main` fuori da `docs/` pubblica una build che tutte le app installate scaricano.
 

@@ -1,0 +1,51 @@
+# TEMPORARY — why the app's first launch freezes for ~10 s on GitHub's Mac (tools/diag/).
+# Only on this branch, read-only, publishes nothing. Removed before main; see docs/workflow/STATE.md.
+name: Mac launch diagnostic
+
+on:
+  push:
+    branches: ["claude/festive-babbage-n8ew18"]
+    paths: ["tools/diag/**", ".github/workflows/diag-mac-launch.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: diag-mac-launch
+  cancel-in-progress: true
+
+jobs:
+  diag:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # Every job is a new machine: only its first launch is truly cold.
+        include:
+          - { name: fixed-first, plan: "base gpumaps:clear base:clear gpumaps:clear base:clear" }
+          - { name: old-first, plan: "gpumaps base:clear cpucanvas:clear base:clear cpucanvas:clear" }
+          - { name: fixed-native, plan: "base:sample base:clear" }
+          - { name: packed-fixed-first, packed: true, plan: "base gpumaps:clear base:clear gpumaps:clear base:clear" }
+          - { name: packed-native, packed: true, plan: "base:sample base:clear" }
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm install --no-save playwright-core@1.56.1
+      - run: npm run build && npm run desktop:bundle
+      - name: Package (no asar, so the probe can be added)
+        if: matrix.packed
+        run: npx electron-builder --mac --dir --arm64 --config.asar=false --publish never
+      - name: Launch and measure
+        run: |
+          APP=.
+          if [ -n "${{ matrix.packed }}" ]; then
+            B=$(ls -d release/mac*/*.app | head -1)
+            export SYNTECH_EXE="$PWD/$B/Contents/MacOS/VFX SYNTECH"; APP="$B/Contents/Resources/app"
+          fi
+          node --max-old-space-size=5000 tools/diag/launch.cjs "$APP" ${{ matrix.plan }}
