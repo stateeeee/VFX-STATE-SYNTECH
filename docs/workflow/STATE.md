@@ -72,12 +72,20 @@ prossimo lavoro invece di pubblicarla da sola."* Orchestrazione: sessione princi
     torna. I tempi sono della GPU virtuale di GitHub: su un Mac vero non è misurato.
 - **CORREZIONE FATTA sul branch (operatore: *"Fai la correzione"*):** `normalMap()` usa un canvas CPU (`willReadFrequently: true`).
   Mappe identiche pixel per pixel prima e dopo (Chromium su Linux), 17 lenti come prima; lint e build puliti, revisione Opus **PASS**.
-  I tempi `cpucanvas` qui sopra vengono dall'esperimento, non da questo codice: sul Mac vale la run "Desktop app" del commit. Il secondo
+  I tempi `cpucanvas` qui sopra vengono dall'esperimento, non da questo codice. Il secondo
   blocco (`getContext('webgl2')`) resta: per toglierlo servono meno shader all'avvio.
-  **Efficacia NON confermata:** run 51405200031 verde (40/40 Mac e Windows), ma il Mac ha risposto dopo 15,3 s, lento come prima della
-  correzione (causa da distinguere). In corso: diagnosi temporanea rimessa sul branch (`tools/diag/`), sul codice vero e sull'app impacchettata.
-- **Prossimo passo:** partire dal branch `claude/festive-babbage-n8ew18` (questa voce non è su `main`) e unirlo a `main` col prossimo
-  lavoro, non da solo: ogni push su `main` fuori da `docs/` pubblica una build che tutte le app installate scaricano.
+  **Da sola NON BASTA.** Con lo strumento (run 51408244948) il codice corretto risponde in 1,4-2,4 s e finisce l'intro a 11,4-12,8 s
+  (4 avvii su 4: 3 a cache svuotata, 1 su macchina nuova con l'app impacchettata). Ma nel test ufficiale, sempre su macchine nuove, fra
+  finestra e intro passano **15,3 · 2,4 · 19,5 s** (run 51405200031, 51412812097, 51412812083; prima della correzione, su 24 run, mediana 12,7 e 4 oltre 15): test
+  verdi 40/40, ma l'app rinuncia all'intro dopo 20 s (`START_MS`) e lì il test fallirebbe. Altri 5 Mac mai assegnati da GitHub.
+  **Che cosa blocchi gli avvii lenti rimasti non è misurato.** Ipotesi: `StatePet` parte con `requestIdleCallback(…, { timeout: 1500 })`,
+  proprio mentre il filmato sta per partire; senza l'attesa delle lenti il filmato parte solo 0,2-0,7 s prima di lei, e su un Mac lento
+  la perde (nelle 2 run lente il filmato era a 0,1-0,2 s alla risposta e nessun altro blocco è seguito). Rimedio da proporre
+  all'operatore e da misurare: creare la mascotte solo a intro finita (il suo blocco di 4-9 s si sposterebbe sulla Home, alla prima
+  apertura). Diagnosi tolta dal branch; si rivede con `git show b7d1716` (misure) e `git show 0d0d803` (test ripetuto).
+- **NON unire a `main` la sola correzione delle lenti** finché l'avvio lento non è risolto o l'operatore non decide altrimenti.
+- **Prossimo passo:** partire dal branch `claude/festive-babbage-n8ew18` (questa voce non è su `main`), far decidere all'operatore il rimedio per la mascotte e solo dopo
+  unirlo a `main` col prossimo lavoro, non da solo: ogni push su `main` fuori da `docs/` pubblica una build che tutte le app installate scaricano.
 
 **SESSIONE 2026-12-22 — EXPORT MP4 SENZA PERDITA VISIBILE (codificatore H.264 dell'app). FATTO.**
 Operatore: *"Quando uso l'app e importo un video, l'export perde molta qualità. Vorrei che fosse come in Premiere PRO, che importo un
