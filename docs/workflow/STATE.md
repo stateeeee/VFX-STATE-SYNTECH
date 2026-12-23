@@ -70,12 +70,12 @@ prossimo lavoro invece di pubblicarla da sola."* Orchestrazione: sessione princi
     `cpucanvas`, come prima del vetro, i primi secondi del filmato passano quindi prima che si veda qualcosa.
   - **Solo a cache vuote:** a bd5e3c7 la seconda apertura risponde in 0,8 s (una misura); svuotando le cache macOS dell'app l'attesa
     torna. I tempi sono della GPU virtuale di GitHub: su un Mac vero non è misurato.
-  - **Nessuna correzione fatta, ma ce n'è una piccola e provata:** rileggere le mappe da un canvas CPU (`willReadFrequently` in
-    `normalMap()`) riporta la fine dell'intro ai tempi di prima del vetro. La prova copiava i pixel su un secondo canvas: nella versione
-    vera va verificato che le mappe escano identiche. Il secondo blocco richiederebbe meno shader all'avvio.
+- **CORREZIONE FATTA sul branch (operatore: *"Fai la correzione"*):** `normalMap()` usa un canvas CPU (`willReadFrequently: true`).
+  Mappe identiche pixel per pixel prima e dopo (Chromium su Linux), 17 lenti come prima; lint e build puliti, revisione Opus **PASS**.
+  I tempi `cpucanvas` qui sopra vengono dall'esperimento, non da questo codice: sul Mac vale la run "Desktop app" del commit. Il secondo
+  blocco (`getContext('webgl2')`) resta: per toglierlo servono meno shader all'avvio.
 - **Prossimo passo:** partire dal branch `claude/festive-babbage-n8ew18` (questa voce non è su `main`) e unirlo a `main` col prossimo
-  lavoro, non da solo: ogni push su `main` fuori da `docs/` pubblica una build che tutte le app installate scaricano. Decisione
-  dell'operatore: fare la correzione di `normalMap()` (tocca l'app).
+  lavoro, non da solo: ogni push su `main` fuori da `docs/` pubblica una build che tutte le app installate scaricano.
 
 **SESSIONE 2026-12-22 — EXPORT MP4 SENZA PERDITA VISIBILE (codificatore H.264 dell'app). FATTO.**
 Operatore: *"Quando uso l'app e importo un video, l'export perde molta qualità. Vorrei che fosse come in Premiere PRO, che importo un

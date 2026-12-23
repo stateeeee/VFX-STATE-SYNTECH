@@ -43,7 +43,8 @@ function normalMap(doc: Document, width: number, height: number, radius: number,
   const canvas = doc.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
-  const ctx = canvas.getContext('2d');
+  // CPU canvas: read back from the GPU, toDataURL() waits for the Mac's first shader compile (seconds, before the intro)
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
   if (!ctx) return '';
   const image = ctx.createImageData(width, height);
   for (let y = 0; y < height; y++) {
