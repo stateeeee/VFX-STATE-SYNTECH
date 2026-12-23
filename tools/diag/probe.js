@@ -14,6 +14,8 @@
     if (t - last > 200) D.gaps.push([r(last), r(t - last)]);
     last = t;
   }, 20);
+  // the freeze still going on when the page is asked (the beat has not come back yet)
+  D.flush = () => { const t = now(); if (t - last > 200) { D.gaps.push([r(last), r(t - last)]); last = t; } };
 
   const where = () => (new Error().stack || '').split('\n').slice(3, 6)
     .map((s) => s.trim().replace(/^at /, '').replace(/https?:\/\/[^/]+/, '')).join(' < ');

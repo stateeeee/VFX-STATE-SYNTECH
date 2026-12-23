@@ -22,17 +22,10 @@ jobs:
       matrix:
         # Every job is a new machine: only its first launch is truly cold.
         include:
-          - { name: today-trace, plan: "base:trace base:clear+trace" }
-          - { name: today-native, plan: "base:sample base:clear" }
-          - { name: today-caches, plan: "base base base:clear base:purge base:clear+purge" }
-          - { name: before-caches, before: true, plan: "base base base:clear base:purge base:clear+purge" }
-          - { name: before-trace, before: true, plan: "base:trace base:clear" }
-          - { name: noglass, plan: "noglass base:clear noglass:clear base:clear noglass:clear" }
-          - { name: nofilter, plan: "nofilter base:clear nofilter:clear base:clear nofilter:clear" }
-          - { name: cpucanvas, plan: "cpucanvas base:clear cpucanvas:clear base:clear cpucanvas:clear" }
-          - { name: nomask, plan: "nomask base:clear nomask:clear base:clear nomask:clear" }
-          - { name: onelens, plan: "onelens nocards:clear onelens:clear nocards:clear base:clear" }
-          - { name: rest, plan: "norim nobevel:clear noblur:clear norim:clear base:clear" }
+          - { name: cpucanvas-first, plan: "cpucanvas base:clear cpucanvas:clear base:clear cpucanvas:clear" }
+          - { name: today-first, plan: "base cpucanvas:clear base:clear cpucanvas:clear base:clear" }
+          - { name: nofilter-first, plan: "nofilter cpucanvas:clear nofilter:clear base:clear nofilter:clear" }
+          - { name: before-first, before: true, plan: "base base:clear base:clear base:clear base:clear" }
     runs-on: macos-latest
     timeout-minutes: 15
     steps:

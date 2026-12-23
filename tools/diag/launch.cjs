@@ -28,7 +28,7 @@ const PLAN = process.argv.slice(3);
 const INDEX = path.join(APP, 'dist/index.html');
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'syn-diag-'));
 const MAC = process.platform === 'darwin';
-const WATCH_MS = Number(process.env.DIAG_WATCH_MS) || 5000; // after the page has answered
+const WATCH_UNTIL_MS = Number(process.env.DIAG_WATCH_MS) || 20000; // page time, the same for every variant
 const TRACE_S = Number(process.env.DIAG_TRACE_S) || 26;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const s1 = (ms) => (ms / 1000).toFixed(1);
@@ -241,18 +241,31 @@ async function launch(spec) {
     await page.waitForSelector('[data-testid="intro-video"]', { timeout: 120000 }).catch(() => {});
     const video = await page.evaluate(() => document.querySelector('[data-testid="intro-video"]')?.currentTime.toFixed(2) ?? 'gone');
     const answered = Date.now() - tLoad, cpu1 = cpuTimes();
-    await sleep(WATCH_MS);
+    // the same page time for every variant, then until 3 s without a freeze
+    let quiet = false;
+    for (let i = 0; i < 60 && !quiet; i++) {
+      await sleep(1000);
+      quiet = await page.evaluate((min) => {
+        const D = window.__diag, t = performance.now();
+        D.flush();
+        const end = Math.max(0, ...D.gaps.filter((g) => g[1] > 500).map((g) => g[0] + g[1]));
+        return t >= min && t - end >= 3000;
+      }, WATCH_UNTIL_MS);
+    }
     const d = await page.evaluate(() => {
+      window.__diag.flush();
       const lenses = [...document.querySelectorAll('.syn-glass-lens')];
       return {
-        ...window.__diag, mark: performance.getEntriesByName('diag:start')[0].startTime, now: performance.now(),
+        ...window.__diag, flush: undefined, mark: performance.getEntriesByName('diag:start')[0].startTime, now: performance.now(),
         end: document.documentElement.dataset.introEnd || '', lenses: lenses.length,
         refracting: lenses.filter((l) => getComputedStyle(l).backdropFilter !== 'none').length,
         maps: document.querySelectorAll('filter[id^="syn-glass-refraction"]').length,
       };
     });
+    // when the last freeze over half a second was over: the app is really usable from here on
+    const ready = Math.max(0, ...d.gaps.filter((g) => g[1] > 500).map((g) => g[0] + g[1]));
     const frozen = d.gaps.reduce((a, g) => a + g[1], 0);
-    console.log(`\nRESULT ${spec.padEnd(18)} page answers after ${s1(answered).padStart(5)} s (video at ${video}) · frozen ${s1(frozen).padStart(5)} s of ${s1(d.now)}, worst ${s1(Math.max(0, ...d.gaps.map((g) => g[1])))} s · launch→load ${s1(tLoad - t0)} s · ${d.lenses} lenses, ${d.refracting} refracting, ${d.maps} maps${d.cpuMaps ? ` (${d.cpuMaps} read on the CPU)` : ''}${d.end ? ` · intro ${d.end}` : ''}`);
+    console.log(`\nRESULT ${spec.padEnd(18)} page answers after ${s1(answered).padStart(5)} s (video at ${video}) · READY ${quiet ? `at ${s1(ready).padStart(5)} s` : 'not reached'} · frozen ${s1(frozen).padStart(5)} s of ${s1(d.now)}, worst ${s1(Math.max(0, ...d.gaps.map((g) => g[1])))} s · launch→load ${s1(tLoad - t0)} s · ${d.lenses} lenses, ${d.refracting} refracting, ${d.maps} maps${d.cpuMaps ? ` (${d.cpuMaps} read on the CPU)` : ''}${d.end ? ` · intro ${d.end}` : ''}`);
     if (prep.length) console.log(`  before it: ${prep.join(' · ')}`);
     console.log(`  freezes (start s + length s): ${d.gaps.map((g) => `${s1(g[0])}+${s1(g[1])}`).join('  ') || 'none'}`);
     console.log(`  video: ${d.media.map((m) => `${m[0]} ${s1(m[1])}`).join(' · ')} — ${d.paint.map((m) => `${m[0]} ${s1(m[1])}`).join(' · ')}`);
