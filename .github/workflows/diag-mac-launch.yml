@@ -1,0 +1,57 @@
+# TEMPORARY — why the app's first launch freezes for ~10 s on GitHub's Mac (tools/diag/).
+# Only on this branch, read-only, publishes nothing. Removed before main; see docs/workflow/STATE.md.
+name: Mac launch diagnostic
+
+on:
+  push:
+    branches: ["claude/festive-babbage-n8ew18"]
+    paths: ["tools/diag/**", ".github/workflows/diag-mac-launch.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: diag-mac-launch
+  cancel-in-progress: true
+
+jobs:
+  diag:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # Every job is a new machine: only its first launch is truly cold.
+        include:
+          - { name: today-trace, plan: "base:trace base:clear+trace" }
+          - { name: today-native, plan: "base:sample base:clear" }
+          - { name: today-caches, plan: "base base base:clear base:purge base:clear+purge" }
+          - { name: before-caches, before: true, plan: "base base base:clear base:purge base:clear+purge" }
+          - { name: before-trace, before: true, plan: "base:trace base:clear" }
+          - { name: noglass, plan: "noglass base:clear noglass:clear base:clear noglass:clear" }
+          - { name: nofilter, plan: "nofilter base:clear nofilter:clear base:clear nofilter:clear" }
+          - { name: cpucanvas, plan: "cpucanvas base:clear cpucanvas:clear base:clear cpucanvas:clear" }
+          - { name: nomask, plan: "nomask base:clear nomask:clear base:clear nomask:clear" }
+          - { name: onelens, plan: "onelens nocards:clear onelens:clear nocards:clear base:clear" }
+          - { name: rest, plan: "norim nobevel:clear noblur:clear norim:clear base:clear" }
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      # the commit right before the Liquid Glass
+      - uses: actions/checkout@v4
+        if: matrix.before
+        with:
+          ref: bd5e3c7f7ff97fe02e97c62a81034869e06f4f16
+          path: before
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm install --no-save playwright-core@1.56.1
+      - name: Build
+        run: |
+          if [ -d before ]; then ln -s ../node_modules before/node_modules; cd before; fi
+          npm run build && npm run desktop:bundle
+      - name: Launch and measure
+        run: node --max-old-space-size=5000 tools/diag/launch.cjs ${{ matrix.before && 'before' || '.' }} ${{ matrix.plan }}

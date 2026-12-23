@@ -55,6 +55,8 @@ prossimo lavoro invece di pubblicarla da sola."* Orchestrazione: sessione princi
 - **Prossimo passo:** partire dal branch `claude/festive-babbage-n8ew18` (questa voce non è su `main`). Con il via dell'operatore, cercare
   su un Mac di GitHub perché la prima apertura è passata da ~2,5 a ~12 s con 9028c72 (i branch `claude/**` provano senza pubblicare).
   Poi unire tutto a `main` in una volta: ogni push su `main` fuori da `docs/` pubblica una build che tutte le app installate scaricano.
+- **In corso (operatore: *"Cerca la causa"*):** diagnosi TEMPORANEA sul branch, `tools/diag/` + `.github/workflows/diag-mac-launch.yml`.
+  Da togliere prima di unire a `main`.
 
 **SESSIONE 2026-12-22 — EXPORT MP4 SENZA PERDITA VISIBILE (codificatore H.264 dell'app). FATTO.**
 Operatore: *"Quando uso l'app e importo un video, l'export perde molta qualità. Vorrei che fosse come in Premiere PRO, che importo un
