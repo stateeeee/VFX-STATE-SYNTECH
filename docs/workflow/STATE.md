@@ -72,8 +72,10 @@ permanenti, cosa può fare solo l'operatore. Qui restano le decisioni.
   mentre il rilevatore si avvia fa chiudere la pagina. Bokeh da solo nel Lab con una foto: 8 crash su 16 aperture, dopo la correzione 0
   su 23, e 0 su 64 con catene di due effetti. Blob Reveal aveva lo stesso difetto con il modello FAST salvato. Prova:
   `ONLY=detector verify-fixes-group-b.cjs`, che non dipende dalla fortuna.
-- **Prossimo passo:** `main`, con le build di GitHub su Mac e Windows verdi. Poi l'operatore incolla la chiave della firma e, quando
-  decide di uscire, segue "Rendere privato il codice" in `DESKTOP.md`.
+- **Su `main` dal 24 dicembre (90af520); Release v0.16.0 pubblicata, build 88, non ancora firmata.** Tutti i controlli di GitHub verdi.
+  Il Mac è passato al terzo tentativo: nei primi due GitHub non aveva una macchina libera ("not acquired by Runner"), non era un errore.
+- **Prossimo passo, dell'operatore:** incollare la chiave della firma (`DESKTOP.md`, "La firma"), poi una build nuova su `main` esce firmata.
+  Provare il Lab su un computer con scheda video vera. Quando decide di uscire: "Rendere privato il codice" in `DESKTOP.md`.
 
 **SESSIONE 2026-12-23 — IL TEST DELL'APP DESKTOP NON CADE PIÙ A 15 s SUL MAC LENTO DI GITHUB. FATTO SUL BRANCH, NON SU `main`.**
 Operatore: *"il test dell'app desktop impacchettata non deve più fallire sul Mac di GitHub solo perché la macchina è lenta a far

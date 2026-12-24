@@ -169,7 +169,7 @@ Chi ha già copiato il repo quando era pubblico tiene la sua copia: per quella v
 ### Consegna
 
 - Mandare **i primi tre file** dell'elenco: non si sa se il prof ha Windows o Mac.
-- Pesano circa 100 MB (Windows) e 220 MB (Mac, perché contiene entrambe le
+- Pesano circa 145 MB (Windows) e 265 MB (Mac, perché contiene entrambe le
   architetture): serve WeTransfer/Drive/chiavetta, non un allegato email.
 - Prima di consegnare: scarica i file e **aprili tu** su un Mac e, se puoi, su un
   PC Windows. È la prova che conta.
