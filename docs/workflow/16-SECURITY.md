@@ -70,7 +70,7 @@ Stato: ✅ corretto e provato · ◐ corretto in parte · ⏸ aspetta l'operator
 | DESK-07 | M | Un aggiornamento con la pagina rotta non veniva riconosciuto; un errore di un attimo invece lo scartava per sempre | ✅ l'aggiornamento deve dimostrare di funzionare |
 | DESK-08 | M | I riquadri degli effetti potevano navigare fuori dall'app | ✅ bloccato |
 | DESK-09 | M | Se la pagina andava in crash (memoria, driver video) la finestra restava nera senza una parola | ✅ dice cosa è successo e riapre |
-| DESK-10 | M | 16 falle note nelle librerie (tra cui il server di sviluppo di Vite) e librerie mai usate | ✅ `npm audit` 0 |
+| DESK-10 | M | 16 falle note nelle librerie (tra cui il server di sviluppo di Vite) e librerie mai usate | ✅ nessuna falla nota in ciò che si distribuisce; 6 avvisi medi restano negli strumenti che impacchettano l'app (`minimatch`), che leggono solo file nostri |
 | DESK-11 | M | GitHub Actions con permesso di scrittura per tutti i passaggi, richiamate per etichetta (un'etichetta si può spostare) | ✅ permesso minimo, commit fissi |
 | DESK-12 | B | Al primo avvio partiva da solo un download da Google (dizionario ortografico) | ✅ spento |
 | DESK-13 | B | A ogni push la Release veniva cancellata e rifatta: per qualche istante nessun aggiornamento era disponibile | ✅ si rinnova sul posto |

@@ -303,6 +303,9 @@ in `dist-desktop/server.cjs`, sigilla `dist/` in `dist-desktop/dist/` e scrive
   lo crea con `zip -y` nativo di macOS, che preserva i symlink dei framework —
   senza, la firma si rompe. Il workflow lo scompatta con `ditto` (come il Finder),
   fa `codesign --verify --deep --strict` e testa **quell'**app.
+- **`overrides` in `package.json`: mai `minimatch`.** Il 24 dicembre 2026 una versione forzata per spegnere un avviso di
+  `npm audit` ha rotto in silenzio l'unione delle due metà del Mac (Intel e Apple): `app.asar` vuoto, app che non si apre.
+  L'ha fermata `verify-sealed.cjs` sul ramo di prova. L'avviso riguarda solo gli strumenti che impacchettano.
 - **Windows `portable`.** Un file unico, nessuna installazione — è ciò che serve
   a un prof. Il prezzo è qualche secondo in più a ogni avvio (si scompatta). Ogni avvio usa una cartella
   temporanea sua (`unpackDirName`), cancellata alla chiusura; dopo un crash o un calo di corrente può restare

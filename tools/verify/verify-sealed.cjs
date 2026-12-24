@@ -79,7 +79,9 @@ function readAsar(file) {
   const asar = readAsar(path.join(resources, 'app.asar'));
   const names = [...asar.files.keys()];
   const ours = names.filter((n) => /\.(html|js|mjs|css)$/.test(n) && !/(^|\/)vendor\//.test(n));
-  step('no page, script or style sheet of ours in the clear', !ours.length && names.includes('dist-desktop/dist/app.bin'), ours.slice(0, 5).join());
+  const missing = ['dist-desktop/dist/app.bin', 'dist-desktop/server.cjs', 'package.json'].filter((n) => !names.includes(n));
+  if (missing.length) throw new Error(`the package holds ${names.length} files and not ${missing.join(', ')} (a Mac app is two halves put together: see "overrides" in docs/workflow/DESKTOP.md)`);
+  step('no page, script or style sheet of ours in the clear', !ours.length, ours.slice(0, 5).join());
   step('no source maps', !names.some((n) => n.endsWith('.map')));
   const main = asar.read('dist-desktop/main.cjs').toString('utf8');
   const code = main + asar.read('dist-desktop/server.cjs').toString('utf8');

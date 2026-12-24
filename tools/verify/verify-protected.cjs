@@ -25,6 +25,7 @@ const args = Object.fromEntries(process.argv.slice(2).map((a) => a.replace(/^--/
 const ALL = ['blob_tracker', 'analog', 'blob_reveal', 'bokeh', 'anamorphic_lab', 'invisible', 'time_machine', 'quadtree', 'pointcloud', 'painting'];
 const IDS = args.only ? args.only.split(',') : ALL;
 const [W, H, FRAMES] = [320, 180, 4];
+const MORE = 8; // how many more times an effect is drawn when the two sides differ
 /* left at its default: its simulation goes on from where the live view was, so not even the original repeats itself */
 const SKIP = ['fx-liquid'];
 
@@ -185,15 +186,25 @@ async function one(browser, base, side, id) {
       try {
         const a = await one(browser, base, 'a', id);
         const b = await one(browser, base, 'b', id);
-        check(!b.errors.length, `${id}: no page errors`, b.errors.join(' | ').slice(0, 300));
-        const different = (x, y) => x.runs.map((r, v) => String(r.hashes) !== String(y.runs[v].hashes) || r.controls !== y.runs[v].controls);
-        const differs = different(a, b);
-        const alone = differs.includes(true) ? different(a, await one(browser, base, 'a', id)) : []; // does the original repeat itself?
+        /* The person detector (MediaPipe) does not always give the same answer twice: some controls have three or four
+           possible pictures, original included. So where the two sides differ both are drawn again, and one picture that
+           is the same on both sides, byte for byte, is still required: broken code never gives one. */
+        const key = (r) => `${r.hashes} ${r.controls}`;
+        const seen = a.runs.map((r, v) => [new Set([key(r)]), new Set([key(b.runs[v])])]);
+        const open = () => seen.some(([x, y]) => ![...x].some((k) => y.has(k)));
+        let more = 0;
+        const detector = /vision_bundle/.test(fs.readFileSync(path.join(ROOT, 'public/effects', id, 'index.html'), 'utf8'));
+        for (; detector && open() && more < MORE; more++) {
+          const again = await Promise.all(['a', 'b'].map((side) => one(browser, base, side, id)));
+          b.errors.push(...again[1].errors);
+          again.forEach((o, n) => o.runs.forEach((r, v) => seen[v][n].add(key(r))));
+        }
         a.runs.forEach((r, v) => {
-          const name = `${id}: ${v ? `random controls ${v}` : 'default controls'}`;
-          if (differs[v] && alone[v] && v) return console.log(`SKIP  ${name}: with these controls the original does not repeat itself either`);
-          check(!differs[v], `${name}: ${FRAMES} identical pictures (contrast ${r.spread})`, `${r.hashes} | ${b.runs[v].hashes}`);
+          const [x, y] = seen[v];
+          const twice = x.size + y.size > 2 ? `, ${x.size} different ones in ${more + 1} draws of the original` : '';
+          check([...x].some((k) => y.has(k)), `${id}: ${v ? `random controls ${v}` : 'default controls'}: ${FRAMES} identical pictures (contrast ${r.spread}${twice})`, `${r.hashes} | ${b.runs[v].hashes}`);
         });
+        check(!b.errors.length, `${id}: no page errors`, b.errors.join(' | ').slice(0, 300));
         check(a.runs.some((r) => r.spread > 40), `${id}: the pictures are not empty`);
         if (args.times) console.log(`      ${id} ${((Date.now() - t0) / 1000).toFixed(1)} s`);
       } catch (e) {
