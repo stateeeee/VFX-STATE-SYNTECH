@@ -141,7 +141,7 @@ test('presets: per owner, validated names, atomic file', async () => {
 });
 
 test('jobs: owners cannot see, wait on or cancel each other\'s jobs', async () => {
-  const jm = new JobManager(10, 2);
+  const jm = new JobManager(10, () => 2);
   const v = jm.start('alice', 'render_video', async (signal) => {
     await new Promise((r, j) => { const t = setTimeout(r, 200); signal.addEventListener('abort', () => { clearTimeout(t); j(new Error('stop')); }); });
     return { ok: true };
@@ -159,7 +159,7 @@ test('jobs: owners cannot see, wait on or cancel each other\'s jobs', async () =
 });
 
 test('jobs: one owner\'s finished jobs never evict another owner\'s history', async () => {
-  const jm = new JobManager(2, 10);
+  const jm = new JobManager(2, () => 10);
   const mine = jm.start('owner', 'keep', async () => 1);
   await jm.wait('owner', mine.id, 1000);
   for (let i = 0; i < 5; i++) { const g = jm.start('guest', `g${i}`, async () => i); await jm.wait('guest', g.id, 1000); }

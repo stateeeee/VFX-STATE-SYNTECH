@@ -3,7 +3,8 @@
  * ONE engine job, sequential: per variant the chain is loaded and one preview frame is taken at the same time of the
  * same input (same framing), so the user compares looks, not moments. A video's frame is rendered the way the MP4 renders
  * it (Lab mode, warmed up on the frames just before `time`: runner.js previewPair). Each preview is returned as an image and, when
- * `save`, written as a small JPEG (<stem>_variant-<label>.jpg) the user can open. Previews never carry a watermark.
+ * `save`, written as a small JPEG (<stem>_variant-<label>.jpg) the user can open. For a code with the watermark option the
+ * frames of a VIDEO carry the watermark, as in preview_frame and render_image: a clean frame per call would bypass it.
  */
 import * as z from 'zod';
 import type { CallToolResult, McpServer } from '@modelcontextprotocol/server';
@@ -12,7 +13,7 @@ import type { SavedOutput } from '../media/store.js';
 import { slug } from '../security/paths.js';
 import type { ToolCtx } from '../server.js';
 import {
-  WRITES, activityReport, musicSkip, chainSchema, framingArgs, framingLabel, imageBlock, inputSchema, interactive, paramsReport, parseFraming,
+  WRITES, activityReport, musicSkip, allowance, chainSchema, framingArgs, framingLabel, imageBlock, inputSchema, interactive, paramsReport, parseFraming,
   oneLine, presetName, publicOutput, quoteName, resolveChain, safe, type FramingArgs,
 } from './common.js';
 import { MAX_AUDIO_SECONDS } from '../media/store.js';
@@ -62,18 +63,19 @@ export function registerVariantTools(server: McpServer, ctx: ToolCtx): void {
     const maxSide = args.max_side ?? 640;
     /* a video is previewed as the MP4 renders it, audio-reactive to its own soundtrack when that is short enough to decode */
     const audio = media.kind === 'video' && musicSkip(media) === null;
+    const watermark = media.kind === 'video' && (await allowance(ctx)).limits.watermark === true;
     const out = await deps.engine.run(async (job) => {
       const url = job.input(media);
       const res: { report: NodeReport[]; pv: PreviewResult; saved: SavedOutput | null }[] = [];
       for (const [i, chain] of chains.entries()) {
         const report = await job.load(chain);
-        const pv = await job.preview({ input: url, kind: media.kind, time, maxSide, frame, audio, audioMaxSeconds: MAX_AUDIO_SECONDS });
+        const pv = await job.preview({ input: url, kind: media.kind, time, maxSide, frame, watermark, audio, audioMaxSeconds: MAX_AUDIO_SECONDS });
         let saved: SavedOutput | null = null;
         if (save) {
           const b64 = /^data:image\/jpeg;base64,(.+)$/.exec(pv.dataUrl)?.[1];
           if (!b64) throw new Error('the preview could not be encoded');
           const file = await job.tempFile(Buffer.from(b64, 'base64'));
-          saved = await deps.media.saveOutput(ctx.owner, variantBase(media.name, labels[i]!), 'jpg', file);
+          saved = await deps.media.saveOutput(ctx.owner, variantBase(media.name, labels[i]!), 'jpg', file, { preview: true });
         }
         res.push({ report, pv, saved });
       }

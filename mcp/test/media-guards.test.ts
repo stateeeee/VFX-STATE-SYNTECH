@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { describeMedia } from '../src/media/store.js';
+import { MAX_PICTURE_PIXELS, MAX_PICTURE_SIDE, describeMedia } from '../src/media/store.js';
 import { PathDenied, resolveFolder, resolveInputPath } from '../src/security/paths.js';
 import { sniffBytes } from '../src/media/sniff.js';
 
@@ -55,6 +55,44 @@ test('images: unreadable size is refused', async () => {
   await refused(put(Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(100, 7)]), 'png'), /could not read the image size/);
   await refused(put(Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x00]), Buffer.alloc(40)]), 'jpg'), /could not read the image size/);
   await refused(put(Buffer.concat([box('ftyp', Buffer.from('avif'), be32(0), Buffer.from('avif')), Buffer.alloc(20)]), 'avif'), /could not read the image size/);
+});
+
+test('a GIF counts for its first frame when that is larger than the screen it declares', async () => {
+  const frame = (w: number, h: number, left = 0) => { const b = Buffer.alloc(11); b[0] = 0x2c; b.writeUInt16LE(left, 1); b.writeUInt16LE(w, 5); b.writeUInt16LE(h, 7); return b; };
+  const head = (w: number, h: number) => { const b = gif(w, h).subarray(0, 13); b[10] = 0x80; return Buffer.concat([b, Buffer.alloc(6)]); }; /* with a colour table */
+  const comment = Buffer.concat([Buffer.from([0x21, 0xfe, 5]), Buffer.from('hello'), Buffer.from([0])]);
+  await refused(put(Buffer.concat([head(16, 16), comment, frame(12000, 12000), Buffer.alloc(20)]), 'gif'), /This image is 12000×12000; the limit/);
+  await refused(put(Buffer.concat([head(16, 16), frame(4000, 100, 5000), Buffer.alloc(20)]), 'gif'), /This image is 9000×100/);
+  const ok = await describe(put(Buffer.concat([head(320, 240), comment, frame(100, 100, 10), Buffer.alloc(20)]), 'gif'));
+  assert.deepEqual([ok.width, ok.height], [320, 240]);
+  /* endless comments before the first picture: not readable, refused */
+  await refused(put(Buffer.concat([head(16, 16), Buffer.alloc(200_000, Buffer.from([0x21, 0xfe, 1, 65, 0]))]), 'gif'), /could not read the image size/);
+});
+
+test('videos obey the same picture limits as photos (MP4 and WebM)', async () => {
+  const mp4 = (w: number, h: number) => {
+    const entry = Buffer.concat([Buffer.alloc(6), be16(1), Buffer.alloc(16), be16(w), be16(h), Buffer.alloc(50)]);
+    const stsd = box('stsd', be32(0), be32(1), box('avc1', entry));
+    const trak = box('trak', box('mdia', box('hdlr', be32(0), be32(0), Buffer.from('vide'), Buffer.alloc(12)), box('minf', box('stbl', stsd))));
+    return Buffer.concat([box('ftyp', Buffer.from('isom'), be32(0), Buffer.from('isom')), box('moov', trak)]);
+  };
+  const el = (id: string, ...p: Buffer[]) => { const b = Buffer.concat(p); return Buffer.concat([Buffer.from(id, 'hex'), Buffer.from([0x40 | (b.length >> 8), b.length & 0xff]), b]); };
+  const webm = (w: number, h: number, dw = w, dh = h) => Buffer.concat([el('1a45dfa3', el('4282', Buffer.from('webm'))),
+    el('18538067', el('1654ae6b', el('ae', el('d7', Buffer.from([1])), el('83', Buffer.from([1])), el('e0', el('b0', be16(w)), el('ba', be16(h)), el('54b0', be16(dw)), el('54ba', be16(dh))))))]);
+  const limit = /This video is \d+×\d+; the limit is 8192 px per side \/ 50 megapixels/;
+  for (const make of [mp4, webm]) {
+    await refused(put(make(8192, 8192), 'mp4'), limit);
+    await refused(put(make(9000, 1000), 'mp4'), limit);
+    const ok = await describe(put(make(7680, 4320), 'mp4')); /* 8K is fine */
+    assert.deepEqual([ok.width, ok.height], [7680, 4320]);
+  }
+  await refused(put(webm(640, 360, 16000, 9000), 'webm'), limit); /* small pixels, shown huge: that is the size the page gets */
+});
+
+test('the page that renders has the same picture limits as the server', () => {
+  const runner = fs.readFileSync(new URL('../runner/runner.js', import.meta.url), 'utf8');
+  assert.equal(Number(/var MAX_SIDE = (\d+);/.exec(runner)?.[1]), MAX_PICTURE_SIDE);
+  assert.equal(Number(/var MAX_PIXELS = (\d+);/.exec(runner)?.[1]), MAX_PICTURE_PIXELS);
 });
 
 test('garbage and zero-size boxes never hang or crash', async () => {
@@ -137,7 +175,7 @@ test('an H.265 (HEVC) video is refused with the iPhone hint', async () => {
   }
 });
 
-test('audio longer than 15 minutes is refused; unknown + huge is refused', async () => {
+test('audio longer than 15 minutes is refused, and so is a file whose sound cannot be found', async () => {
   /* WAV header declaring 2 h of 16 kHz mono 16-bit, with only a few bytes of data present */
   const wav = (secs: number) => {
     const b = Buffer.alloc(64); b.write('RIFF'); b.writeUInt32LE(56, 4); b.write('WAVEfmt ', 8); b.writeUInt32LE(16, 16);
@@ -153,15 +191,16 @@ test('audio longer than 15 minutes is refused; unknown + huge is refused', async
   fs.writeFileSync(ok, wav(30)); fs.truncateSync(ok, 44 + 30 * 32000);
   const m = await describe(ok);
   assert.ok(Math.abs(m.duration! - 30) < 1);
-  /* unknown duration and > 50 MB (an Ogg with no readable header) */
-  const big = path.join(tmp, 'big.ogg');
-  fs.writeFileSync(big, Buffer.concat([Buffer.from('OggS'), Buffer.alloc(100)]));
-  fs.truncateSync(big, 51 * 1024 * 1024);
-  await refused(big, /audio longer than 15 minutes/);
+  /* an Ogg with nothing readable inside, small or large: it used to pass up to 50 MB */
+  const none = path.join(tmp, 'none.ogg');
+  fs.writeFileSync(none, Buffer.concat([Buffer.from('OggS'), Buffer.alloc(100)]));
+  await refused(none, /no sound could be read/);
+  fs.truncateSync(none, 51 * 1024 * 1024);
+  await refused(none, /no sound could be read/);
 });
 
-test('a 3-hour Opus file (tiny on disk) is refused', { skip: !ff }, async () => {
-  const f = gen(['-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=mono', '-t', '10800', '-c:a', 'libopus', '-b:a', '6k'], 'ogg');
+test('a 16-minute Opus file (tiny on disk) is refused', { skip: !ff }, async () => {
+  const f = gen(['-f', 'lavfi', '-i', 'anullsrc=r=8000:cl=mono', '-t', '960', '-c:a', 'libopus', '-b:a', '6k', '-frame_duration', '60', '-compression_level', '0'], 'ogg');
   if (!f) return;
   await refused(f, /audio longer than 15 minutes/);
 });

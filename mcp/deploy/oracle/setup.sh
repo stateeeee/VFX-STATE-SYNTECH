@@ -72,12 +72,14 @@ echo "architettura della VM: $(uname -m)"
 
 say "5/7 Password del proprietario"
 run $SUDO install -d -m 700 "$ETC_DIR"
+PASS_LINE="gia' presente (per rivederla: sudo cat $ETC_DIR/owner-passphrase)"
 if [ "$DRY_RUN" = 1 ]; then
   echo "[dry-run] genero $ETC_DIR/owner-passphrase se manca"
 elif ! $SUDO test -s "$ETC_DIR/owner-passphrase"; then
   # 0644 dentro una cartella 0700 di root: il container (utente non-root) la legge, gli altri utenti della VM no
   openssl rand -base64 24 | $SUDO tee "$ETC_DIR/owner-passphrase" >/dev/null
   $SUDO chmod 644 "$ETC_DIR/owner-passphrase"
+  PASS_LINE="$($SUDO cat "$ETC_DIR/owner-passphrase")"   # mostrata solo adesso, non a ogni rilancio
   echo "Creata una nuova password."
 fi
 
@@ -100,7 +102,7 @@ else
 
 FATTO.
   Indirizzo del server:   https://mcp.vfx-syntech.duckdns.org/mcp
-  Password proprietario:  $($SUDO cat "$ETC_DIR/owner-passphrase")
+  Password proprietario:  $PASS_LINE
   (salvata in $ETC_DIR/owner-passphrase, leggibile solo da root; per rivederla: sudo cat $ETC_DIR/owner-passphrase)
 
 Prossimo passo: DuckDNS (vedi la guida) e poi il test.

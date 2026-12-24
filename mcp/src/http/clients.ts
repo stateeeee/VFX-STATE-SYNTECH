@@ -54,6 +54,21 @@ export function validateRedirectUri(raw: unknown): string {
   return raw;
 }
 
+const LOOPBACK_URI = /^http:\/\/(127\.0\.0\.1|\[::1\]|localhost)(?::\d{1,5})?((?:[/?].*)?)$/i;
+
+/** Is the redirect_uri of a sign-in request one of those the app registered? Compared character by character, with the
+ *  one exception RFC 8252 §7.3 asks for: a program on the user's own computer listens on a port it gets at that
+ *  moment, so on a loopback address (and only there) the PORT may differ from the registered one. Claude Code depends
+ *  on it: it registers http://localhost/callback and comes back on http://localhost:<port>/callback. */
+export function redirectAllowed(requested: string, registered: readonly string[]): boolean {
+  try { validateRedirectUri(requested); } catch { return false; }
+  if (registered.includes(requested)) return true;
+  const want = LOOPBACK_URI.exec(requested);
+  return !!want && registered.some((r) => {
+    const have = LOOPBACK_URI.exec(r);
+    return !!have && have[1]!.toLowerCase() === want[1]!.toLowerCase() && (have[2] || '/') === (want[2] || '/');
+  });
+}
 
 export function validateClientName(raw: unknown): string | undefined {
   if (raw === undefined || raw === null || raw === '') return undefined;
@@ -206,20 +221,22 @@ export function makeCimdFetcher(resolve?: Resolver): CimdFetcher {
   });
 }
 
-interface CacheEntry { at: number; ok?: ClientMetadataIn; err?: string }
+interface CacheEntry { at: number; ok?: ClientMetadataIn; err?: string; /** a good copy whose address did not answer: not asked again before this */ retry?: number }
 
 /** Resolves https client_ids to validated metadata, with a bounded 1 h cache (5 min for failures). */
 export class CimdResolver {
   private cache = new Map<string, CacheEntry>();
   private inflight = new Map<string, Promise<ClientMetadataIn>>();
 
-  constructor(private fetcher: CimdFetcher, private ttlMs = 3_600_000, private errTtlMs = 300_000, private max = 500) {}
+  /** `ttlMs`: how long a document is good; `errTtlMs`: how long a failure is remembered for an app never seen; `staleMs`: how
+   *  long the last good copy still serves when its address does not answer (asked again every `retryMs`). */
+  constructor(private fetcher: CimdFetcher, private ttlMs = 3_600_000, private errTtlMs = 30_000, private max = 500, private staleMs = 24 * 3_600_000, private retryMs = 60_000) {}
 
   async resolve(clientId: string): Promise<ClientMetadataIn> {
     const url = checkCimdUrl(clientId);
     const hit = this.cache.get(clientId);
     const t = Date.now();
-    if (hit && t - hit.at < (hit.ok ? this.ttlMs : this.errTtlMs)) {
+    if (hit && (t - hit.at < (hit.ok ? this.ttlMs : this.errTtlMs) || t < (hit.retry ?? 0))) {
       if (hit.ok) return hit.ok;
       throw new ClientError('invalid_client', hit.err ?? 'client metadata unavailable');
     }
@@ -227,7 +244,13 @@ export class CimdResolver {
     if (running) return running;
     const p = (async () => {
       try {
-        const txt = await this.fetcher(url);
+        let txt: string;
+        try { txt = await this.fetcher(url); } catch (e) {
+          /* its address does not answer: the last good copy goes on (a document that arrives and is wrong does not) */
+          if (!hit?.ok || Date.now() - hit.at > this.staleMs) throw e;
+          this.put(clientId, { ...hit, retry: Date.now() + this.retryMs });
+          return hit.ok;
+        }
         let doc: unknown;
         try { doc = JSON.parse(txt); } catch { throw new ClientError('invalid_client_metadata', 'client metadata is not valid JSON'); }
         if (!doc || typeof doc !== 'object' || (doc as Record<string, unknown>).client_id !== clientId) {

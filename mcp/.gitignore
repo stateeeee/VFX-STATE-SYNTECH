@@ -7,3 +7,8 @@ build/
 /effects/
 *.mcpb
 *.log
+# the packaged copies of the licences
+/LICENSE
+/THIRD_PARTY_NOTICES.txt
+# the launcher, while it updates
+.old-*/

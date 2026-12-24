@@ -1,14 +1,18 @@
 /* VFX SYNTECH MCP — persistent OAuth state + the server secret.
  *
  * <dataDir>/oauth.json (0600, written atomically: temp file with O_EXCL + rename, writes serialized):
- *   clients   registered public clients (DCR), capped at MAX_CLIENTS, least-recently-used evicted
+ *   clients   registered public clients (DCR), at most MAX_CLIENTS. One that never completed a sign-in is forgotten after
+ *             24 h and is the first to go; one with a live session never is (a new registration is refused instead)
  *   invites   personal access codes (invites) — ONLY their SHA-256 is stored; the code itself is printed once by the admin CLI
- *   families  refresh-token families — ONLY SHA-256 of the current token and of the rotated-out ones (reuse detection)
+ *   families  sessions (refresh-token families) — ONLY SHA-256 of the current token and of the one before it
  * Access tokens and authorization codes live in memory only (short-lived; a restart simply makes clients refresh).
  *
- * The admin CLI (`vfx-syntech-mcp invite …`) edits the same file from another process. Every mutation therefore
- * re-reads the file when its mtime/size changed since we last saw it, and `refresh()` (throttled to one stat per
+ * The admin CLI (`vfx-syntech-mcp invite …`) edits the same file from another process. Every mutation therefore holds
+ * oauth.json.lock and re-reads the file when it changed since we last saw it, and `refresh()` (throttled to one stat per
  * second) picks up a revoked invite in a running server without a restart.
+ *
+ * The codes exist only as hashes, so this file cannot be made again: when it cannot be read or is damaged the server does
+ * not start, and a server that is already running keeps what it has in memory. Only "no such file" is a first start.
  *
  * Server secret (HMAC key for CSRF tokens and signed download URLs): env VFX_SYNTECH_SECRET (≥ 32 chars), else
  * <dataDir>/secret, generated once (32 random bytes, 0600, O_EXCL).
@@ -18,11 +22,16 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { constants as FS } from 'node:fs';
+import { log } from '../log.js';
 
 export const MAX_CLIENTS = 1000;
 export const MAX_INVITES = 1000;
 export const MAX_FAMILIES = 20_000;
 const MAX_PREV = 50;
+/** an app that registered and never completed a sign-in is forgotten after this */
+export const NEW_APP_TTL_MS = 24 * 3_600_000;
+/** a lock this old was left by a process that died */
+const LOCK_STALE_MS = 10_000;
 
 export interface ClientRec {
   client_id: string;
@@ -30,6 +39,8 @@ export interface ClientRec {
   redirect_uris: string[];
   created: number;
   lastUsed: number;
+  /** somebody completed a sign-in with it */
+  signedIn?: boolean;
 }
 
 export interface InviteRec {
@@ -39,8 +50,9 @@ export interface InviteRec {
   label?: string;
   created: number;
   expires: number;
-  /** how many authorizations the code allows (multi-use until expiry, capped) */
+  /** how many sessions (connected apps) the code can have open at the same time: one more closes the longest unused */
   maxUses: number;
+  /** sign-ins made so far (a statistic, not a limit) */
   uses: number;
   revoked?: boolean;
   /** optional per-code limits. Absent = unlimited (the default access code of a paying customer). */
@@ -58,7 +70,7 @@ function nat(v: unknown, def: number, min: number, max: number): number {
 /** Optional limits stay absent unless valid; bad values are dropped. Watermark is opt-in. */
 function sanitizeInvite(v: InviteRec): InviteRec {
   const { videos: _v, maxSeconds: _m, ...rest } = v;
-  const out: InviteRec = { ...rest, videosUsed: nat(v.videosUsed, 0, 0, 1_000_000), watermark: v.watermark === true };
+  const out: InviteRec = { ...rest, maxUses: nat(v.maxUses, 20, 1, 1000), uses: nat(v.uses, 0, 0, 1e9), videosUsed: nat(v.videosUsed, 0, 0, 1_000_000), watermark: v.watermark === true };
   if (typeof v.videos === 'number' && nat(v.videos, -1, 0, 1000) >= 0) out.videos = v.videos;
   if (typeof v.maxSeconds === 'number' && nat(v.maxSeconds, -1, 1, 3600) >= 1) out.maxSeconds = v.maxSeconds;
   return out;
@@ -75,47 +87,62 @@ export interface FamilyRec {
   current: string;
   /** expiry (ms) of the live refresh token */
   expires: number;
-  /** sha256 hex of rotated-out refresh tokens: presenting one again revokes the family */
+  /** the token replaced by the current one and when: accepted for one more minute (a lost reply, two processes of one app) */
+  last?: { hash: string; at: number };
+  /** sha256 hex of rotated-out tokens that do not carry this server's signature (made before 0.2.0, or before a change of
+   *  secret): presenting one again revokes the family. Signed ones are recognised without a list (oauth.ts). */
   prev: string[];
   /** owner families: tag of the passphrase they were granted under (a new passphrase revokes them) */
   tag?: string;
 }
 
-interface FileShape {
+export interface StoreData {
   version: 1;
   clients: Record<string, ClientRec>;
   invites: Record<string, InviteRec>;
   families: Record<string, FamilyRec>;
 }
 
-function empty(): FileShape {
+function empty(): StoreData {
   return { version: 1, clients: Object.create(null), invites: Object.create(null), families: Object.create(null) };
 }
 
-function sanitize(raw: unknown): FileShape {
+/** The file's content, entry by entry; null when it is not ours to understand (damaged, or made by another version). */
+function parse(text: string): StoreData | null {
+  let raw: unknown;
+  try { raw = JSON.parse(text); } catch { return null; }
+  if (!raw || typeof raw !== 'object' || (raw as StoreData).version !== 1) return null;
   const out = empty();
-  if (!raw || typeof raw !== 'object' || (raw as FileShape).version !== 1) return out;
-  const r = raw as FileShape;
+  const r = raw as StoreData;
   for (const [k, v] of Object.entries(r.clients ?? {})) {
-    if (v && typeof v.client_id === 'string' && v.client_id === k && Array.isArray(v.redirect_uris)) out.clients[k] = v;
+    if (v && typeof v.client_id === 'string' && v.client_id === k && Array.isArray(v.redirect_uris)) {
+      out.clients[k] = { ...v, created: nat(v.created, 0, 0, 1e15), lastUsed: nat(v.lastUsed, 0, 0, 1e15) };
+      if (v.signedIn !== true && v.lastUsed > v.created) out.clients[k]!.signedIn = true; /* written before the field existed */
+    }
   }
   for (const [k, v] of Object.entries(r.invites ?? {})) {
     if (v && typeof v.hash === 'string' && v.id === k && typeof v.expires === 'number') out.invites[k] = sanitizeInvite(v);
   }
   for (const [k, v] of Object.entries(r.families ?? {})) {
-    if (v && typeof v.current === 'string' && v.id === k && typeof v.sub === 'string') out.families[k] = { ...v, prev: Array.isArray(v.prev) ? v.prev : [] };
+    if (!v || typeof v.current !== 'string' || v.id !== k || typeof v.sub !== 'string') continue;
+    const { last, ...rest } = v;
+    out.families[k] = { ...rest, prev: Array.isArray(v.prev) ? v.prev : [], ...(last && typeof last.hash === 'string' && typeof last.at === 'number' ? { last } : {}) };
   }
   return out;
 }
 
 export class OAuthStore {
   readonly file: string;
-  private data: FileShape = empty();
+  private data: StoreData = empty();
   private seen = '';
   private lock: Promise<unknown> = Promise.resolve();
   private lastCheck = 0;
-  /** refresh-token hash → family id + whether it is the live token */
-  private index = new Map<string, { fam: string; live: boolean }>();
+  private loaded = false;
+  /** the file is there but cannot be read: changes stay in memory, nothing is written over it */
+  private hold = false;
+  private trouble = '';
+  /** refresh-token hash → session, for tokens that do not carry this server's signature */
+  private index = new Map<string, string>();
 
   constructor(dataDir: string) {
     this.file = path.join(dataDir, 'oauth.json');
@@ -130,24 +157,53 @@ export class OAuthStore {
 
   private reindex(): void {
     this.index.clear();
-    for (const f of Object.values(this.data.families)) {
-      this.index.set(f.current, { fam: f.id, live: true });
-      for (const p of f.prev) this.index.set(p, { fam: f.id, live: false });
-    }
+    for (const f of Object.values(this.data.families)) for (const h of [f.current, ...(f.last ? [f.last.hash] : []), ...f.prev]) this.index.set(h, f.id);
+  }
+
+  /** The file is not as it should be: at the start that is an error, on a running server a line in the log (once). */
+  private problem(what: string, start: string): void {
+    if (!this.loaded) throw new Error(`${this.file} ${what}. It holds the access codes and the sessions. ${start}`);
+    if (this.trouble !== what) log.error(`${path.basename(this.file)} ${what}; the server goes on with the codes and sessions it has in memory`);
+    this.trouble = what;
   }
 
   async load(): Promise<void> {
     const s = this.stamp();
-    let txt = '';
-    try { txt = await fsp.readFile(this.file, 'utf8'); } catch { /* first run */ }
-    let parsed: unknown = null;
-    try { parsed = txt ? JSON.parse(txt) : null; } catch {
-      /* a corrupt store must not silently drop invites/families: keep a copy for the operator, start clean */
-      await fsp.copyFile(this.file, `${this.file}.corrupt-${Date.now()}`).catch(() => {});
+    let text: string;
+    try { text = await fsp.readFile(this.file, 'utf8'); } catch (e) {
+      const code = (e as NodeJS.ErrnoException).code ?? 'unknown error';
+      if (code === 'ENOENT') {
+        if (this.loaded && this.seen !== 'missing') this.problem('is gone', '');
+        this.hold = false;
+        this.seen = 'missing';
+        this.loaded = true;
+        return;
+      }
+      this.problem(`cannot be read (${code})`, 'Give the user that runs the server the right to read and write it, then start again.');
+      this.hold = true; /* `seen` stays as it was: every look tries again */
+      return;
     }
-    this.data = sanitize(parsed);
+    const data = parse(text);
+    if (!data) {
+      this.problem('is damaged or was written by another version', 'Put back a good copy of it. To start without any code or session, move it away.');
+      await fsp.copyFile(this.file, `${this.file}.corrupt-${Date.now()}`).catch(() => {});
+      this.hold = false;
+      this.seen = s; /* the next change writes a good file again; what was in this one is in the copy */
+      return;
+    }
+    this.data = data;
     this.seen = s;
+    this.loaded = true;
+    this.hold = false;
+    this.trouble = '';
     this.reindex();
+  }
+
+  /** one thing at a time in this process, in the order asked */
+  private inTurn<T>(run: () => Promise<T>): Promise<T> {
+    const p = this.lock.then(run, run);
+    this.lock = p.catch(() => {});
+    return p;
   }
 
   /** Re-reads the file if another process (the admin CLI) changed it. Throttled to one stat per second. */
@@ -155,35 +211,58 @@ export class OAuthStore {
     const t = Date.now();
     if (!force && t - this.lastCheck < 1000) return;
     this.lastCheck = t;
-    if (this.stamp() !== this.seen) await this.load();
+    if (this.stamp() !== this.seen) await this.inTurn(async () => { if (this.stamp() !== this.seen) await this.load(); });
   }
 
   private async write(): Promise<void> {
-    const dir = path.dirname(this.file);
-    await fsp.mkdir(dir, { recursive: true, mode: 0o700 });
     const tmp = `${this.file}.${crypto.randomBytes(6).toString('hex')}.tmp`;
-    const fh = await fsp.open(tmp, FS.O_CREAT | FS.O_EXCL | FS.O_WRONLY | (FS.O_NOFOLLOW ?? 0), 0o600);
     try {
-      await fh.writeFile(JSON.stringify(this.data));
-      await fh.sync();
-    } finally { await fh.close(); }
-    await fsp.rename(tmp, this.file);
+      const fh = await fsp.open(tmp, FS.O_CREAT | FS.O_EXCL | FS.O_WRONLY | (FS.O_NOFOLLOW ?? 0), 0o600);
+      try {
+        await fh.writeFile(JSON.stringify(this.data));
+        await fh.sync();
+      } finally { await fh.close(); }
+      await fsp.rename(tmp, this.file);
+    } catch (e) {
+      await fsp.rm(tmp, { force: true }).catch(() => {});
+      this.seen = 'not written'; /* memory is ahead of the file: read it again before anything else */
+      throw e;
+    }
     this.seen = this.stamp();
   }
 
+  /** Holds oauth.json.lock (O_EXCL) while `fn` runs: the server and the admin CLI never overwrite each other's change. */
+  private async withLock<T>(fn: () => Promise<T>): Promise<T> {
+    const lock = `${this.file}.lock`, mine = crypto.randomUUID();
+    await fsp.mkdir(path.dirname(lock), { recursive: true, mode: 0o700 });
+    for (let held = '', since = 0; ;) {
+      try {
+        const fh = await fsp.open(lock, FS.O_CREAT | FS.O_EXCL | FS.O_WRONLY | (FS.O_NOFOLLOW ?? 0), 0o600);
+        try { await fh.writeFile(mine); } catch (e) { await fsp.rm(lock, { force: true }).catch(() => {}); throw e; } finally { await fh.close(); }
+        break;
+      } catch (e) { if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e; }
+      const st = await fsp.lstat(lock).catch(() => null);
+      if (!st) continue;
+      const id = `${st.ino}:${st.mtimeMs}`, t = performance.now();
+      if (id !== held) { held = id; since = t; }
+      if (Date.now() - st.mtimeMs > LOCK_STALE_MS || t - since > LOCK_STALE_MS) await fsp.rm(lock, { force: true });
+      else await new Promise((r) => setTimeout(r, 5 + Math.random() * 20));
+    }
+    try { return await fn(); } finally {
+      if (await fsp.readFile(lock, 'utf8').catch(() => '') === mine) await fsp.rm(lock, { force: true }).catch(() => {});
+    }
+  }
+
   /** Serialized read-modify-write. `fn` mutates the in-memory data; the file is re-read first if it changed. */
-  mutate<T>(fn: (d: FileShape) => T): Promise<T> {
-    const run = async () => {
+  mutate<T>(fn: (d: StoreData) => T): Promise<T> {
+    return this.inTurn(() => this.withLock(async () => {
       if (this.stamp() !== this.seen) await this.load();
       const out = fn(this.data);
       this.prune();
-      await this.write();
+      if (!this.hold) await this.write();
       this.reindex();
       return out;
-    };
-    const p = this.lock.then(run, run);
-    this.lock = p.catch(() => {});
-    return p;
+    }));
   }
 
   private prune(): void {
@@ -191,17 +270,35 @@ export class OAuthStore {
     const d = this.data;
     for (const [k, f] of Object.entries(d.families)) if (f.expires < t) delete d.families[k];
     for (const [k, i] of Object.entries(d.invites)) if (i.expires + 30 * 86_400_000 < t) delete d.invites[k];
-    const clients = Object.values(d.clients);
-    if (clients.length > MAX_CLIENTS) {
-      clients.sort((a, b) => a.lastUsed - b.lastUsed);
-      for (const c of clients.slice(0, clients.length - MAX_CLIENTS)) delete d.clients[c.client_id];
-    }
     const fams = Object.values(d.families);
     if (fams.length > MAX_FAMILIES) {
-      fams.sort((a, b) => a.created - b.created);
+      fams.sort((a, b) => a.expires - b.expires); /* the longest without a renewal */
       for (const f of fams.slice(0, fams.length - MAX_FAMILIES)) delete d.families[f.id];
     }
     for (const f of Object.values(d.families)) if (f.prev.length > MAX_PREV) f.prev = f.prev.slice(-MAX_PREV);
+    this.pruneClients(MAX_CLIENTS);
+  }
+
+  /** Forgets the apps that registered a day ago and never signed in; above `max`, the others that are not in use: first
+   *  those that never signed in (anybody can register any number of them), then the longest unused. */
+  private pruneClients(max: number): void {
+    const d = this.data, t = Date.now(), all = Object.values(d.clients);
+    const old = (c: ClientRec) => !c.signedIn && c.created + NEW_APP_TTL_MS < t;
+    if (all.length <= max && !all.some(old)) return;
+    const inUse = new Set(Object.values(d.families).map((f) => f.clientId));
+    const free = all.filter((c) => !inUse.has(c.client_id)).sort((a, b) => Number(!!a.signedIn) - Number(!!b.signedIn) || a.lastUsed - b.lastUsed);
+    let over = all.length - max;
+    for (const c of free) if (over > 0 || old(c)) { delete d.clients[c.client_id]; over--; }
+  }
+
+  /** Registers an app; false when there is no room because every app known here has a live session. */
+  addClient(c: ClientRec): Promise<boolean> {
+    return this.mutate((d) => {
+      this.pruneClients(MAX_CLIENTS - 1);
+      if (Object.keys(d.clients).length >= MAX_CLIENTS) return false;
+      d.clients[c.client_id] = c;
+      return true;
+    });
   }
 
   /* ---- reads (in-memory; call refresh() first where freshness matters) ---- */
@@ -220,7 +317,8 @@ export class OAuthStore {
     return Object.prototype.hasOwnProperty.call(this.data.families, id) ? this.data.families[id] : undefined;
   }
 
-  byRefreshHash(hash: string): { fam: string; live: boolean } | undefined {
+  /** the session a refresh token belongs to, by the token's hash */
+  sessionByHash(hash: string): string | undefined {
     return this.index.get(hash);
   }
 

@@ -13,7 +13,7 @@ import type { ChainNode, CheckResult, ImageStats, NodeReport, ProbeResult } from
 import type { ToolCtx } from '../server.js';
 import {
   AUDIO_INPUT_TOO_LONG, READ_ONLY, allowance, budgetRefusal, chainArgs, fmtSec, framingArgs, imageBlock, inputSchema, interactive, lengthRefusal, limitsJson,
-  musicSkip, paramsReport, parseFraming, plannedSize, quoteName, resolveChain, round, safe, windowErrors, type Allowance, type FramingArgs,
+  musicSkip, paramsReport, parseFraming, plannedSize, quoteName, resolveChain, round, safe, soundRefusal, spaceRefusal, estimatedBytes, windowErrors, type Allowance, type FramingArgs,
 } from './common.js';
 import { MAX_AUDIO_SECONDS } from '../media/store.js';
 import { loudestStart, type Analysis } from './inspect.js';
@@ -212,7 +212,7 @@ export function registerCheckTools(server: McpServer, ctx: ToolCtx): void {
       const aurl = audio ? job.input(audio) : undefined;
       const probe: ProbeResult = await job.probe({ input: url, kind: media.kind });
       /* the video's own soundtrack is decoded (analysis, the effects' audio) only when it is short enough (musicSkip) */
-      const ownAudio = media.kind === 'video' && musicSkip(media, probe.duration) === null;
+      const ownAudio = media.kind === 'video' && musicSkip(media) === null;
       /* the moment: the loudest section of the music that will drive the effects (audio_input, else the soundtrack) */
       let time: number | null = args.time ?? null;
       if (time === null) {
@@ -246,6 +246,8 @@ export function registerCheckTools(server: McpServer, ctx: ToolCtx): void {
     const refusals: { finding: string; fix: string }[] = [];
     if (audioTooLong) refusals.push({ finding: AUDIO_INPUT_TOO_LONG, fix: 'Give a song (or a clip) of 15 min or less as audio_input.' });
     const appFix = 'Trim it first, or use the VFX SYNTECH app on your computer for full-length renders.';
+    const oddSound = soundRefusal(media, probe.duration);
+    if (oddSound) refusals.push(oddSound);
     if (isVideo) {
       if (lengthRefusal(probe.duration, a)) refusals.push({ finding: `This video is ${probe.duration.toFixed(1)} s; this server renders at most ${fmtSec(a.maxSeconds)} s per video${a.ownerLimited ? ' for your account' : ''}.`, fix: appFix });
     } else if (seconds > a.maxSeconds) {
@@ -253,6 +255,9 @@ export function registerCheckTools(server: McpServer, ctx: ToolCtx): void {
     }
     const budget = budgetRefusal(deps.cfg.limits.jobTimeoutMs, frames, planned, chain.length);
     if (budget) refusals.push({ finding: budget.split(' — ')[0]! + ' — too long for this server.', fix: 'Trim it (or use fewer effects), or render it in the VFX SYNTECH app on your computer.' });
+
+    const space = await spaceRefusal(deps.media, ctx.owner, planned, frames, quality);
+    if (space) refusals.push(space);
 
     const full = check.full;
     const estimated = full ? Math.max(1, Math.ceil((full.frameMs * frames * 1.15) / 60000)) : undefined;
@@ -268,6 +273,7 @@ export function registerCheckTools(server: McpServer, ctx: ToolCtx): void {
         width: full?.width ?? planned.w, height: full?.height ?? planned.h, fps: round(fps, 3), frames,
         duration_source: round(durationSource), duration_output: round(durationOutput),
         same_length: Math.abs(durationOutput - durationSource) <= 1 / fps + 1e-3,
+        estimated_mb: Math.max(1, Math.round(estimatedBytes(planned, frames, quality) / 1e6)),
         audio: audioOut, quality, aspect: args.aspect ?? 'original', ...(frame ? { fit: frame.fit } : {}),
         ...(a.limits.watermark ? { watermark: true } : {}),
       },
@@ -283,7 +289,7 @@ export function registerCheckTools(server: McpServer, ctx: ToolCtx): void {
       checked: {
         time: check.time, source: check.stats.source, output: check.stats.output, mean_abs_diff: check.stats.mean_abs_diff,
         ...(check.stats.changed_pct !== undefined ? { changed_pct: check.stats.changed_pct } : {}),
-        ...(isVideo && !musicSkip(media, probe.duration) ? {} : isVideo ? { audio_note: 'the soundtrack is too long to decode here: the effects were checked without their audio reaction (the MP4 has it)' } : {}),
+        ...(isVideo && !musicSkip(media) ? {} : isVideo ? { audio_note: 'the soundtrack is too long to decode here: the effects were checked without their audio reaction (the MP4 has it)' } : {}),
       },
       params: paramsReport(report),
       limits: limitsJson(a),

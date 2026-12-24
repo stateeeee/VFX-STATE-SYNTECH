@@ -7,7 +7,7 @@
  *   vfx-syntech-mcp doctor     checks the setup (effects found, browser starts, WebCodecs) and exits
  */
 import { serveStdio } from '@modelcontextprotocol/server/stdio';
-import { loadConfig, type Config } from './config.js';
+import { loadConfig, rendersFor, type Config } from './config.js';
 import { RenderEngine, cleanTmp } from './engine/engine.js';
 import { JobManager } from './engine/jobs.js';
 import { log, publicMessage } from './log.js';
@@ -46,7 +46,7 @@ async function main(): Promise<void> {
 
   await cleanTmp(cfg);
   const engine = new RenderEngine(cfg);
-  const jobs = new JobManager(cfg.limits.maxJobsKept);
+  const jobs = new JobManager(cfg.limits.maxJobsKept, rendersFor(cfg));
   const presets = new PresetStore(cfg.dataDir);
 
   let closeHttp: (() => Promise<void>) | null = null;

@@ -1,6 +1,6 @@
 {
   "name": "vfx-syntech-mcp",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "dependencies": {
@@ -12,6 +12,9 @@
     "@types/node": "22.19.1",
     "tsx": "4.21.0",
     "typescript": "5.8.3"
+  },
+  "overrides": {
+    "esbuild": "0.28.2"
   },
   "description": "MCP server for VFX SYNTECH: drive the ten real audio/video-reactive effects from Claude, ChatGPT, Gemini and any MCP client",
   "author": "State",

@@ -1,12 +1,14 @@
 #!/usr/bin/env node
-/* VFX SYNTECH MCP — builds the Claude Desktop extension (.mcpb).
+/* VFX SYNTECH MCP — builds the Claude Desktop extension (.mcpb). For the owner's own computers: customers get only the
+ * address of the remote server (README.md), nothing that runs on their machine.
  *
  *   node scripts/pack.mjs            stage + pack  ->  build/vfx-syntech-<version>.mcpb
  *   node scripts/pack.mjs --stage    stage only    ->  build/mcpb/   (no packing)
  *   node scripts/pack.mjs --no-build skip `npm run build` (use the existing dist/)
  *
  * The stage (build/mcpb/) is a self-contained folder: compiled server, headless runner, catalog, skills, production
- * node_modules, the app's public/effects (as ./effects), manifest.json and the icon. Nothing is downloaded at the
+ * node_modules, the app's public/effects (as ./effects), the licences, manifest.json and the icon. Our own code in it is
+ * protected (scripts/protect.mjs), on the copy. Nothing is downloaded at the
  * user's first start. Packing uses `npx @anthropic-ai/mcpb pack`; if that is not available the script prints how to
  * pack by hand (an .mcpb is a plain zip with manifest.json at its root).
  *
@@ -16,6 +18,10 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { protectCopies } from './protect.mjs';
+
+/** raised by hand, after a look at what changed: it runs on the machine that builds the extension */
+const MCPB = '@anthropic-ai/mcpb@2.1.2';
 
 const mcpDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const repoDir = path.resolve(mcpDir, '..');
@@ -55,6 +61,8 @@ copy(path.join(mcpDir, 'package-lock.json'), path.join(stage, 'package-lock.json
 for (const f of ['README.md', 'SECURITY.md']) if (fs.existsSync(path.join(mcpDir, f))) copy(path.join(mcpDir, f), path.join(stage, f));
 log('copying the effects (public/effects)');
 copy(effectsSrc, path.join(stage, 'effects'));
+for (const f of ['LICENSE', 'THIRD_PARTY_NOTICES.txt']) copy(path.join(repoDir, f), path.join(stage, f));
+await protectCopies(['dist', 'runner', 'bin', 'effects'].map((d) => path.join(stage, d)));
 
 // 3. manifest (version follows package.json) + icon
 const manifest = JSON.parse(fs.readFileSync(path.join(mcpDir, 'mcpb', 'manifest.json'), 'utf8'));
@@ -92,13 +100,13 @@ if (args.has('--stage')) process.exit(0);
 const outFile = path.join(buildDir, `vfx-syntech-${pkg.version}.mcpb`);
 fs.rmSync(outFile, { force: true });
 try {
-  run('npx', ['-y', '@anthropic-ai/mcpb', 'pack', stage, outFile], mcpDir);
+  run('npx', ['-y', MCPB, 'pack', stage, outFile], mcpDir);
   log(`done: ${outFile} (${(fs.statSync(outFile).size / 1048576).toFixed(1)} MB)`);
   log('Double-click the file (or drag it into Claude Desktop > Settings > Extensions) to install.');
 } catch (e) {
   log(`packing failed: ${e.message}`);
   log('The stage in build/mcpb/ is complete. Pack it by hand with either:');
-  log(`  npx -y @anthropic-ai/mcpb pack "${stage}" "${outFile}"`);
+  log(`  npx -y ${MCPB} pack "${stage}" "${outFile}"`);
   log(`  (cd "${stage}" && zip -r -X "${outFile}" .)     # an .mcpb is a zip with manifest.json at the root`);
   process.exit(2);
 }

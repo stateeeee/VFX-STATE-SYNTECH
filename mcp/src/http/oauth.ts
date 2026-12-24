@@ -8,16 +8,21 @@
  * invite codes, refresh tokens → SHA-256 in oauth.json; access tokens, codes → SHA-256 keys in memory.
  * Subjects: "owner" (passphrase) or "guest:<inviteId>" (one per invite). A guest's tokens die with its invite
  * (revoked or expired); every owner session dies when the passphrase changes (families carry a passphrase tag).
+ *
+ * Refresh tokens: r1.<session>.<random>.<signature>. A token is good only if its hash is the session's current one; the
+ * signature tells, without any list of old tokens, that one which is NOT current was really issued here — somebody holds a
+ * copy, so the session is closed. The one before the current is accepted for a minute and gets the same answer again.
+ * A code has `maxUses` sessions open at the same time; one more closes the one that has not been renewed for longest.
  */
 import crypto from 'node:crypto';
 import type http from 'node:http';
 import { OAuthError, OAuthErrorCode, type AuthInfo, type OAuthTokenVerifier } from '@modelcontextprotocol/server';
 import type { Config } from '../config.js';
 import { log } from '../log.js';
-import { ClientError, type CimdResolver, validateClientMetadata, validateRedirectUri } from './clients.js';
+import { ClientError, type CimdResolver, redirectAllowed, validateClientMetadata } from './clients.js';
 import { consentPage, errorPage } from './pages.js';
 import { FailureGate } from './ratelimit.js';
-import type { FamilyRec, OAuthStore } from './store.js';
+import type { FamilyRec, InviteRec, OAuthStore } from './store.js';
 import { HttpError, hmac, newNonce, noStore, randomId, readBody, readForm, safeEqual, sendHtml, sendJson, sha256hex, uniqueParams } from './util.js';
 
 export const SCOPE = 'vfx:render';
@@ -25,6 +30,9 @@ export const SCOPE = 'vfx:render';
 export const SCOPES = [SCOPE, 'offline_access'];
 export const ACCESS_TTL_S = 3600;
 export const REFRESH_TTL_MS = 30 * 86_400_000;
+/** how long the refresh token just replaced still gets the answer its first use got */
+export const REFRESH_GRACE_MS = 60_000;
+const REFRESH_RE = /^r1\.([A-Za-z0-9_-]{16})\.([A-Za-z0-9_-]{43})\.([A-Za-z0-9_-]{43})$/;
 const CODE_TTL_MS = 60_000;
 const PENDING_TTL_MS = 10 * 60_000;
 const MAX_PENDING = 10_000;
@@ -48,6 +56,7 @@ export async function hashOwnerPassphrase(pass: string | undefined, secret: Buff
   if (typeof pass !== 'string' || [...pass].length < 16) {
     throw new Error('VFX_SYNTECH_OWNER_PASSPHRASE must be set (at least 16 characters) to run the HTTP server');
   }
+  if (INVITE_RE.test(pass)) throw new Error('VFX_SYNTECH_OWNER_PASSPHRASE looks like a customer access code (syni_…): choose another one');
   const salt = crypto.randomBytes(16);
   const hash = await scrypt(pass, salt);
   // The tag stored in every owner token family must not be a fast oracle for the passphrase: whoever copies the data
@@ -88,16 +97,25 @@ interface CodeRec {
 
 interface AccessRec { sub: string; clientId: string; scope: string; resource: string; expires: number; family: string }
 
+/** the answer to a renewal; kept (in memory only) for REFRESH_GRACE_MS in case the app did not receive it */
+interface Renewal { from: string; until: number; access: string; accessExpires: number; refresh: string; scope: string }
+
+/** what a sign-in form's secret turned out to be: a subject, or a right code that is no longer valid */
+interface SignIn { sub?: string; ended?: string }
+
 export interface ResolvedClient { clientId: string; name: string; redirectUris: string[]; verified: boolean }
 
 export class AuthServer {
   readonly issuer: string;
-  private readonly rotating = new Set<string>();
   readonly resource: string;
   readonly resourceMetadataUrl: string;
   private pending = new Map<string, Pending>();
   private codes = new Map<string, CodeRec>();
   private access = new Map<string, AccessRec>();
+  /** session → the renewal under way (the next one waits for it) */
+  private renewing = new Map<string, Promise<unknown>>();
+  /** session → its last renewal */
+  private renewed = new Map<string, Renewal>();
   private gate = new FailureGate();
   private inflightIp = new Set<string>();
   private inflightPid = new Set<string>();
@@ -124,6 +142,7 @@ export class AuthServer {
     /* used codes are kept a while past expiry so a late replay still triggers revocation */
     for (const [k, c] of this.codes) if (c.expires + 10 * 60_000 < t) this.codes.delete(k);
     for (const [k, a] of this.access) if (a.expires < t) this.access.delete(k);
+    for (const [k, r] of this.renewed) if (r.until < t) this.renewed.delete(k);
   }
 
   /* ---------------- metadata ---------------- */
@@ -177,6 +196,7 @@ export class AuthServer {
 
   /** Drops every in-memory access token of a family (the persistent family is deleted by the caller). */
   private dropAccess(family: string): void {
+    this.renewed.delete(family);
     for (const [k, a] of this.access) if (a.family === family) this.access.delete(k);
   }
 
@@ -220,7 +240,7 @@ export class AuthServer {
     if (!/^[A-Za-z0-9_-]{16,64}$/.test(clientId)) throw new ClientError('invalid_client', 'unknown client');
     await this.store.refresh();
     const c = this.store.client(clientId);
-    if (!c) throw new ClientError('invalid_client', 'unknown client');
+    if (!c) throw new ClientError('invalid_client', 'This app is not registered here (any more). In your AI app, remove the VFX SYNTECH connector and add it again.');
     return { clientId, name: c.client_name ?? 'Unnamed app', redirectUris: c.redirect_uris, verified: false };
   }
 
@@ -242,9 +262,11 @@ export class AuthServer {
     }
     const now = Date.now();
     const client_id = randomId(24);
-    await this.store.mutate((d) => {
-      d.clients[client_id] = { client_id, client_name: meta.client_name, redirect_uris: meta.redirect_uris, created: now, lastUsed: now };
-    });
+    if (!await this.store.addClient({ client_id, client_name: meta.client_name, redirect_uris: meta.redirect_uris, created: now, lastUsed: now })) {
+      log.warn('oauth: no room for another app (every one known here is in use)');
+      sendJson(res, 503, { error: 'temporarily_unavailable', error_description: 'no more apps can register right now; try again later' }, { 'Retry-After': '3600' });
+      return;
+    }
     log.info('oauth client registered', { client: client_id.slice(0, 8) });
     sendJson(res, 201, {
       client_id,
@@ -337,10 +359,8 @@ export class AuthServer {
       return;
     }
     const redirectUri = q.get('redirect_uri') ?? '';
-    let okRedirect = false;
-    try { okRedirect = !!redirectUri && validateRedirectUri(redirectUri) === redirectUri && client.redirectUris.includes(redirectUri); } catch { okRedirect = false; }
-    if (!okRedirect) {
-      this.errorHtml(res, 400, 'Invalid redirect', 'The redirect_uri does not exactly match one registered by this application.');
+    if (!redirectAllowed(redirectUri, client.redirectUris)) {
+      this.errorHtml(res, 400, 'Invalid redirect', 'The redirect_uri does not match one registered by this application.');
       return;
     }
     const state = q.get('state');
@@ -385,7 +405,7 @@ export class AuthServer {
       this.errorHtml(res, 403, 'Forbidden', 'This form can only be submitted from this site.');
       return;
     }
-    const verdict = this.gate.check(ip);
+    const verdict = this.gate.check(ip, true); /* what is typed is not known yet: only this address's own failures */
     if (!verdict.ok) {
       res.setHeader('Retry-After', String(verdict.retryAfter));
       this.errorHtml(res, 429, 'Too many attempts', `Too many failed attempts. Try again in ${Math.ceil(verdict.retryAfter / 60)} minute(s).`);
@@ -411,38 +431,45 @@ export class AuthServer {
       return;
     }
     if (f.get('action') !== 'allow') { this.errorHtml(res, 400, 'Invalid request', 'Unknown action.'); return; }
-    const secretIn = f.get('secret') ?? '';
-    /* one verification in flight per IP and per pending request, two (scrypt) in the whole process: a parallel burst
-       cannot test many guesses before the counters notice, nor starve the thread pool */
+    const typed = f.get('secret') ?? '';
+    const isCode = INVITE_RE.test(typed.trim()); /* looks like an access code: no passphrase guess (see FailureGate) */
+    const secretIn = isCode ? typed.trim() : typed; /* a code copied from an e-mail brings a blank or a line end with it */
+    /* one verification in flight per IP and per pending request, two passphrases (scrypt) in the whole process: a parallel
+       burst cannot test many guesses before the counters notice, nor starve the thread pool */
     const busy = (retry: string, text: string) => {
       res.setHeader('Retry-After', retry);
       this.errorHtml(res, 429, 'Too many attempts', text);
     };
-    const again = this.gate.check(ip);
+    const again = this.gate.check(ip, isCode);
     if (!again.ok) { busy(String(again.retryAfter), 'Too many failed attempts. Try again later.'); return; }
     if (this.inflightIp.has(ip) || this.inflightPid.has(pid)) {
-      this.gate.fail(ip); /* parallel guessing counts as failed attempts */
+      this.gate.fail(ip, isCode); /* parallel guessing counts as failed attempts */
       busy('2', 'Another sign-in attempt is still being checked. Wait a moment and try once.');
       return;
     }
-    if (this.inflightAll >= MAX_CONCURRENT_VERIFY) { busy('2', 'The server is busy checking other sign-ins. Retry in a moment.'); return; }
+    if (!isCode && this.inflightAll >= MAX_CONCURRENT_VERIFY) { busy('2', 'The server is busy checking other sign-ins. Retry in a moment.'); return; }
     /* the attempt is counted BEFORE it is evaluated and taken back only on success */
-    this.gate.fail(ip);
+    this.gate.fail(ip, isCode);
     p.attempts++;
-    this.inflightIp.add(ip); this.inflightPid.add(pid); this.inflightAll++;
-    let sub: string | null;
-    try { sub = await this.checkSecret(secretIn); } finally {
-      this.inflightIp.delete(ip); this.inflightPid.delete(pid); this.inflightAll--;
+    this.inflightIp.add(ip); this.inflightPid.add(pid);
+    if (!isCode) this.inflightAll++;
+    let who: SignIn;
+    try { who = isCode ? await this.checkCode(secretIn) : await this.checkPassphrase(secretIn); } finally {
+      this.inflightIp.delete(ip); this.inflightPid.delete(pid);
+      if (!isCode) this.inflightAll--;
     }
-    if (sub) { this.gate.unfail(ip); this.gate.success(ip); p.attempts--; }
+    const { sub, ended } = who;
+    if (sub || ended) this.gate.unfail(ip, isCode); /* the right secret: not a guess, even when it is no longer valid */
+    if (sub) p.attempts--;
+    if (sub === 'owner') this.gate.success(ip); /* a customer's sign-in does not wipe wrong passphrases typed from here */
     if (!sub) {
-      log.warn('oauth consent: wrong passphrase or invite', { ip, attempts: p.attempts });
+      if (!ended) log.warn('oauth consent: wrong passphrase or invite', { ip, attempts: p.attempts });
       if (p.attempts >= MAX_ATTEMPTS_PER_PENDING) {
         this.pending.delete(pid);
         this.errorHtml(res, 401, 'Too many attempts', 'Too many wrong attempts for this request. Start again from your app.');
         return;
       }
-      this.showConsent(res, pid, p, cookie, 401, 'Wrong passphrase or access code.');
+      this.showConsent(res, pid, p, cookie, 401, ended ?? 'Wrong passphrase or access code.');
       return;
     }
     this.pending.delete(pid);
@@ -452,35 +479,29 @@ export class AuthServer {
       sub, expires: Date.now() + CODE_TTL_MS, used: false,
     });
     if (!p.clientId.startsWith('https://')) {
-      await this.store.mutate((d) => { const c = d.clients[p.clientId]; if (c) c.lastUsed = Date.now(); }).catch(() => {});
+      await this.store.mutate((d) => { const c = d.clients[p.clientId]; if (c) { c.lastUsed = Date.now(); c.signedIn = true; } }).catch(() => {});
     }
     log.info('oauth authorization granted', { sub: sub === 'owner' ? 'owner' : 'guest' });
     this.redirectTo(res, p.redirectUri, { code, state: p.state }, 303);
   }
 
-  /** Owner passphrase (scrypt, constant time) or a live invite code (SHA-256, constant time). Returns the subject. */
-  private async checkSecret(input: string): Promise<string | null> {
-    if (!input || input.length > 512) { await scrypt('x'.repeat(16), this.owner.salt); return null; }
-    const h = await scrypt(input, this.owner.salt);
-    const ownerOk = crypto.timingSafeEqual(h, this.owner.hash);
-    if (ownerOk) return 'owner';
-    if (!INVITE_RE.test(input)) return null;
+  /** The owner's passphrase (scrypt, constant time). */
+  private async checkPassphrase(input: string): Promise<SignIn> {
+    const readable = input.length > 0 && input.length <= 512;
+    const h = await scrypt(readable ? input : 'x'.repeat(16), this.owner.salt);
+    return crypto.timingSafeEqual(h, this.owner.hash) && readable ? { sub: 'owner' } : {};
+  }
+
+  /** A personal access code (random: its SHA-256 is enough). Whoever types the right one is told when it is over. */
+  private async checkCode(input: string): Promise<SignIn> {
     await this.store.refresh(true);
     const hash = sha256hex(input);
-    const t = Date.now();
-    let hit: string | null = null;
-    for (const inv of this.store.invites()) {
-      if (safeEqual(inv.hash, hash) && !inv.revoked && inv.expires > t && inv.uses < inv.maxUses) hit = inv.id;
-    }
-    if (!hit) return null;
-    const id = hit;
-    const ok = await this.store.mutate((d) => {
-      const inv = d.invites[id];
-      if (!inv || inv.revoked || inv.expires <= Date.now() || inv.uses >= inv.maxUses) return false;
-      inv.uses++;
-      return true;
-    });
-    return ok ? `guest:${id}` : null;
+    let hit: InviteRec | undefined;
+    for (const inv of this.store.invites()) if (safeEqual(inv.hash, hash)) hit = inv;
+    if (!hit) return {};
+    if (hit.revoked) return { ended: 'This access code was switched off. Ask the person who gave it to you for a new one.' };
+    if (hit.expires <= Date.now()) return { ended: `This access code expired on ${new Date(hit.expires).toISOString().slice(0, 10)}. Ask the person who gave it to you for a new one.` };
+    return { sub: `guest:${hit.id}` };
   }
 
   /* ---------------- token ---------------- */
@@ -489,27 +510,53 @@ export class AuthServer {
     sendJson(res, status, { error, error_description: description }, { 'Cache-Control': 'no-store', Pragma: 'no-cache' });
   }
 
-  private async issue(sub: string, clientId: string, scope: string, resource: string, familyId?: string): Promise<{ access: string; refresh: string; family: string }> {
+  private newRefresh(session: string): string {
+    const random = crypto.randomBytes(32).toString('base64url');
+    return `r1.${session}.${random}.${hmac(this.secret, `refresh\0${session}\0${random}`)}`;
+  }
+
+  /** The session named in a refresh token that this server really signed. */
+  private signedSession(token: string): string | undefined {
+    const m = REFRESH_RE.exec(token);
+    return m && safeEqual(m[3]!, hmac(this.secret, `refresh\0${m[1]}\0${m[2]}`)) ? m[1] : undefined;
+  }
+
+  private newAccess(f: { id: string; sub: string; clientId: string; resource: string }, scope: string): { access: string; expires: number } {
     if (this.access.size >= MAX_ACCESS) this.sweep();
-    const access = crypto.randomBytes(32).toString('base64url');
-    const refresh = crypto.randomBytes(32).toString('base64url');
-    const rHash = sha256hex(refresh);
-    const now = Date.now();
-    const family = familyId ?? randomId(12);
-    await this.store.mutate((d) => {
-      const f = d.families[family];
-      if (f) {
-        f.prev.push(f.current);
-        f.current = rHash;
-        f.expires = now + REFRESH_TTL_MS;
-      } else {
-        const rec: FamilyRec = { id: family, sub, clientId, scope, resource, created: now, current: rHash, expires: now + REFRESH_TTL_MS, prev: [] };
-        if (sub === 'owner') rec.tag = this.owner.tag;
-        d.families[family] = rec;
+    const access = crypto.randomBytes(32).toString('base64url'), expires = Date.now() + ACCESS_TTL_S * 1000;
+    this.access.set(sha256hex(access), { sub: f.sub, clientId: f.clientId, scope, resource: f.resource, expires, family: f.id });
+    return { access, expires };
+  }
+
+  private sendTokens(res: http.ServerResponse, r: { access: string; accessExpires: number; refresh: string; scope: string }): void {
+    sendJson(res, 200, {
+      access_token: r.access, token_type: 'Bearer', expires_in: Math.max(1, Math.round((r.accessExpires - Date.now()) / 1000)), refresh_token: r.refresh, scope: r.scope,
+    }, { 'Cache-Control': 'no-store', Pragma: 'no-cache' });
+  }
+
+  /** Opens a session for a sign-in that was just completed; null when the access code ended in the meantime. */
+  private async openSession(c: CodeRec): Promise<{ id: string; refresh: string } | null> {
+    const id = randomId(12), refresh = this.newRefresh(id), now = Date.now();
+    const closed = await this.store.mutate((d) => {
+      const out: string[] = [];
+      const code = /^guest:(.+)$/.exec(c.sub)?.[1];
+      if (code !== undefined) {
+        const inv = Object.prototype.hasOwnProperty.call(d.invites, code) ? d.invites[code] : undefined;
+        if (!inv || inv.revoked || inv.expires <= now) return null;
+        inv.uses++;
+        const open = Object.values(d.families).filter((f) => f.sub === c.sub && f.expires > now).sort((a, b) => a.expires - b.expires);
+        for (const f of open.slice(0, Math.max(0, open.length - inv.maxUses + 1))) { delete d.families[f.id]; out.push(f.id); }
       }
+      d.families[id] = {
+        id, sub: c.sub, clientId: c.clientId, scope: c.scope, resource: c.resource, created: now, current: sha256hex(refresh), expires: now + REFRESH_TTL_MS, prev: [],
+        ...(c.sub === 'owner' ? { tag: this.owner.tag } : {}),
+      };
+      return out;
     });
-    this.access.set(sha256hex(access), { sub, clientId, scope, resource, expires: now + ACCESS_TTL_S * 1000, family });
-    return { access, refresh, family };
+    if (!closed) return null;
+    for (const f of closed) this.dropAccess(f);
+    if (closed.length) log.info('oauth: the longest unused session of an access code was closed for a new one', { closed: closed.length });
+    return { id, refresh };
   }
 
   /** POST /oauth/token */
@@ -559,46 +606,68 @@ export class AuthServer {
     }
     await this.store.refresh(true);
     if (!this.subjectActive(c.sub)) { this.tokenError(res, 400, 'invalid_grant', 'access was revoked'); return; }
-    const out = await this.issue(c.sub, c.clientId, c.scope, c.resource);
-    c.family = out.family;
-    sendJson(res, 200, {
-      access_token: out.access, token_type: 'Bearer', expires_in: ACCESS_TTL_S, refresh_token: out.refresh, scope: c.scope,
-    }, { 'Cache-Control': 'no-store', Pragma: 'no-cache' });
+    const s = await this.openSession(c);
+    if (!s) { this.tokenError(res, 400, 'invalid_grant', 'access was revoked'); return; }
+    c.family = s.id;
+    const { access, expires } = this.newAccess({ ...c, id: s.id }, c.scope);
+    this.sendTokens(res, { access, accessExpires: expires, refresh: s.refresh, scope: c.scope });
   }
 
   private async grantRefresh(res: http.ServerResponse, f: Map<string, string>, clientId: string): Promise<void> {
     const rt = f.get('refresh_token') ?? '';
     if (!rt || rt.length > 200) { this.tokenError(res, 400, 'invalid_request', 'refresh_token is required'); return; }
     await this.store.refresh(true);
-    const hit = this.store.byRefreshHash(sha256hex(rt));
-    const fam = hit ? this.store.family(hit.fam) : undefined;
-    if (!hit || !fam) { this.tokenError(res, 400, 'invalid_grant', 'invalid refresh token'); return; }
-    if (!hit.live) {
+    const hash = sha256hex(rt), signed = this.signedSession(rt);
+    const id = signed ?? this.store.sessionByHash(hash);
+    if (!id) { this.tokenError(res, 400, 'invalid_grant', 'invalid refresh token'); return; }
+    /* the renewals of one session go one after the other: the second use of the same token finds the first one's answer */
+    const before = this.renewing.get(id) ?? Promise.resolve();
+    const mine = before.then(() => this.renew(res, f, clientId, id, hash, signed !== undefined));
+    const settled = mine.catch(() => {});
+    this.renewing.set(id, settled);
+    try { await mine; } finally { if (this.renewing.get(id) === settled) this.renewing.delete(id); }
+  }
+
+  private async renew(res: http.ServerResponse, f: Map<string, string>, clientId: string, id: string, hash: string, signed: boolean): Promise<void> {
+    const no = (error: string, why: string) => this.tokenError(res, 400, error, why);
+    const fam = this.store.family(id), now = Date.now();
+    if (!fam) return no('invalid_grant', 'invalid refresh token');
+    const justReplaced = fam.last?.hash === hash && now - fam.last.at <= REFRESH_GRACE_MS;
+    if (fam.current !== hash && !justReplaced) {
       log.warn('oauth: refresh token reuse detected; revoking the whole family');
-      await this.revokeFamily(fam.id);
-      this.tokenError(res, 400, 'invalid_grant', 'refresh token was already used');
-      return;
+      await this.revokeFamily(id);
+      return no('invalid_grant', 'refresh token was already used');
     }
-    // one rotation per family at a time: two concurrent uses of the same refresh token must not both succeed
-    // (checked and set with no await in between, so it is atomic in this process)
-    if (this.rotating.has(fam.id)) { this.tokenError(res, 400, 'invalid_grant', 'this refresh token is already being used'); return; }
-    this.rotating.add(fam.id);
-    try {
-      if (fam.clientId !== clientId) { this.tokenError(res, 400, 'invalid_grant', 'refresh token was issued to another client'); return; }
-      if (!this.familyActive(fam)) { await this.revokeFamily(fam.id); this.tokenError(res, 400, 'invalid_grant', 'refresh token expired or access was revoked'); return; }
-      const resource = f.get('resource');
-      if (resource !== undefined && !this.resourceOk(resource)) { this.tokenError(res, 400, 'invalid_target', 'unknown resource'); return; }
-      const scopeReq = (f.get('scope') ?? '').trim();
-      const granted = fam.scope.split(' ');
-      const scope = scopeReq ? [...new Set(scopeReq.split(/ +/))] : granted;
-      if (scope.some((s) => !granted.includes(s))) { this.tokenError(res, 400, 'invalid_scope', 'scope exceeds the original grant'); return; }
-      /* the previous access tokens of this family stop working at rotation */
-      this.dropAccess(fam.id);
-      const out = await this.issue(fam.sub, fam.clientId, scope.join(' '), fam.resource, fam.id);
-      sendJson(res, 200, {
-        access_token: out.access, token_type: 'Bearer', expires_in: ACCESS_TTL_S, refresh_token: out.refresh, scope: scope.join(' '),
-      }, { 'Cache-Control': 'no-store', Pragma: 'no-cache' });
-    } finally { this.rotating.delete(fam.id); }
+    if (fam.clientId !== clientId) return no('invalid_grant', 'refresh token was issued to another client');
+    if (!this.familyActive(fam)) { await this.revokeFamily(id); return no('invalid_grant', 'refresh token expired or access was revoked'); }
+    const resource = f.get('resource');
+    if (resource !== undefined && !this.resourceOk(resource)) return no('invalid_target', 'unknown resource');
+    const scopeReq = (f.get('scope') ?? '').trim();
+    const granted = fam.scope.split(' ');
+    const asked = scopeReq ? [...new Set(scopeReq.split(/ +/))] : granted;
+    if (asked.some((s) => !granted.includes(s))) return no('invalid_scope', 'scope exceeds the original grant');
+    if (justReplaced) {
+      const r = this.renewed.get(id);
+      /* not known after a restart of the server: refused, but this is no theft and the session stays */
+      if (!r || r.from !== hash || r.until < now) return no('invalid_grant', 'refresh token was just replaced');
+      return this.sendTokens(res, r);
+    }
+    const refresh = this.newRefresh(id), scope = asked.join(' ');
+    const ok = await this.store.mutate((d) => {
+      const s = d.families[id];
+      if (!s || s.current !== hash) return false; /* closed (or replaced) since it was read: it must not come back */
+      if (!signed) s.prev.push(hash);
+      s.last = { hash, at: now };
+      s.current = sha256hex(refresh);
+      s.expires = now + REFRESH_TTL_MS;
+      return true;
+    });
+    if (!ok) return no('invalid_grant', 'this session was closed');
+    this.dropAccess(id); /* the access tokens before this renewal stop working */
+    const { access, expires } = this.newAccess(fam, scope);
+    const r: Renewal = { from: hash, until: now + REFRESH_GRACE_MS, access, accessExpires: expires, refresh, scope };
+    this.renewed.set(id, r);
+    this.sendTokens(res, r);
   }
 
   /** POST /oauth/revoke — RFC 7009: always 200 for a well-formed request, whether or not the token existed. */
@@ -617,9 +686,9 @@ export class AuthServer {
       const a = this.access.get(h);
       if (a && (!clientId || a.clientId === clientId)) this.access.delete(h);
       await this.store.refresh(true);
-      const hit = this.store.byRefreshHash(h);
-      const fam = hit ? this.store.family(hit.fam) : undefined;
-      if (fam && hit?.live && (!clientId || fam.clientId === clientId)) await this.revokeFamily(fam.id);
+      const id = this.signedSession(token) ?? this.store.sessionByHash(h);
+      const fam = id ? this.store.family(id) : undefined;
+      if (fam && (!clientId || fam.clientId === clientId)) await this.revokeFamily(fam.id);
     }
     noStore(res);
     res.statusCode = 200;

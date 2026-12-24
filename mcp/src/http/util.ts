@@ -124,6 +124,13 @@ export function readBody(req: http.IncomingMessage, max: number, deadlineMs = 15
   });
 }
 
+/** Whether a JSON body is an array. The parser skips a byte-order mark and blanks, so this does too. */
+export function isJsonArray(body: Buffer): boolean {
+  let i = body[0] === 0xef && body[1] === 0xbb && body[2] === 0xbf ? 3 : 0;
+  while (i < body.length && (body[i] === 0x20 || body[i] === 0x09 || body[i] === 0x0a || body[i] === 0x0d)) i++;
+  return body[i] === 0x5b;
+}
+
 /** Parses an application/x-www-form-urlencoded body. Duplicate keys are refused (RFC 6749 §3.1). */
 export async function readForm(req: http.IncomingMessage, max = 8192): Promise<Map<string, string>> {
   const ct = String(req.headers['content-type'] ?? '').split(';')[0]!.trim().toLowerCase();
@@ -199,6 +206,13 @@ export function parseTrustedProxies(v: string | undefined): Set<string> {
 /** The socket peer as seen by this process (IPv4-mapped IPv6 unwrapped). */
 export function peerAddress(req: http.IncomingMessage): string {
   return normalizeIp(req.socket.remoteAddress ?? 'unknown');
+}
+
+/** The peer's address when it sends X-Forwarded-For and is not believed: usually a reverse proxy that nobody listed, and then
+ *  every visitor looks like that proxy. null = all is well. */
+export function unlistedProxy(req: http.IncomingMessage, trustProxy: boolean, trusted?: ReadonlySet<string>): string | null {
+  const peer = peerAddress(req);
+  return trustProxy && req.headers['x-forwarded-for'] && !isTrustedPeer(peer, trusted) ? peer : null;
 }
 
 /** The client address used for rate limiting. X-Forwarded-For is honoured only when the operator turned on trustProxy

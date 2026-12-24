@@ -57,9 +57,16 @@ permanenti, cosa può fare solo l'operatore. Qui restano le decisioni.
 - **Prove su Linux:** aggiornamento 28/28, app impacchettata 41/41, copia chiusa 18/18, interfaccia 30/30, effetti: Blob Tracker 47, Quadtree e
   Time Machine 80, gli altri suite `verify-fixes-group-a/-b` senza errori. `verify-portable.cjs` gira solo su Windows, quindi solo su GitHub.
 - **Lasciati come sono:** i pad XY di Bokeh e Blob Reveal ritoccano due valori quando si muovono (FXA-26, FXB-16): è il carattere originale.
-- **Primo pacchetto (questo commit):** app desktop, aggiornamenti, build protetta, server web, interfaccia, dieci effetti, licenze, documenti.
-- **Prossimo passo:** secondo pacchetto (Lab e pannello Gemini `LAB-*`, export `EXP-*`, MCP `MCP-*`), revisione, poi `main` se le build di GitHub su
-  Mac e Windows sono verdi. Le voci ◐ del registro sono quelle ancora da chiudere.
+- **Primo pacchetto (f4f0ca4, 12ca8f2):** app desktop, aggiornamenti, build protetta, server web, interfaccia, dieci effetti, licenze, documenti.
+- **Secondo pacchetto (24 dicembre):** export (`EXP-*`, `syn-export.js` e `syn-still.js`) e server MCP 0.2.0 (`MCP-*`), tutti e due con il
+  PASS del revisore. Export: la fine del video non si taglia più, frequenza giusta con i file di OBS e dei telefoni, riavvio della scheda
+  video e disco pieno detti invece di un "✓" falso, conferma prima di uscire (anche mentre si scrive una foto), schermo acceso. A QUALITY 100
+  i video sani escono identici a prima. Prove: `verify-fixes-export.cjs` 72/72, `verify-export-fidelity` 41/41, `verify-export-master` 74/74, MCP 134/134.
+  Un'app Mac vuota, uscita per colpa di una libreria forzata nelle build del 24 dicembre, è stata fermata da `verify-sealed.cjs` e corretta.
+- **Da sapere:** MKV e WebM si esportano alla frequenza dichiarata (29,97 e non più 30); il suono 5.1 diventa stereo; dei file oltre 2 GB si
+  usa la prima ora di suono, e l'app lo dice. La sincronia dell'AAC ricodificato non è misurata su Mac e Windows veri.
+- **Prossimo passo:** Lab e pannello Gemini (`LAB-*`, `UI-03`), revisione, poi `main` se le build di GitHub su Mac e Windows sono verdi.
+  Le voci ◐ del registro sono quelle ancora da chiudere.
 
 **SESSIONE 2026-12-23 — IL TEST DELL'APP DESKTOP NON CADE PIÙ A 15 s SUL MAC LENTO DI GITHUB. FATTO SUL BRANCH, NON SU `main`.**
 Operatore: *"il test dell'app desktop impacchettata non deve più fallire sul Mac di GitHub solo perché la macchina è lenta a far

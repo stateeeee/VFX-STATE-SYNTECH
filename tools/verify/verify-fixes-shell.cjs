@@ -186,6 +186,11 @@ function renderCounter() {
       await frameOf(page);
       await page.click(tid('nav-home'));
       ok(asked.length === 4 && await open() === 0, 'EXP-05 an effect at rest closes without questions');
+      await page.click(tid('effect-card-analog'));
+      await (await frameOf(page)).evaluate(() => { window.__synStillBusy = true; });
+      leave = false;
+      await page.click(tid('nav-home'));
+      ok(asked.length === 5 && await open() === 1, 'EXP-05 a photo being written asks too');
       await ctx.close();
     }
 

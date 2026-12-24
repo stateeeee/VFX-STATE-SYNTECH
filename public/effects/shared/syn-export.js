@@ -6,13 +6,13 @@
  *     exactly one output frame, at the source's exact frame rate (read from the MP4/MOV boxes:
  *     23.976 … 240, 29.97 stays 30000/1001), however slow the effect draws:
  *       1. frame rate + frame count from moov → trak[vide] → mdhd + stts (moov at the start or at the
- *          end of the file, 64-bit sizes); other containers: estimated with requestVideoFrameCallback;
+ *          end of the file, 64-bit sizes); MKV / WebM: the declared rate; else estimated with requestVideoFrameCallback;
  *       2. for each frame i: seek the <video> to the frame centre (i+0.5)/fps, wait until that frame is
  *          decoded (rVFC; mediaTime checked, re-seek once when the wrong frame is presented), call the
  *          effect's getFrame(i, t), encode the returned canvas region (openSink: the app's own encoder at
  *          QUALITY ≥ 80, WebCodecs below) at the exact timestamp i·den/num;
  *       3. the source's own audio, trimmed to the video: AAC in MP4/MOV is COPIED packet for packet
- *          (lossless, audioCodec 'aac (copy)'; edit-list priming handled); anything else is decoded
+ *          (lossless, audioCodec 'aac (copy)'; edit-list priming handled) when it starts with the picture; anything else is decoded
  *          from the file (not recorded) and re-encoded AAC-LC 320k → Opus 256k (warned) → none;
  *       3b. colour: every frame goes through a GPU pass to Y'CbCr BT.709 LIMITED range 4:2:0, tagged
  *          bt709/bt709/bt709 tv (what Premiere / Resolve / QuickTime expect); no WebGL2 → the
@@ -78,7 +78,9 @@
  *   offlineAnalyser, decodeFileAudio, snapRate, normQuality, bitrateFor, storedQuality, targetSize, minLong, warmup }
  *   (render / recordLive / renderSequence also accept limitedRange:false → browser RGB path)
  * window.__synExportLast = last result: success {filename, codec, engine 'syn-h264' | 'webcodecs', qp?, audioCodec, width, height,
- *   fps, num, den, frames, bytes, seconds, …} | {stopped:true} | {error:'…'}.  window.__synExportBusy (attach).
+ *   fps, num, den, frames, bytes, seconds, …} | {stopped:true} | {error:'…'}.
+ *   notes = the warnings a person must read; broken {at, why} = a live take that ended by itself (saved up to there).
+ *   window.__synExportBusy: true from the call of render / renderSequence / recordLive / recordScreen to the end of its finish.
  * Including this file changes nothing until an effect calls it.
  */
 (function () {
@@ -91,6 +93,97 @@
   function isSupported() {
     return typeof window.VideoEncoder === 'function' && typeof window.VideoFrame === 'function' &&
       typeof window.EncodedVideoChunk === 'function';
+  }
+
+  /* ───────────────────────── while an export runs ───────────────────────── */
+  /* a wait that hidden tabs do not slow down (SYNTECH-FIX 2026-12-23, EXP-07: the browser wakes their timers once a second, later once a
+     minute). A page in front uses the plain timer, as before; a hidden one a timer in a worker, with the plain one as a net. */
+  var ticker = null;
+  function pause(ms) {
+    return new Promise(function (r) {
+      setTimeout(r, ms);
+      if (!document.hidden || typeof Worker !== 'function') return;
+      try {
+        if (!ticker) {
+          var url = URL.createObjectURL(new Blob(['onmessage=function(e){setTimeout(function(){postMessage(e.data[0])},e.data[1])}'], { type: 'text/javascript' }));
+          ticker = { w: new Worker(url), n: 0, wait: {} };
+          ticker.w.onmessage = function (e) { var f = ticker.wait[e.data]; delete ticker.wait[e.data]; if (f) f(); };
+        }
+        ticker.wait[++ticker.n] = r; ticker.w.postMessage([ticker.n, ms]);
+      } catch (e) { /* the plain timer is running */ }
+    });
+  }
+  /* hold({busy, notice}) → the function that ends it. Between the two:
+     SYNTECH-FIX (2026-12-23, EXP-05): closing or leaving the page threw a running export away without asking → the browser asks first
+     (busy: window.__synExportBusy is true too; the photo exporter has its own flag). Nothing is left when nothing runs.
+     SYNTECH-FIX (2026-12-23, EXP-06): a computer that fell asleep stopped a long export → the screen stays on. Refused or missing: no matter.
+     SYNTECH-FIX (2026-12-23, EXP-07): the tab was hidden → one line that says what to do, through notice(text, ms). */
+  var holds = 0, busyHolds = 0, lock = null, HIDDEN = 'Keep this tab in front: the browser slows down hidden tabs';
+  function onLeave(e) { e.preventDefault(); e.returnValue = ''; }
+  function wake() {
+    if (!holds || lock || document.hidden || !navigator.wakeLock) return;
+    var mine = lock = {};
+    try {
+      navigator.wakeLock.request('screen').then(function (l) {
+        if (lock !== mine) { l.release().catch(function () {}); return; }
+        lock = l; l.addEventListener('release', function () { if (lock === l) lock = null; });
+      }, function () { if (lock === mine) lock = null; });
+    } catch (e) { lock = null; }
+  }
+  function hold(o) {
+    o = o || {};
+    if (!holds++) { window.addEventListener('beforeunload', onLeave); document.addEventListener('visibilitychange', wake); wake(); }
+    if (o.busy && !busyHolds++) window.__synExportBusy = true;
+    var say = o.notice === false ? null : typeof o.notice === 'function' ? o.notice : function (t, ms) { if (window.SynNotice) window.SynNotice.show(t, ms); };
+    var was = false, seen = function () {
+      if (document.hidden) was = true; else if (!was) return;
+      try { if (say) say(HIDDEN, document.hidden ? 0 : 8000); } catch (e) { /* */ }     /* back in front: it stays a moment more, to be read */
+    };
+    document.addEventListener('visibilitychange', seen); seen();
+    return function () {
+      if (!o) return;
+      if (o.busy && !--busyHolds) window.__synExportBusy = false;
+      o = null;
+      document.removeEventListener('visibilitychange', seen);
+      var box = was && document.getElementById('syn-notice');                          /* over: the line goes away with it (another message stays) */
+      if (box && box.textContent.indexOf(HIDDEN) >= 0 && window.SynNotice) window.SynNotice.hide();
+      if (--holds) return;
+      window.removeEventListener('beforeunload', onLeave); document.removeEventListener('visibilitychange', wake);
+      var l = lock; lock = null;
+      if (l && l.release) l.release().catch(function () {});
+    };
+  }
+  /* SYNTECH-FIX (2026-12-23, EXP-03): after a reset of the graphics card (driver, sleep) an effect's canvas stays black or frozen, and the
+     export went on to a "✓". lossWatch() → lost(canvas | window): true when this canvas has lost its context, or a canvas of its page (an effect may
+     compose several) is lost now or was since the first question. The event does not bubble: capture. Every page with this file keeps its
+     own list, so the Lab, whose canvases live in the effects' iframes, asks the right one. */
+  var gone = { count: 0, now: [] }, RESET = 'The graphics card was reset — nothing was saved';
+  document.addEventListener('webglcontextlost', function (e) { gone.count++; if (gone.now.indexOf(e.target) < 0) gone.now.push(e.target); }, true);
+  document.addEventListener('webglcontextrestored', function (e) { var i = gone.now.indexOf(e.target); if (i >= 0) gone.now.splice(i, 1); }, true);
+  function lossWatch() {
+    var first = new Map();
+    return function (canvas) {
+      var gl = null, page = gone;
+      if (!canvas) return false;                                  /* or the window of a page (the Lab's live take, which draws its own 2D canvas) */
+      try { gl = canvas.getContext && (canvas.getContext('webgl2') || canvas.getContext('webgl')); } catch (e) { /* */ }      /* the context it was drawn with; null on 2D canvases */
+      if (gl && gl.isContextLost()) return true;
+      try { page = (canvas.document ? canvas : canvas.ownerDocument.defaultView).SynExport._gone || gone; } catch (e) { /* an OffscreenCanvas */ }
+      if (!first.has(page)) first.set(page, page.count);
+      return page.count !== first.get(page) || page.now.some(function (c) { return c.isConnected; });
+    };
+  }
+  function clock(s) { s = Math.max(0, Math.round(s)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }
+  /* the warnings the user has to read (all but the technical ones about the colour path) */
+  function notesOf(w) { return w.filter(function (x) { return !/^colour:/.test(x); }); }
+  /* SYNTECH-FIX (2026-12-23, EXP-24): only a-z 0-9 survived: "東京.mp4" and "Москва.mp4" were both "_". Letters, accents and digits of every
+     alphabet stay, the rest becomes "_"; no ending dots or spaces, no names Windows keeps for itself (CON, COM1 …), 120 characters at most. */
+  function safeName(name, fallback) {
+    var s = String(name || '').replace(/\.[^.\s]{1,5}$/, '');
+    try { s = s.normalize('NFC'); } catch (e) { /* */ }
+    s = Array.from(s.replace(/[^\p{L}\p{M}\p{N}_-]+/gu, '_')).slice(0, 120).join('').replace(/^_+|_+$/g, '');
+    while (s && new Blob([s]).size > 200) s = Array.from(s).slice(0, -1).join('');            /* 255 bytes is the limit of a file name, ours adds an ending */
+    if (/^(con|prn|aux|nul|com\d|lpt\d)$/i.test(s)) s = '_' + s;
+    return s || fallback || 'video';
   }
 
   /* a script next to this one, loaded once, on first use; get() returns what it defines */
@@ -163,6 +256,97 @@
     return out;
   }
   function child(dv, box, type) { var c = children(dv, box.body, box.end); for (var i = 0; i < c.length; i++) if (c[i].type === type) return c[i]; return null; }
+  /* SYNTECH-FIX (2026-12-23, EXP-16): a table's own count was believed: a damaged 600 KB file that claims millions of samples made the
+     page reserve gigabytes. The entries that are really in the box (at = where its count is, size = bytes per entry). */
+  function entries(dv, box, at, size) { return Math.min(dv.getUint32(box.body + at), Math.max(0, Math.floor((box.end - box.body - at - 4) / size))); }
+
+  /* SYNTECH-FIX (2026-12-23, EXP-20): a fragmented MP4 (screen recorders, browsers) has no frame table in its moov, so 29.97 was guessed
+     as 30. add(duration, how many) for the video samples of its first fragments (moof → traf → trun, defaults in tfhd / trex). */
+  async function fragmentDurations(blob, moov, dv, trackId, add) {
+    var mvex = child(dv, { body: moov.hdr, end: moov.size }, 'mvex'), base = 0, seen = 0, pos = moov.start + moov.size;
+    if (!mvex) return;
+    children(dv, mvex.body, mvex.end).forEach(function (b) { if (b.type === 'trex' && dv.getUint32(b.body + 4) === trackId) base = dv.getUint32(b.body + 12); });
+    for (var i = 0; i < 400 && seen < 600 && pos + 16 <= blob.size; i++) {
+      var h = await readSlice(blob, pos, 16), sz = h.getUint32(0) === 1 ? u64(h, 8) : h.getUint32(0);
+      if (sz < 8) return;
+      if (fourcc(h, 4) === 'moof' && sz < 16 * 1024 * 1024) {
+        var m = await readSlice(blob, pos, sz);
+        children(m, 8, m.byteLength).forEach(function (traf) {
+          var tfhd = traf.type === 'traf' && child(m, traf, 'tfhd');
+          if (!tfhd || m.getUint32(tfhd.body + 4) !== trackId) return;
+          var fl = m.getUint32(tfhd.body), each = fl & 8 ? m.getUint32(tfhd.body + 8 + (fl & 1 ? 8 : 0) + (fl & 2 ? 4 : 0)) : base;
+          children(m, traf.body, traf.end).forEach(function (run) {
+            if (run.type !== 'trun') return;
+            var rf = m.getUint32(run.body), o = run.body + 8 + (rf & 1 ? 4 : 0) + (rf & 4 ? 4 : 0), n = m.getUint32(run.body + 4);
+            var step = 4 * (!!(rf & 0x100) + !!(rf & 0x200) + !!(rf & 0x400) + !!(rf & 0x800));
+            if (step) n = Math.min(n, Math.floor((run.end - o) / step));
+            seen += n;
+            if (!(rf & 0x100)) add(each, n); else for (var k = 0; k < n; k++) add(m.getUint32(o + k * step), 1);
+          });
+        });
+      }
+      pos += sz;
+    }
+  }
+
+  /* SYNTECH-FIX (2026-12-23, EXP-08, EXP-09, EXP-12, EXP-20): nothing was read from MKV / WebM files (OBS records MKV): the rate was guessed,
+     a late or a second sound track went unnoticed. The tracks and the first block times, from the first 16 MB:
+     {video: {fps} | null, audio: [{codec, start}]} | null (not Matroska). */
+  var mkvCache = new WeakMap();
+  function probeMatroska(blob) {
+    if (!mkvCache.has(blob)) mkvCache.set(blob, readMatroska(blob).catch(function () { return null; }));
+    return mkvCache.get(blob);
+  }
+  async function readMatroska(blob) {
+    var dv = await readSlice(blob, 0, Math.min(blob.size, 16 * 1024 * 1024)), scale = 1e6, cluster = 0, tracks = [], end = dv.byteLength;
+    if (end < 64 || dv.getUint32(0) !== 0x1A45DFA3) return null;
+    var uint = function (a, b) { var v = 0; for (; a < b; a++) v = v * 256 + dv.getUint8(a); return v; };
+    /* fn(id, from, to) for each element; the ones that only hold others are entered, so a size that is not known does no harm */
+    var walk = function (o, stop, enter, fn) {
+      while (o + 2 <= stop) {
+        var n = 1, m = 1, b = dv.getUint8(o);
+        while (n < 5 && !(b & (0x100 >> n))) n++;
+        if (n > 4 || o + n >= stop) return;
+        var id = uint(o, o + n), s = dv.getUint8(o += n);
+        while (m < 9 && !(s & (0x100 >> m))) m++;
+        if (m > 8 || o + m > stop) return;
+        var len = s & ((0x100 >> m) - 1);
+        for (var k = 1; k < m; k++) len = len * 256 + dv.getUint8(o + k);
+        o += m;
+        if (enter.indexOf(id) >= 0) continue;
+        if (o + len > stop || fn(id, o, o + len) === false) return;
+        o += len;
+      }
+    };
+    walk(0, end, [0x18538067, 0x1549A966, 0x1654AE6B, 0x1F43B675, 0xA0], function (id, a, b) {      /* Segment, Info, Tracks, Cluster, BlockGroup */
+      if (id === 0x2AD7B1) scale = uint(a, b) || 1e6;
+      else if (id === 0xE7) cluster = uint(a, b);
+      else if (id === 0xAE) {
+        var t = { n: 0, type: 0, codec: '', dur: 0, on: 1, times: [] };
+        walk(a, b, [], function (i2, x, y) {
+          if (i2 === 0xD7) t.n = uint(x, y); else if (i2 === 0x83) t.type = uint(x, y); else if (i2 === 0x23E383) t.dur = uint(x, y); else if (i2 === 0xB9) t.on = uint(x, y);
+          else if (i2 === 0x86) for (var q = x; q < Math.min(y, x + 40); q++) t.codec += String.fromCharCode(dv.getUint8(q));
+        });
+        tracks.push(t);
+      } else if ((id === 0xA3 || id === 0xA1) && b - a > 4) {                                       /* SimpleBlock, Block: track, time in the cluster */
+        var nb = dv.getUint8(a) & 0x80 ? 1 : 2, tn = nb === 1 ? dv.getUint8(a) & 0x7f : dv.getUint16(a) & 0x3fff, more = false;
+        for (var k = 0; k < tracks.length; k++) {
+          if (tracks[k].n === tn && tracks[k].times.length < 300) tracks[k].times.push((cluster + dv.getInt16(a + nb)) * scale / 1e9);
+          if ((tracks[k].type === 1 && tracks[k].times.length < 300) || (tracks[k].type === 2 && !tracks[k].times.length)) more = true;
+        }
+        return more;
+      }
+    });
+    var video = null, audio = [];
+    tracks.forEach(function (t) {
+      if (t.type === 2 && t.on) audio.push({ codec: t.codec, start: t.times.length ? Math.max(0, t.times[0]) : 0 });
+      if (t.type !== 1 || video || !t.dur) return;
+      /* the declared frame duration, if the times of the first pictures agree with it (interlaced files may declare one field) */
+      var s = t.times.slice().sort(function (x, y) { return x - y; }), mean = s.length > 2 ? (s[s.length - 1] - s[0]) / (s.length - 1) * 1e9 : 0;
+      if (Math.abs(mean - t.dur) < t.dur * 0.02) video = { fps: 1e9 / t.dur };
+    });
+    return { video: video, audio: audio };
+  }
 
   async function probeContainer(blob) {
     var moov = await findTopBox(blob, 'moov');
@@ -178,42 +362,61 @@
       var duration = ver === 1 ? u64(dv, mdhd.body + 24) : dv.getUint32(mdhd.body + 16);
       var minf = child(dv, mdia, 'minf'), stbl = minf && child(dv, minf, 'stbl'), stts = stbl && child(dv, stbl, 'stts');
       if (!stts || !timescale) continue;
-      var n = dv.getUint32(stts.body + 4), counts = {}, frames = 0, best = 0, bestN = -1, distinct = 0;
-      for (var e = 0; e < n; e++) {
-        var c = dv.getUint32(stts.body + 8 + e * 8), d = dv.getUint32(stts.body + 12 + e * 8);
-        frames += c;
-        if (!d) continue;
+      var n = entries(dv, stts, 4, 8), counts = {}, frames = 0, best = 0, bestN = -1, distinct = 0, units = 0;
+      var count = function (d, c) {
+        frames += c; units += d * c;
+        if (!d) return;
         if (!counts[d]) distinct++;
         counts[d] = (counts[d] || 0) + c;
         if (counts[d] > bestN) { bestN = counts[d]; best = d; }
+      };
+      for (var e = 0; e < n; e++) count(dv.getUint32(stts.body + 12 + e * 8), dv.getUint32(stts.body + 8 + e * 8));
+      var tkhd = child(dv, traks[k], 'tkhd'), whole = frames > 0;
+      if (!whole && tkhd) await fragmentDurations(blob, moov, dv, dv.getUint32(tkhd.body + (dv.getUint8(tkhd.body) === 1 ? 20 : 12)), count);
+      if (!best || !frames) return null;      /* no durations at all: estimate instead */
+      /* SYNTECH-FIX (2026-12-23, EXP-02): the rate was the most common frame duration alone. OBS remuxes keep whole milliseconds (60 fps =
+         16, 17, 17 ms) and gave 58.82 fps, phones a jitter and 30.01: it is the average of the durations around the most common one. */
+      var nearN = 0, nearSum = 0, msN = 0;
+      for (var nd in counts) {
+        if (nd >= best * 0.75 && nd <= best * 1.25) { nearN += counts[nd]; nearSum += nd * counts[nd]; }
+        if (Math.abs(nd - best) <= timescale * 0.00101) msN += counts[nd];
       }
-      if (!best || !frames) return null;      /* fragmented MP4 (empty stts): estimate instead */
-      var r = snapRate(timescale / best, timescale, best);
+      var mean = timescale * nearN / nearSum, int = Math.round(mean), intFps = distinct > 1 && Math.abs(mean - int) < mean * 0.0006;    /* 75, 72 … fps */
+      var r = snapRate(mean, intFps ? int : timescale, intFps ? 1 : best, distinct > 1 ? 0.0006 : 0);
+      /* fragmented: only the first seconds were read. A steady rate is exact; an unsteady one (live recordings) is estimated as before */
+      if (!whole) return msN < frames * 0.95 ? null : { fps: r.fps, num: r.num, den: r.den, vfr: false, source: 'container' };
       var trackSec = duration / timescale;
       /* edit list (trimmed / `-c copy` cut files): the presented length is the sum of the edits'
          segment_duration (MOVIE timescale, mvhd); stts counts every stored sample, also those the
          edit list hides. media_time (MEDIA timescale) only says where in the media the edit starts. */
-      var presentedSec = 0;
+      var presentedSec = 0, leadSec = 0;
       try {
         var edts0 = child(dv, traks[k], 'edts'), elst0 = edts0 && child(dv, edts0, 'elst');
         var mvhd0 = child(dv, { body: moov.hdr, end: moov.size }, 'mvhd');
         if (elst0 && mvhd0) {
           var mv = dv.getUint8(mvhd0.body), movTs = mv === 1 ? dv.getUint32(mvhd0.body + 20) : dv.getUint32(mvhd0.body + 12);
-          var ev0 = dv.getUint8(elst0.body), en0 = dv.getUint32(elst0.body + 4), eo0 = elst0.body + 8, segSum = 0, zero = false;
+          var ev0 = dv.getUint8(elst0.body), en0 = entries(dv, elst0, 4, ev0 === 1 ? 20 : 12), eo0 = elst0.body + 8, segSum = 0, zero = false, wait = 0;
           for (var ei = 0; ei < en0 && movTs; ei++) {
             var seg = ev0 === 1 ? u64(dv, eo0) : dv.getUint32(eo0);
             if (!seg) zero = true;
+            if (wait === segSum && dv.getInt32(eo0 + (ev0 === 1 ? 8 : 4)) === -1) wait += seg;       /* an empty edit first: the picture starts later */
             segSum += seg; eo0 += ev0 === 1 ? 20 : 12;
           }
-          if (movTs && !zero && segSum > 0) presentedSec = segSum / movTs;
+          if (movTs && !zero && segSum > 0) { presentedSec = segSum / movTs; leadSec = wait / movTs; }
         }
-      } catch (e) { presentedSec = 0; }
+      } catch (e) { presentedSec = leadSec = 0; }
       /* constant rate: the sample count IS the frame count; variable (phones): nominal rate = the most
          common sample delta, frames on that constant grid over the track duration */
       var vfr = distinct > 1 && bestN < frames * 0.98;
-      var nFrames = vfr ? Math.max(1, Math.round(trackSec * r.fps)) : frames;
-      if (presentedSec > 0) nFrames = Math.max(1, Math.min(nFrames, Math.round(presentedSec * r.fps)));
-      return { fps: r.fps, num: r.num, den: r.den, frames: nFrames,
+      /* SYNTECH-FIX (2026-12-23, EXP-01): a recorder that skipped up to 2 % of the pictures still counts as constant rate, and the number of
+         stored pictures was taken as the length: a minute lost its last second. Never shorter than the durations add up to. */
+      var nFrames = vfr ? Math.max(1, Math.round(trackSec * r.fps)) : Math.max(frames, Math.round(units / timescale * r.fps));
+      /* SYNTECH-FIX (2026-12-23, EXP-09): the pictures before a late start count too, or the end of the clip is cut by as many */
+      var lead = Math.round(leadSec * r.fps);
+      if (presentedSec > 0) nFrames = Math.max(1, Math.min(nFrames, Math.round((presentedSec - leadSec) * r.fps)) + lead);
+      /* steady: every picture lasts the same (the last one may differ, but not by whole pictures: those are held on purpose) */
+      var steady = distinct === 1 || (distinct === 2 && bestN === frames - 1 && nFrames === frames);
+      return { fps: r.fps, num: r.num, den: r.den, frames: nFrames, lead: lead, steady: steady,
         duration: presentedSec > 0 ? presentedSec : trackSec, vfr: vfr, source: 'container' };
     }
     return null;
@@ -253,7 +456,7 @@
     if (aot === 5 || aot === 29) { var xi = rd(4); ext = xi === 15 ? rd(24) : RATES[xi]; }     /* SBR/PS: output rate */
     return { aot: aot, sampleRate: sr, extRate: ext || 0, channels: cc === 7 ? 8 : cc > 7 ? 0 : cc };
   }
-  async function probeAacCopy(blob, videoSec) {
+  async function probeAacCopy(blob, videoSec, late) {      /* late: also a track that starts after the picture (the caller moves it) */
     var moov = await findTopBox(blob, 'moov');
     if (!moov || moov.size > 256 * 1024 * 1024) return null;
     var dv = await readSlice(blob, moov.start, moov.size);
@@ -282,32 +485,35 @@
       /* edit list: none, or one plain edit (media_time ≥ 0, rate 1) — anything else → re-encode */
       var mediaStart = 0, edts = child(dv, traks[k], 'edts'), elst = edts && child(dv, edts, 'elst');
       if (elst) {
-        var ev = dv.getUint8(elst.body), en = dv.getUint32(elst.body + 4);
+        var ev = dv.getUint8(elst.body), en = entries(dv, elst, 4, ev === 1 ? 20 : 12);
+        var eo = elst.body + 8, step = ev === 1 ? 20 : 12;
+        while (late && en > 1 && dv.getInt32(eo + (ev === 1 ? 8 : 4)) === -1) { en--; eo += step; }
         if (en > 1) return null;
         if (en === 1) {
-          var eo = elst.body + 8, mt = ev === 1 ? dv.getInt32(eo + 8) * 4294967296 + dv.getUint32(eo + 12) : dv.getInt32(eo + 4);
+          var mt = ev === 1 ? dv.getInt32(eo + 8) * 4294967296 + dv.getUint32(eo + 12) : dv.getInt32(eo + 4);
           var rate = dv.getInt32(eo + (ev === 1 ? 16 : 8));
           if (mt < 0 || rate !== 0x10000) return null;
           mediaStart = mt;
         }
       }
       /* sample table */
-      var fixed = dv.getUint32(stsz.body + 4), n = dv.getUint32(stsz.body + 8), sizes = new Uint32Array(n);
+      var fixed = dv.getUint32(stsz.body + 4), n = fixed ? Math.min(dv.getUint32(stsz.body + 8), Math.floor(blob.size / fixed)) : entries(dv, stsz, 8, 4), sizes = new Uint32Array(n);
       for (var s = 0; s < n; s++) sizes[s] = fixed || dv.getUint32(stsz.body + 12 + s * 4);
-      var dts = new Float64Array(n + 1), sIdx = 0, sttsN = dv.getUint32(stts.body + 4), firstDelta = 0;
+      var dts = new Float64Array(n + 1), sIdx = 0, sttsN = entries(dv, stts, 4, 8), firstDelta = 0;
       for (var e = 0; e < sttsN && sIdx < n; e++) {
         var cnt = dv.getUint32(stts.body + 8 + e * 8), d = dv.getUint32(stts.body + 12 + e * 8);
         if (!firstDelta) firstDelta = d;
         for (var c2 = 0; c2 < cnt && sIdx < n; c2++, sIdx++) dts[sIdx + 1] = dts[sIdx] + d;
       }
       if (sIdx < n || !firstDelta) return null;
-      var nChunks = co64 ? dv.getUint32(co64.body + 4) : dv.getUint32(stco.body + 4), chunkOff = new Float64Array(nChunks);
+      var nChunks = co64 ? entries(dv, co64, 4, 8) : entries(dv, stco, 4, 4), chunkOff = new Float64Array(nChunks);
       for (var ci = 0; ci < nChunks; ci++) chunkOff[ci] = co64 ? u64(dv, co64.body + 8 + ci * 8) : dv.getUint32(stco.body + 8 + ci * 4);
-      var scN = dv.getUint32(stsc.body + 4), sampleChunk = new Uint32Array(n), sampleOff = new Float64Array(n);
+      var scN = entries(dv, stsc, 4, 12), sampleChunk = new Uint32Array(n), sampleOff = new Float64Array(n);
       sIdx = 0;
       for (var r = 0; r < scN; r++) {
         var first = dv.getUint32(stsc.body + 8 + r * 12) - 1, per = dv.getUint32(stsc.body + 12 + r * 12);
-        var last = r + 1 < scN ? dv.getUint32(stsc.body + 8 + (r + 1) * 12) - 1 : nChunks;
+        var last = r + 1 < scN ? Math.min(nChunks, dv.getUint32(stsc.body + 8 + (r + 1) * 12) - 1) : nChunks;
+        if (first < 0 || !per) return null;               /* damaged: it would go round for billions of empty chunks */
         for (var ch = first; ch < last && sIdx < n; ch++) {
           var off = chunkOff[ch];
           for (var j = 0; j < per && sIdx < n; j++, sIdx++) { sampleChunk[sIdx] = ch; sampleOff[sIdx] = off; off += sizes[sIdx]; }
@@ -332,43 +538,101 @@
         }
         gi++;
       }
-      return { items: items, sampleRate: outRate, channels: channels, primingDropped: drop, label: 'aac (copy)',
+      return { items: items, sampleRate: outRate, channels: channels, primingDropped: drop, label: 'aac (copy)', asc: info,
         meta: { decoderConfig: { codec: 'mp4a.40.' + info.aot, sampleRate: outRate, numberOfChannels: channels, description: asc } } };
     }
     return null;
   }
 
-  /* Does the file carry a sound track the engine could not include? → sample-entry fourcc ('ac-3',
-     'ec-3', 'mp4a'…) or null (no soun trak, or not an MP4/MOV: undecidable → no warning). */
+  /* What the file says about its sound (MP4/MOV, MKV/WebM): {codec ('ac-3', 'mp4a', 'DTS' …), start (seconds: the first track begins that
+     long after the file does), tracks (how many a listener could want)} | null = no sound track, or another kind of file. */
+  var MKV_SOUND = { A_AC3: 'AC-3', A_EAC3: 'E-AC-3', A_DTS: 'DTS', A_TRUEHD: 'TrueHD' };
   async function probeSoundTrack(blob) {
-    var moov = await findTopBox(blob, 'moov');
+    var mk = await probeMatroska(blob);
+    if (mk) return mk.audio.length ? { codec: MKV_SOUND[mk.audio[0].codec] || mk.audio[0].codec.replace(/^A_/, ''), start: mk.audio[0].start, tracks: mk.audio.length } : null;
+    var moov = await findTopBox(blob, 'moov'), out = null, group = 0;
     if (!moov || moov.size > 256 * 1024 * 1024) return null;
     var dv = await readSlice(blob, moov.start, moov.size);
     var traks = children(dv, moov.hdr, moov.size).filter(function (b) { return b.type === 'trak'; });
     for (var k = 0; k < traks.length; k++) {
       var mdia = child(dv, traks[k], 'mdia'); if (!mdia) continue;
       var hdlr = child(dv, mdia, 'hdlr'); if (!hdlr || fourcc(dv, hdlr.body + 8) !== 'soun') continue;
+      /* tkhd: switched on? alternate_group ≠ 0: another version of the same sound (iPhone spatial audio, languages of one film) */
+      var tk = child(dv, traks[k], 'tkhd'), on = !tk || dv.getUint8(tk.body + 3) & 1, alt = tk ? dv.getUint16(tk.body + (dv.getUint8(tk.body) === 1 ? 46 : 34)) : 0;
+      if (out) { if (on && !(alt && alt === group)) out.tracks++; continue; }
       var minf = child(dv, mdia, 'minf'), stbl = minf && child(dv, minf, 'stbl'), stsd = stbl && child(dv, stbl, 'stsd');
       var entry = stsd && children(dv, stsd.body + 8, stsd.end)[0];
-      return entry ? entry.type.trim() : 'unknown';
+      var edts = child(dv, traks[k], 'edts'), elst = edts && child(dv, edts, 'elst'), mvhd = child(dv, { body: moov.hdr, end: moov.size }, 'mvhd'), wait = 0;
+      if (elst && mvhd) {
+        var v1 = dv.getUint8(elst.body) === 1, n = entries(dv, elst, 4, v1 ? 20 : 12);
+        for (var i = 0, o = elst.body + 8; i < n && dv.getInt32(o + (v1 ? 8 : 4)) === -1; i++, o += v1 ? 20 : 12) wait += v1 ? u64(dv, o) : dv.getUint32(o);
+        wait /= dv.getUint32(mvhd.body + (dv.getUint8(mvhd.body) === 1 ? 20 : 12)) || Infinity;
+      }
+      group = alt; out = { codec: entry ? entry.type.trim() : 'unknown', start: wait, tracks: 1 };
     }
-    return null;
+    return out;
+  }
+  /* SYNTECH-FIX (2026-12-23, EXP-08): of 5.1 only the first two channels were kept, so the voices (centre) disappeared; of a 4-channel camera,
+     microphones 3 and 4. planes (Float32Array per channel) → [left, right]: centre and surrounds at -3 dB, no LFE; 4 channels = 1+3 | 2+4, also -3 dB.
+     Turned down only where the sum would clip: gain.v, kept by the caller for a take that arrives in pieces. */
+  function mixdown(planes, gain) {
+    var ch = planes.length, h = Math.SQRT1_2;
+    if (ch <= 2) return planes;
+    var to = ch === 3 ? ['L', 'R', 'C'] : ch === 5 ? ['L', 'R', 'C', 'l', 'r'] : ch === 6 ? ['L', 'R', 'C', '', 'l', 'r'] : ch === 7 ? ['L', 'R', 'C', '', 'C', 'l', 'r'] : ch === 8 ? ['L', 'R', 'C', '', 'l', 'r', 'l', 'r'] : null;
+    var n = planes[0].length, L = new Float32Array(n), Rr = new Float32Array(n), peak = 0;
+    for (var c = 0; c < ch; c++) {
+      var p = planes[c], k = to ? to[c] : c % 2 ? 'r' : 'l';
+      var a = k === 'L' ? 1 : k === 'l' || k === 'C' ? h : 0, b = k === 'R' ? 1 : k === 'r' || k === 'C' ? h : 0;
+      if (a) for (var i = 0; i < n; i++) L[i] += a * p[i];
+      if (b) for (var j = 0; j < n; j++) Rr[j] += b * p[j];
+    }
+    for (var q = 0; q < n; q++) peak = Math.max(peak, Math.abs(L[q]), Math.abs(Rr[q]));
+    if (peak * gain.v > 1) gain.v = 1 / peak;
+    if (gain.v < 1) for (var x = 0; x < n; x++) { L[x] *= gain.v; Rr[x] *= gain.v; }
+    return [L, Rr];
+  }
+  /* the planes of an AudioData (a live take), mixed down to at most two */
+  function takePlanes(ad, ch, gain) {
+    var planes = [];
+    for (var c = 0; c < Math.max(ch, ad.numberOfChannels > 2 ? ad.numberOfChannels : 0); c++) {
+      var p = new Float32Array(ad.numberOfFrames);
+      try { ad.copyTo(p, { planeIndex: Math.min(c, ad.numberOfChannels - 1), format: 'f32-planar' }); } catch (e) { /* silence */ }
+      planes.push(p);
+    }
+    return ch === 2 ? mixdown(planes, gain) : planes.slice(0, ch);
   }
 
   function hasRVFC(video) { return typeof video.requestVideoFrameCallback === 'function'; }
 
   /* Seek and wait until the frame at t is decoded and presented (rVFC), short fallback otherwise. */
+  /* the picture the element holds now (hidden tabs send no frame callbacks) */
+  function shown(video) {
+    try { var f = new window.VideoFrame(video), t = f.timestamp / 1e6; f.close(); return { mediaTime: t }; } catch (e) { return null; }
+  }
   function seekFrame(video, t, aborted) {
     return new Promise(function (resolve) {
-      var done = false, seeked = false, meta = null, framed = !hasRVFC(video), handle = 0, fb = 0, poll = 0;
+      var done = false, seeked = false, meta = null, framed = !hasRVFC(video), handle = 0, fb = 0, poll = 0, before = document.hidden ? shown(video) : null;
       function finish() {
         if (done) return; done = true;
         clearTimeout(guard); clearTimeout(fb); clearInterval(poll);
-        video.removeEventListener('seeked', onSeeked);
+        video.removeEventListener('seeked', onSeeked); video.removeEventListener('error', finish);
         if (handle && !framed && video.cancelVideoFrameCallback) { try { video.cancelVideoFrameCallback(handle); } catch (e) { /* */ } }
-        resolve({ meta: meta, viaFrame: !!meta, stalled: !seeked });
+        if (!meta && document.hidden) meta = shown(video);
+        resolve({ meta: meta, viaFrame: !!meta, stalled: !seeked, failed: !!video.error });
       }
-      function onSeeked() { seeked = true; if (framed) finish(); else fb = setTimeout(finish, 250); }
+      /* SYNTECH-FIX (2026-12-23, EXP-07): in a hidden tab no frame callback comes and each picture waited a second or more. Go on when the
+         element holds another picture than before the seek (up to 150 ms: a source may hold the same one longer). */
+      async function hiddenFrame() {
+        for (var w = performance.now(), m = null; !done && performance.now() - w < 150; await pause(3)) {
+          m = shown(video);
+          if (m && m.mediaTime <= t + 0.001 && !(before && before.mediaTime === m.mediaTime)) break;
+        }
+        finish();
+      }
+      function onSeeked() { seeked = true; if (framed) finish(); else if (document.hidden) hiddenFrame(); else fb = setTimeout(finish, 250); }
+      /* SYNTECH-FIX (2026-12-23, EXP-21): a clip damaged half-way was waited for two minutes */
+      video.addEventListener('error', finish);
+      if (video.error) { setTimeout(finish, 0); return; }
       if (!framed) handle = video.requestVideoFrameCallback(function (now, m) { meta = m; framed = true; if (seeked) finish(); });
       video.addEventListener('seeked', onSeeked);
       /* never draw before the seek is really over (a slow software 4K/8K decode can take
@@ -380,12 +644,14 @@
     });
   }
 
-  async function ensureDuration(video) {
+  async function ensureDuration(video, aborted) {
     if (isFinite(video.duration) && video.duration > 0) return video.duration;
     await new Promise(function (res) {     /* MediaRecorder WebM: no duration until the end is touched */
       var on = function () { if (isFinite(video.duration)) { video.removeEventListener('durationchange', on); res(); } };
-      video.addEventListener('durationchange', on); setTimeout(res, 4000);
+      video.addEventListener('durationchange', on);
       try { video.currentTime = 1e9; } catch (e) { res(); }
+      /* SYNTECH-FIX (2026-12-23, EXP-11): given up after 4 s, too early for a big file on a slow disk: as long as it is still being read, up to 90 s */
+      (async function () { for (var w = performance.now(), e = 0; e < 90000 && (e < 4000 || video.seeking) && !video.error && !(aborted && aborted()); e = performance.now() - w) await pause(200); res(); })();
     });
     return isFinite(video.duration) ? video.duration : 0;
   }
@@ -428,6 +694,8 @@
     var r = null;
     if (file && typeof file.slice === 'function') { try { r = await probeContainer(file); } catch (e) { r = null; } }
     if (r) return r;
+    var mk = file && typeof file.slice === 'function' ? await probeMatroska(file) : null;
+    if (mk && mk.video) { r = snapRate(mk.video.fps, 0, 0); return { fps: r.fps, num: r.num, den: r.den, source: 'container' }; }
     if (!video) return { fps: 30, num: 30, den: 1, source: 'default' };
     return estimateFps(video);
   }
@@ -607,13 +875,19 @@
   }
   /* mp4-muxer target: streamed to the picked file (moov at the end, chunked writes), or blobTarget. mp4-muxer does not wait for
      its writes: the first one that fails is kept in .failed, and the export stops at the next picture. */
-  async function makeTarget(Mux, handle) {
+  async function makeTarget(Mux, handle, onFail) {
     if (!handle) return blobTarget(Mux);
-    var writable = await handle.createWritable(), write = writable.write, t = { writable: writable, failed: null };
+    var writable = await handle.createWritable(), write = writable.write, t = { writable: writable, failed: null, last: null, again: [] };
     writable.write = function (d) {
       var p = write.call(writable, d);
-      p.catch(function (e) { t.failed = t.failed || diskError(e); });
+      t.last = p.catch(function (e) { t.failed = t.failed || diskError(e); if (onFail) { t.again.push(d); onFail(t.failed); } });
       return p;
+    };
+    /* the pieces that were refused, once more; throws when the file still does not take them */
+    t.repair = async function () {
+      await t.last;
+      for (var list = t.again.splice(0); list.length;) await write.call(writable, list.shift());
+      t.failed = null;
     };
     t.target = new Mux.FileSystemWritableFileStreamTarget(writable, { chunkSize: PIECE });
     return t;
@@ -674,11 +948,28 @@
   /* Decoded file audio (48 kHz AudioBuffer | null), cached per file so render() and offlineAnalyser()
      decode once. Key: the Blob itself, else a fingerprint (size + type + first/last 64 KB) — fetch()
      of the same object URL returns a new Blob each time. */
-  var decodeCache = {}, decodeCacheFp = {}, MAX_DECODE = 2000 * 1024 * 1024;
+  var decodeCache = {}, decodeCacheFp = {}, LIMITS = { decode: 2000 * 1024 * 1024 };
   async function fingerprint(blob) {
     var h = 2166136261, a = new Uint8Array(await blob.slice(0, 65536).arrayBuffer()), b = new Uint8Array(await blob.slice(Math.max(0, blob.size - 65536)).arrayBuffer());
     [a, b].forEach(function (u) { for (var i = 0; i < u.length; i++) { h ^= u[i]; h = Math.imul(h, 16777619) >>> 0; } });
     return blob.size + '|' + (blob.type || '') + '|' + h.toString(16);
+  }
+  /* SYNTECH-FIX (2026-12-23, EXP-10): files over 2 GB were not decoded at all (the whole file would have to be in memory), so the effects did not
+     react to the sound, silently. Of an AAC track only its packets are needed: with ADTS headers they are a small file of their own. */
+  var AAC_ONLY_S = 3600;
+  function hourOnly(blob, ab) { return !!ab && !!blob && blob.size > LIMITS.decode && ab.duration > AAC_ONLY_S - 1; }
+  async function aacOnly(blob) {
+    var c = await probeAacCopy(blob, AAC_ONLY_S, true), a = c && c.asc;               /* an hour: decoded, it is more than a GB in memory */
+    if (!a) return null;
+    var fi = [96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350].indexOf(a.sampleRate), cc = a.channels === 8 ? 7 : a.channels;
+    if (fi < 0 || !cc) return null;
+    var parts = [], prof = (a.aot === 5 || a.aot === 29 ? 2 : a.aot) - 1;
+    if (prof < 0 || prof > 3) return null;
+    c.items.forEach(function (it) {
+      var n = it.data.length + 7;
+      parts.push(new Uint8Array([0xff, 0xf1, prof << 6 | fi << 2 | cc >> 2, (cc & 3) << 6 | n >> 11, n >> 3 & 255, (n & 7) << 5 | 0x1f, 0xfc]), it.data);
+    });
+    return new Blob(parts, { type: 'audio/aac' });
   }
   function decodeFileAudio(blob, rate) {
     rate = Math.round(rate || 48000);
@@ -686,14 +977,22 @@
     var wm = decodeCache[rate] || (decodeCache[rate] = new WeakMap());
     if (wm.has(blob)) return wm.get(blob);
     var p = (async function () {
-      if (blob.size > MAX_DECODE) return null;
       var fp = null;
       try { fp = (await fingerprint(blob)) + '@' + rate; if (decodeCacheFp[fp]) return decodeCacheFp[fp]; } catch (e) { fp = null; }
       var Ctx = window.OfflineAudioContext || window.webkitOfflineAudioContext;
       if (!Ctx) return null;
       var job = (async function () {
-        try { return await new Ctx(2, rate, rate).decodeAudioData(await blob.arrayBuffer()); }
-        catch (e) { return null; }          /* no audio track (or undecodable): silence, no error */
+        try {
+          var from = blob.size > LIMITS.decode ? await aacOnly(blob) : blob;
+          if (!from) return null;
+          var ab = await new Ctx(2, rate, rate).decodeAudioData(await from.arrayBuffer());
+          /* SYNTECH-FIX (2026-12-23, EXP-09): sound that starts after the picture was moved to its start: that much silence comes first */
+          var snd = await probeSoundTrack(blob).catch(function () { return null; }), pad = snd ? Math.round(snd.start * ab.sampleRate) : 0;
+          if (!(pad > 0 && pad < ab.sampleRate * 3600)) return ab;
+          var out = new AudioBuffer({ length: ab.length + pad, numberOfChannels: ab.numberOfChannels, sampleRate: ab.sampleRate });
+          for (var c = 0; c < ab.numberOfChannels; c++) out.copyToChannel(ab.getChannelData(c), c, pad);
+          return out;
+        } catch (e) { return null; }          /* no audio track (or undecodable): silence, no error */
       })();
       if (fp) {                                       /* keep one file (per rate): the operator works on one clip */
         var pre = fp.slice(fp.indexOf('@'));
@@ -706,14 +1005,17 @@
     return p;
   }
   async function decodeAudio(blob, seconds, warnings, loop) {
-    if (blob && blob.size > MAX_DECODE) { warnings.push('source over 2 GB and not AAC-in-MP4: audio not included (memory)'); return null; }
     var ab = await decodeFileAudio(blob);
+    if (!ab && blob && blob.size > LIMITS.decode) { warnings.push('source over 2 GB and not AAC-in-MP4: audio not included (memory)'); return null; }
     if (!ab || !ab.length) return null;
-    var ch = Math.min(2, ab.numberOfChannels), want = Math.round(seconds * ab.sampleRate);
+    if (hourOnly(blob, ab) && seconds > ab.duration + 1 && !loop) warnings.push('source over 2 GB: only the first hour of its sound is in the file (memory)');
+    var all = []; for (var a = 0; a < ab.numberOfChannels; a++) all.push(ab.getChannelData(a));
+    all = mixdown(all, { v: 1 });
+    var ch = all.length, want = Math.round(seconds * ab.sampleRate);
     var n = loop ? want : Math.min(ab.length, want);
     var planes = [];
     for (var c = 0; c < ch; c++) {
-      var src = ab.getChannelData(c);
+      var src = all[c];
       if (loop && ab.length < want) {            /* a looping soundtrack (the Lab's TRACK) shorter than the video: tiled */
         var tiled = new Float32Array(want);
         for (var o = 0; o < want; o += ab.length) tiled.set(src.subarray(0, Math.min(ab.length, want - o)), o);
@@ -753,7 +1055,7 @@
       var n = Math.min(BLOCK, pcm.length - off);
       var ad = new window.AudioData({ format: 'f32-planar', sampleRate: sr, numberOfFrames: n, numberOfChannels: ch, timestamp: Math.round(off * 1e6 / sr), data: planarData(pcm.planes, off, n) });
       enc.encode(ad); ad.close();
-      if (enc.encodeQueueSize > 32) await new Promise(function (r) { setTimeout(r, 0); });
+      if (enc.encodeQueueSize > 32) await pause(0);
     }
     await enc.flush(); enc.close();
     if (err) throw err;
@@ -913,7 +1215,9 @@
     }
     if (!scratchRef.yuv) return new window.VideoFrame(cvs, { timestamp: ts, duration: dur });
     try { return scratchRef.yuv.bytes(cvs, sx, sy); } catch (e) {
-      scratchRef.yuv.destroy(); scratchRef.yuv = null; scratchRef.yuvFailed = String(e && e.message || e);
+      scratchRef.yuv.destroy(); scratchRef.yuvFailed = String(e && e.message || e);
+      /* SYNTECH-FIX (2026-12-23, EXP-03): only the converter lost its context: a new one, not the browser's colours for the rest of the file */
+      scratchRef.renewed = (scratchRef.renewed || 0) + 1; scratchRef.yuv = scratchRef.renewed < 4 ? undefined : null;
       return grab(fr, W, H, ts, dur, scratchRef);
     }
   }
@@ -972,7 +1276,10 @@
     if (!audio && !warnings.some(function (x) { return /audio/i.test(x); })) {
       var snd = null;
       try { snd = await probeSoundTrack(afile); } catch (e) { snd = null; }
-      if (snd) warnings.push('the source audio (' + snd + ') could not be included — the file is silent');
+      if (snd) warnings.push('the source audio (' + snd.codec + ') could not be included — the file is silent');
+    } else if (audio) {
+      var more = await probeSoundTrack(afile).catch(function () { return null; });
+      if (more && more.tracks > 1) warnings.push('the file has ' + more.tracks + ' audio tracks: only the first one is in the export');
     }
     if (aborted()) return STOPPED;
     return { audio: audio, audioCodec: audioCodec };
@@ -995,6 +1302,7 @@
     var tsOf = function (i) { return Math.round(i * 1e6 * o.den / o.num); }, durOf = function (i) { return tsOf(i + 1) - tsOf(i); };
     var kfi = Math.max(1, Math.round(fps));                       /* a key frame every ~1 s */
     var own = null, venc = null, muxer = null, tgt = null, err = null, first = null, audioIdx = 0, written = 0, audioEnd = Infinity;
+    var lost = lossWatch(), last = null, choice = null, early = [], came = false;
 
     function feedAudio(us) {
       if (!audio) return;
@@ -1006,19 +1314,45 @@
       }
     }
     function read(fr, i) {
+      if (lost(last = fr.canvas)) throw new Error(RESET);         /* EXP-03 */
       var p = grab(fr, W, H, tsOf(i), durOf(i), scratchRef);
+      if (lost(last)) { if (p.close) p.close(); throw new Error(RESET); }
       if (own && !(p instanceof Uint8Array)) {                    /* the graphics context was lost: once more with a new one */
         p.close(); scratchRef.yuv = undefined; p = grab(fr, W, H, tsOf(i), durOf(i), scratchRef);
         if (!(p instanceof Uint8Array)) { p.close(); throw new Error('the graphics card stopped answering — nothing was saved'); }
       }
       return p;
     }
+    async function openOwn(qp) {
+      own = await (await loadOwn()).open({ width: W, height: H, num: o.num, den: o.den, qp: qp, stride: scratchRef.yuv.stride, rows: scratchRef.yuv.rows,
+        maxBitrate: ownLimit(W, H, fps), onSample: function (data, key, i) {
+          feedAudio(tsOf(i));
+          muxer.addVideoChunkRaw(data, key ? 'key' : 'delta', tsOf(i), durOf(i), i ? undefined :
+            { decoderConfig: { codec: own.codec, codedWidth: W, codedHeight: H, description: own.description, colorSpace: Object.assign({}, BT709) } });
+        } });
+    }
+    /* SYNTECH-FIX (2026-12-23, EXP-18): some machines say their encoder works, then it dies before it gives a single picture: the export was
+       impossible below QUALITY 80. Nothing is in the file yet: the app's own encoder starts over with the pictures kept so far (early). */
+    async function rescue() {
+      if (came || own || !early || !early.length || !err || choice.cand.mux !== 'avc' || !scratchRef.yuv) return false;
+      var why = err;
+      try { await openOwn(Math.min(40, ownQp(o.quality))); } catch (e) { return false; }
+      try { venc.close(); } catch (e) { /* closed by the error */ }
+      venc = null; err = null;
+      o.warnings.push('fallback: the browser encoder did not start (' + (why.message || why) + '), the app encoder was used');
+      for (var k = 0; k < early.length; k++) await own.push(early[k], k % kfi === 0);
+      early = null;
+      return true;
+    }
     async function encode(p, i) {
       if (own) await own.push(p, i % kfi === 0);
       else {
+        if (came) early = null;
+        else if (early) { if (p instanceof Uint8Array && i < 24 && early.length === i) early.push(p.slice()); else early = null; }
         var f = p instanceof Uint8Array ? scratchRef.yuv.wrap(tsOf(i), durOf(i)) : p;
-        try { if (err) throw err; venc.encode(f, { keyFrame: i % kfi === 0 }); } finally { f.close(); }
-        while (venc.encodeQueueSize > 2 && !err) await new Promise(function (r) { setTimeout(r, 2); });
+        try { if (!err) venc.encode(f, { keyFrame: i % kfi === 0 }); } catch (e) { err = err || e; } finally { f.close(); }
+        while (!err && venc.encodeQueueSize > 2) await pause(2);
+        if (err) await rescue();
       }
       if (err || tgt.failed) throw err || tgt.failed;
       written = i + 1;
@@ -1036,15 +1370,10 @@
       if (o.quality >= OWN_FROM && !scratchRef.noYuv) {
         try {
           if (!(first instanceof Uint8Array)) throw new Error('no WebGL2 colour pass');
-          own = await (await loadOwn()).open({ width: W, height: H, num: o.num, den: o.den, qp: ownQp(o.quality), stride: scratchRef.yuv.stride, rows: scratchRef.yuv.rows,
-            maxBitrate: ownLimit(W, H, fps), onSample: function (data, key, i) {
-              feedAudio(tsOf(i));
-              muxer.addVideoChunkRaw(data, key ? 'key' : 'delta', tsOf(i), durOf(i), i ? undefined :
-                { decoderConfig: { codec: own.codec, codedWidth: W, codedHeight: H, description: own.description, colorSpace: Object.assign({}, BT709) } });
-            } });
+          await openOwn(ownQp(o.quality));
         } catch (e) { o.warnings.push('fallback: browser encoder, lower quality (' + ((e && e.message) || e) + ')'); }
       }
-      var choice = own ? null : await encoderFor(W, H, fps, o.quality);
+      choice = own ? null : await encoderFor(W, H, fps, o.quality);
       if (!own && !choice) throw noEncoderError(W, H, fps);
       tgt = await makeTarget(o.Mux, o.handle);
       /* frameRate = ticks per second, at least 1000 per picture, as cameras write: with one or two Chromium seeks half a picture off */
@@ -1054,8 +1383,8 @@
       muxer = new o.Mux.Muxer(muxOpts);
       if (!own) {
         venc = new window.VideoEncoder({
-          output: function (chunk, meta) { try { feedAudio(chunk.timestamp); muxer.addVideoChunk(chunk, tagColour(meta, scratchRef)); } catch (e) { err = e; } },
-          error: function (e) { err = e; }
+          output: function (chunk, meta) { came = true; try { feedAudio(chunk.timestamp); muxer.addVideoChunk(chunk, tagColour(meta, scratchRef)); } catch (e) { err = e; } },
+          error: function (e) { err = err || e; }
         });
         venc.configure(choice.config);
       }
@@ -1070,12 +1399,17 @@
       /* the last frames, the audio up to endUs, the file */
       finish: async function (filename, endUs) {
         audioEnd = endUs;
+        if (!own) {
+          try { await venc.flush(); } catch (e) { err = err || e; }
+          if (err && !(await rescue())) throw err;
+          if (venc) { venc.close(); venc = null; }
+        }
         if (own) await own.finish();
-        else { try { await venc.flush(); } catch (e) { throw err || e; } if (err) throw err; venc.close(); venc = null; }
+        if (lost(last)) throw new Error(RESET);                   /* EXP-03: during the last pictures */
         feedAudio(endUs);
         muxer.finalize();
         var r = { colour: colourLabel(scratchRef, o.warnings), chroma: scratchRef.yuv && scratchRef.yuv.linear ? 'exact' : 'average', bytes: await saveTarget(tgt, o.handle, filename) };
-        if (own) { r.qp = ownQp(o.quality); r.maxQp = own.maxQp; r.bitrate = Math.round(own.bytes * 8 * fps / written); }
+        if (own) { r.codec = 'H.264 High (' + own.codec + ')'; r.engine = 'syn-h264'; r.qp = Math.min(40, ownQp(o.quality)); r.maxQp = own.maxQp; r.bitrate = Math.round(own.bytes * 8 * fps / written); }
         return r;
       },
       close: close
@@ -1090,7 +1424,9 @@
     var onProgress = typeof opts.onProgress === 'function' ? opts.onProgress : function () {};
     var signal = opts.signal || null;
     var aborted = function () { return !!(signal && signal.aborted) || (typeof opts.shouldStop === 'function' && !!opts.shouldStop()); };
-    var handle = null, picked = false, sink = null, prepared = false, ok = false, playGuard = null;
+    var handle = null, picked = false, sink = null, prepared = false, ok = false, playGuard = null, free = hold({ busy: true, notice: opts.onNotice });
+    /* EXP-12: caught from the start (the save dialog may stay open for long) */
+    var fileP = Promise.resolve(opts.file).catch(function () { return null; }), audioP = opts.audioFile ? Promise.resolve(opts.audioFile).catch(function () { return null; }) : null;
     try {
       if (!isSupported()) throw new Error('WebCodecs is not available in this browser');
       if (!video || typeof getFrame !== 'function') throw new Error('render: video and getFrame are required');
@@ -1103,17 +1439,22 @@
 
       var Mux = await loadMuxer();
       onProgress(0, 0, 'probe', {});
-      var file = await Promise.resolve(opts.file).catch(function () { return null; });
+      var file = await fileP;
       /* audioFile (optional): the audio is taken from THIS file instead of `file` (the Lab's TRACK); audioLoop
          tiles it when it is shorter than the video. A promise is fine. */
-      var afile = opts.audioFile ? await Promise.resolve(opts.audioFile).catch(function () { return null; }) : file;
+      var afile = audioP ? await audioP : file;
       if (aborted()) return (result = { stopped: true });
+      /* SYNTECH-FIX (2026-12-23, EXP-12): the export went on without sound and with a guessed frame rate, and said nothing */
+      if ((opts.file && !file) || (opts.audioFile && !afile)) warnings.push('the ' + (opts.audioFile && !afile ? 'audio' : 'source') + ' file could not be read again: no audio' + (file ? '' : ', frame rate estimated'));
 
       if (typeof opts.prepare === 'function') { prepared = true; await opts.prepare(); }
       if (!video.paused) video.pause();
 
       var rate = opts.rate || await probeFps(file, video);
-      var dur = await ensureDuration(video);
+      var dur = await ensureDuration(video, aborted);
+      if (aborted()) return (result = { stopped: true });
+      /* SYNTECH-FIX (2026-12-23, EXP-11): without a length the file had one picture and a "✓" */
+      if (!rate.frames && !(dur > 0)) throw new Error('the length of this video could not be read — nothing was saved. Convert it to MP4 and try again');
       var num = rate.num, den = rate.den;
       var total = rate.frames || Math.max(1, Math.round(dur * num / den));
       /* the element's duration is the authority for what is PRESENTED (seeks are in presentation time:
@@ -1136,7 +1477,9 @@
       if (aborted()) return (result = { stopped: true });
 
       /* 3. frame loop */
-      var W = 0, H = 0, mismatches = 0, reseeks = 0, rvfcFrames = 0, lastProg = 0;
+      var W = 0, H = 0, mismatches = 0, reseeks = 0, rvfcFrames = 0, lastProg = 0, offs = [], damaged = function (i) {      /* EXP-21 */
+        return new Error('the video cannot be read at ' + clock(i * den / num) + ' (damaged file) — nothing was saved');
+      };
       var guardFixes = 0, onPlay = function () { try { video.pause(); } catch (e) { /* */ } };
       video.addEventListener('play', onPlay); playGuard = onPlay;
       var lastT = Math.max(0, dur - 0.0005);
@@ -1146,12 +1489,14 @@
         var f0 = i * den / num, f1 = (i + 1) * den / num;
         var sk = await seekFrame(video, Math.min((i + 0.5) * den / num, lastT), aborted);
         if (aborted()) return (result = { stopped: true });
+        if (sk.failed) throw damaged(i);
         if (sk.stalled && video.seeking) throw new Error('the video decoder stalled while seeking frame ' + (i + 1) + ' of ' + total + ' — nothing was saved');
         /* the frame must be decoded before the effect draws it (else effects paint their black
            "no source" frame): wait while the element has no current data, up to 60 s */
         for (var w0 = Date.now(); (video.seeking || video.readyState < 2) && Date.now() - w0 < 60000;) {
           if (aborted()) return (result = { stopped: true });
-          await new Promise(function (r) { setTimeout(r, 20); });
+          if (video.error) throw damaged(i);
+          await pause(20);
         }
         if (video.seeking || video.readyState < 2) throw new Error('the video frame ' + (i + 1) + ' of ' + total + ' never decoded — nothing was saved');
         if (sk.viaFrame && typeof sk.meta.mediaTime === 'number') {
@@ -1164,8 +1509,10 @@
             sk = await seekFrame(video, nudge, aborted);
             if (aborted()) return (result = { stopped: true });
             mt = sk.meta && sk.meta.mediaTime;
+            if (sk.failed) throw damaged(i);
             if (typeof mt === 'number' && (mt < f0 - 0.0008 || mt >= f1 - 0.0008)) mismatches++;
           }
+          if (rate.steady && i >= (rate.lead || 0) && typeof mt === 'number') offs.push(mt - f0);
         }
         /* the operator must not move the clip during a render: if currentTime left this frame's
            interval (scrub / loop / play), re-seek once before drawing */
@@ -1174,7 +1521,8 @@
           if (!video.paused) video.pause();
           await seekFrame(video, Math.min((i + 0.5) * den / num, lastT), aborted);
           if (aborted()) return (result = { stopped: true });
-          for (var w1 = Date.now(); (video.seeking || video.readyState < 2) && Date.now() - w1 < 60000;) await new Promise(function (r) { setTimeout(r, 20); });
+          for (var w1 = Date.now(); (video.seeking || video.readyState < 2) && Date.now() - w1 < 60000 && !video.error;) await pause(20);
+          if (video.error) throw damaged(i);
         }
         var fr = await getFrame(i, f0);
         if (aborted()) return (result = { stopped: true });
@@ -1194,6 +1542,13 @@
         }
       }
 
+      /* SYNTECH-FIX (2026-12-23, EXP-13): pictures other than the one asked for were counted and never reported. Only where every source picture
+         lasts the same (rate.steady), against the usual offset (a trimmed clip starts between two pictures) */
+      if (offs.length) {
+        var usual = offs.slice().sort(function (a, b) { return a - b; })[offs.length >> 1], wrong = offs.filter(function (d) { return Math.abs(d - usual) > 0.6 * den / num; }).length;
+        if (wrong) warnings.push(wrong + (wrong === 1 ? ' frame' : ' frames') + ' may be repeated: the browser showed another picture of the clip');
+      }
+
       /* 4. finish */
       onProgress(total, total, 'finalize', {});
       Object.assign(result, await sink.finish(filename, Infinity));
@@ -1201,7 +1556,7 @@
       result.renderFps = Math.round(total / Math.max(0.1, result.seconds) * 100) / 100;
       result.guardReseeks = guardFixes; result.rvfcFrames = rvfcFrames; result.reseeks = reseeks; result.frameMismatches = mismatches;
       result.savedTo = handle ? 'file' : 'download';
-      result.warnings = warnings;
+      result.warnings = warnings; result.notes = notesOf(warnings);
       ok = true;
       return result;
     } catch (e) {
@@ -1213,6 +1568,7 @@
       /* stopped / failed: nothing saved — the empty file the save dialog created goes too */
       if (!ok && picked && handle && typeof handle.remove === 'function') { try { await handle.remove(); } catch (e) { /* */ } }
       if (prepared && typeof opts.finish === 'function') { try { await opts.finish(result); } catch (e) { /* */ } }
+      free();
       window.__synExportLast = result;
     }
   }
@@ -1260,7 +1616,7 @@
     };
     var tsOf = function (i) { return Math.round(i * 1e6 * den / num); };
     var done = (async function () {
-      var tStart = performance.now(), warnings = [], handle = null, picked = false, sink = null, prepared = false, ok = false, result = null;
+      var tStart = performance.now(), warnings = [], handle = null, picked = false, sink = null, prepared = false, ok = false, result = null, free = hold({ busy: true, notice: opts.onNotice });
       var filename = opts.filename || ('sequence_' + Date.now() + '.mp4');
       try {
         if (!isSupported()) throw new Error('WebCodecs is not available in this browser');
@@ -1279,6 +1635,7 @@
         if (fixed && opts.audioFile && opts.audio !== false) {
           onProgress(0, fixed, 'audio', {});
           var af = await Promise.resolve(opts.audioFile).catch(function () { return null; });
+          if (!af) warnings.push('the audio file could not be read again: no audio');       /* EXP-12 */
           if (af) {
             var fa = await fileAudio(af, fixed * den / num, !!opts.audioLoop, warnings, aborted);
             if (fa === STOPPED) return (result = { stopped: true });
@@ -1296,7 +1653,7 @@
             for (;;) {
               var wait = t0 + t * 1000 - performance.now();
               if (wait <= 0 || aborted() || i >= target()) break;
-              await new Promise(function (r) { wake = r; setTimeout(r, Math.min(wait, 50)); });
+              await new Promise(function (r) { wake = r; pause(Math.min(wait, 50)).then(r); });
               wake = null;
             }
             if (aborted()) return (result = { stopped: true });
@@ -1314,7 +1671,7 @@
           } else await sink.put(fr, i);
           framesDone = i + 1;
           /* behind realtime (or offline) there is no pacing wait: give the page one task per frame (the STOP click) */
-          await new Promise(function (r) { setTimeout(r, 0); });
+          await pause(0);
           var now = performance.now();
           if (now - lastProg > 200) {
             lastProg = now;
@@ -1330,7 +1687,7 @@
         result.seconds = Math.round((performance.now() - tStart) / 100) / 10;
         result.renderFps = Math.round(framesDone / Math.max(0.1, (performance.now() - t0) / 1000) * 100) / 100;
         result.savedTo = handle ? 'file' : 'download';
-        result.warnings = warnings;
+        result.warnings = warnings; result.notes = notesOf(warnings);
         ok = true;
         return result;
       } catch (e) {
@@ -1340,6 +1697,7 @@
         if (sink) await sink.close();
         if (!ok && picked && handle && typeof handle.remove === 'function') { try { await handle.remove(); } catch (e) { /* */ } }
         if (prepared && typeof opts.finish === 'function') { try { await opts.finish(result); } catch (e) { /* */ } }
+        free();
         window.__synExportLast = result;
       }
     })();
@@ -1358,8 +1716,31 @@
 
   /* ───────────────────────── B. realtime recorder (live sources) ───────────────────────── */
   /* recordLive({canvas | getCanvas() → canvas | {canvas,sx,sy,sw,sh}, fps=60 (number | Promise), audioStream?, quality (0…100),
-       filename, onProgress(sec, info), useFilePicker, fileHandle}) → { stop(): Promise<result>, done }
-     Call it synchronously from the click (the save dialog opens first). */
+       filename, onProgress(sec, info), useFilePicker, fileHandle, removeHandle,
+       onState('recording', warnings), onNotice(text, ms)}) → { stop(): Promise<result>, done }
+     Call it synchronously from the click (the save dialog opens first).
+     onState: the first picture is recorded (the clock of the button starts here); warnings: what the user should know now (no sound …).
+     removeHandle: also a fileHandle given by the caller is removed when nothing is saved (an empty file would stay).
+     A take that breaks ends by itself: done resolves without stop(), result.broken = {at, why}. */
+  /* SYNTECH-FIX (2026-12-23, EXP-04): a take whose encoder died or whose disk filled up went on "recording" into nothing, and at STOP everything
+     was thrown away. It ends by itself at once and says so; what was recorded is kept when the encoder died, and lost when the disk is
+     full (Chromium refuses everything after the first refused write). broken = {why, e, at (s)} | null. */
+  async function endTake(encoders, broken, fail) {               /* the last chunks; an encoder that died has given all it had */
+    for (var i = 0; i < encoders.length; i++) if (encoders[i]) {
+      try { if (encoders[i].state === 'configured') await encoders[i].flush(); } catch (e) { fail(e); }
+      try { encoders[i].close(); } catch (e) { /* */ }
+    }
+  }
+  async function closeTake(t, at) {                              /* a refused piece once more; if the disk still refuses, nothing can be kept */
+    if (!t.writable) return;
+    await t.last;
+    if (!t.failed) return;
+    var full = /disk is full/.test(t.failed.message || '');
+    try { await t.repair(); } catch (e) {
+      throw new Error((full ? 'the disk is full' : 'the file could not be written') + ': the recording stopped at ' + clock(at) + ' and could not be saved' + (full ? '. Free some space and record again' : ''));
+    }
+  }
+  function whyBroken(e, what) { return /disk is full/.test(e && e.message || '') ? 'the disk is full' : what || 'the encoder of this computer stopped'; }
   function recordLive(opts) {
     var stopRequested = false, stopResolve = null, warnings = [];
     var stopP = new Promise(function (r) { stopResolve = r; });
@@ -1373,6 +1754,11 @@
     };
     var done = (async function () {
       var t0 = performance.now(), handle = null, picked = false, tgt = null, venc = null, aenc = null, reader = null, ok = false, result = null, rafId = 0, scratchRef = {};
+      var free = hold({ busy: true, notice: opts.onNotice }), lost = lossWatch(), broken = null, start = 0, savedUs = 0;
+      var fail = function (e, what) {                              /* EXP-04 */
+        if (!broken) broken = { e: e, why: whyBroken(e, what), at: start ? (performance.now() - start) / 1000 : 0 };
+        stopRequested = true; stopResolve();
+      };
       try {
         var loc = await askSaveLocation(opts, filename, warnings);
         if (loc.cancelled) return (result = { stopped: true, cancelled: true });
@@ -1400,14 +1786,15 @@
           } else warnings.push('the audio stream sent no data: video without audio');
         } else if (atrack) warnings.push('audio capture (MediaStreamTrackProcessor) unavailable: video without audio');
         if (stopRequested) return (result = { stopped: true });
-        tgt = await makeTarget(Mux, handle);
+        tgt = await makeTarget(Mux, handle, fail);
+        /* SYNTECH-FIX (2026-12-23, EXP-23): one tick per picture: Chromium seeks half a picture off in such files (as in openSink) */
         var muxOpts = { target: tgt.target, fastStart: false, firstTimestampBehavior: 'strict',
-          video: { codec: choice.cand.mux, width: W, height: H, frameRate: fps } };
+          video: { codec: choice.cand.mux, width: W, height: H, frameRate: fps * 1000 } };
         if (apick) muxOpts.audio = { codec: apick.cand.mux, numberOfChannels: apick.config.numberOfChannels, sampleRate: apick.config.sampleRate };
-        var muxer = new Mux.Muxer(muxOpts), err = null;
-        venc = new window.VideoEncoder({ output: function (c, m) { try { muxer.addVideoChunk(c, tagColour(m, scratchRef)); } catch (e) { err = e; } }, error: function (e) { err = e; } });
+        var muxer = new Mux.Muxer(muxOpts);
+        venc = new window.VideoEncoder({ output: function (c, m) { try { muxer.addVideoChunk(c, tagColour(m, scratchRef)); savedUs = c.timestamp + (c.duration || 0); } catch (e) { fail(e); } }, error: function (e) { fail(e); } });
         venc.configure(choice.config);
-        var start = 0, lastIdx = -1, lastKey = -fps, frames = 0, dropped = 0;
+        var lastIdx = -1, lastKey = -fps, frames = 0, dropped = 0;
         scratchRef.noYuv = opts.limitedRange === false;
         if (!scratchRef.noYuv) {                 /* realtime: keep the GPU colour pass only if it is cheap here */
           var yb = makeYuv(W, H), bt = 0;
@@ -1423,37 +1810,38 @@
         }
         /* video: one frame per presented canvas frame (rAF after the effect's own draw), on the 1/fps grid */
         var tick = function () {
-          if (stopRequested || err) return;
+          if (stopRequested) return;
           rafId = requestAnimationFrame(tick);
-          if (!start) start = performance.now();           /* the first captured frame is t = 0 */
+          if (!start) {                                    /* the first captured frame is t = 0 */
+            start = performance.now();
+            if (typeof opts.onState === 'function') { try { opts.onState('recording', notesOf(warnings)); } catch (e) { /* */ } }
+          }
           var idx = Math.round((performance.now() - start) / 1000 * fps);
           if (idx <= lastIdx) return;
           if (venc.encodeQueueSize > 6) { dropped++; return; }      /* realtime: never block the effect */
-          var rg = getRegion(), ts = Math.round(idx * 1e6 / fps);
-          var fr; try { fr = frameOf(rg, W, H, ts, Math.round(1e6 / fps), scratchRef); } catch (e) { return; }
+          var rg, ts = Math.round(idx * 1e6 / fps);
+          try { rg = getRegion(); } catch (e) { fail(null, (e && e.message) || String(e)); return; }                 /* the caller gives up: its words are the reason */
+          var fr; if (lost(rg.canvas)) { fail(null, 'the graphics card was reset'); return; }            /* EXP-03 */
+          try { fr = frameOf(rg, W, H, ts, Math.round(1e6 / fps), scratchRef); } catch (e) { return; }
+          if (lost(rg.canvas)) { fr.close(); fail(null, 'the graphics card was reset'); return; }
           var key = idx - lastKey >= fps; if (key) lastKey = idx;
-          try { venc.encode(fr, { keyFrame: key }); } finally { fr.close(); }
+          try { venc.encode(fr, { keyFrame: key }); } catch (e) { fail(e); return; } finally { fr.close(); }
           lastIdx = idx; frames++;
           if (frames % 15 === 0) onProgress((performance.now() - start) / 1000, { frames: frames, dropped: dropped, width: W, height: H });
         };
         var audioPump = null;
         if (apick) {
           var ach = apick.config.numberOfChannels, asr = apick.config.sampleRate, aMeta = null, aFirst = true;
-          aenc = new window.AudioEncoder({ output: function (c, m) { try { muxer.addAudioChunk(c, aFirst ? (aMeta = m) : undefined); aFirst = false; } catch (e) { err = e; } }, error: function (e) { err = e; } });
+          aenc = new window.AudioEncoder({ output: function (c, m) { try { muxer.addAudioChunk(c, aFirst ? (aMeta = m) : undefined); aFirst = false; } catch (e) { fail(e); } }, error: function (e) { fail(e, 'the audio encoder of this computer stopped'); } });
           aenc.configure(apick.config);
-          var written = 0;
+          var written = 0, mixGain = { v: 1 };
           var encodePlanes = function (planes, n) {
             var ad = new window.AudioData({ format: 'f32-planar', sampleRate: asr, numberOfFrames: n, numberOfChannels: ach, timestamp: Math.round(written * 1e6 / asr), data: planarData(planes, 0, n) });
             aenc.encode(ad); ad.close(); written += n;
           };
           var take = function (ad) {
             if (!start) { ad.close(); return; }            /* audio before the first video frame: not part of the clip */
-            var n = ad.numberOfFrames, planes = [];
-            for (var c = 0; c < ach; c++) {
-              var p = new Float32Array(n);
-              try { ad.copyTo(p, { planeIndex: Math.min(c, ad.numberOfChannels - 1), format: 'f32-planar' }); } catch (e) { /* silence */ }
-              planes.push(p);
-            }
+            var n = ad.numberOfFrames, planes = takePlanes(ad, ach, mixGain);
             ad.close();
             /* keep audio on the video clock: pad with silence when the stream lags, drop when it leads */
             var due = Math.round((performance.now() - start) / 1000 * asr) - n;
@@ -1469,24 +1857,25 @@
               if (stopRequested) { r.value.close(); break; }
               take(r.value);
             }
-          })();
+          })().catch(function (e) { if (!stopRequested) fail(e, 'the sound stopped'); });
         }
         rafId = requestAnimationFrame(tick);
         await stopP;
         cancelAnimationFrame(rafId);
         if (reader) { try { reader.cancel(); } catch (e) { /* */ } }
         if (audioPump) { try { await audioPump; } catch (e) { /* */ } }
-        if (err) throw err;
-        if (!frames) throw new Error('no frame was recorded');
-        await venc.flush(); venc.close(); venc = null;
-        if (aenc) { await aenc.flush(); aenc.close(); aenc = null; }
-        if (err) throw err;
-        muxer.finalize();
-        var bytes = await saveTarget(tgt, handle, filename);
         var sec = start ? (performance.now() - start) / 1000 : 0;
+        if (!frames && !broken) throw new Error('no frame was recorded');
+        await endTake([venc, aenc], broken, fail); venc = aenc = null;
+        if (broken && !savedUs) throw new Error(broken.why + (broken.e && broken.e.message ? ' (' + broken.e.message + ')' : '') + ' — nothing was recorded');
+        muxer.finalize();
+        await closeTake(tgt, broken ? broken.at : sec);
+        var bytes = await saveTarget(tgt, handle, filename);
+        if (broken) { sec = savedUs / 1e6; warnings.unshift('the recording ended by itself at ' + clock(broken.at) + ': ' + broken.why + '. Saved up to there'); if (!opts.onState && window.SynNotice) window.SynNotice.show('⚠ ' + warnings[0], 9000); }
         result = { filename: filename, codec: choice.cand.label + ' (' + choice.cand.codec + ')', audioCodec: apick ? apick.cand.label : 'none',
           width: W, height: H, fps: fps, num: fps, den: 1, frames: frames, dropped: dropped, bytes: bytes,
-          seconds: Math.round(sec * 10) / 10, realtime: true, savedTo: handle ? 'file' : 'download', colour: colourLabel(scratchRef, warnings), warnings: warnings };
+          seconds: Math.round(sec * 10) / 10, realtime: true, savedTo: handle ? 'file' : 'download', colour: colourLabel(scratchRef, warnings), warnings: warnings, notes: notesOf(warnings) };
+        if (broken) result.broken = { at: Math.round(broken.at * 10) / 10, why: broken.why };
         ok = true;
         return result;
       } catch (e) {
@@ -1499,7 +1888,8 @@
         if (aenc) { try { aenc.close(); } catch (e) { /* */ } }
         if (reader) { try { reader.cancel(); } catch (e) { /* */ } }
         if (tgt && tgt.writable) { try { await tgt.writable.abort(); } catch (e) { /* */ } }
-        if (!ok && picked && handle && typeof handle.remove === 'function') { try { await handle.remove(); } catch (e) { /* */ } }
+        if (!ok && (picked || opts.removeHandle) && handle && typeof handle.remove === 'function') { try { await handle.remove(); } catch (e) { /* */ } }     /* EXP-17 */
+        free();
         window.__synExportLast = result;
       }
     })();
@@ -1521,15 +1911,18 @@
     var bps = bitrateFor(c.width, c.height, fps, opts.quality);
     var rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: bps }), parts = [];
     rec.ondataavailable = function (e) { if (e.data.size) parts.push(e.data); };
-    var t0 = performance.now();
+    var t0 = performance.now(), ended = new Promise(function (r) { rec.onstop = r; });
     rec.start(250);
-    await stopP;
-    await new Promise(function (r) { rec.onstop = r; rec.stop(); });
+    if (typeof opts.onState === 'function') { try { opts.onState('recording', []); } catch (e) { /* */ } }
+    await Promise.race([stopP, ended]);                          /* EXP-04: it also stops by itself, on an error */
+    if (rec.state !== 'inactive') rec.stop();
+    await ended;
     var blob = new Blob(parts, { type: 'video/mp4' });
+    if (!blob.size) throw new Error('nothing was recorded');
     downloadBlob(blob, filename);
     warnings.push('MediaRecorder fallback (no WebCodecs): realtime encoder, frame rate not guaranteed');
     return { filename: filename, codec: mime, audioCodec: opts.audioStream ? 'MediaRecorder' : 'none', width: c.width, height: c.height,
-      fps: fps, num: fps, den: 1, frames: 0, bytes: blob.size, seconds: Math.round((performance.now() - t0) / 100) / 10, realtime: true, warnings: warnings };
+      fps: fps, num: fps, den: 1, frames: 0, bytes: blob.size, seconds: Math.round((performance.now() - t0) / 100) / 10, realtime: true, warnings: warnings, notes: notesOf(warnings) };
   }
 
   /* ───────────────────────── D. REC SCREEN: the whole screen, like QuickTime ─────────────────────────
@@ -1554,7 +1947,7 @@
      result: {filename, codec, audioCodec, width, height, fps, num, den, frames, dropped, bytes, seconds, realtime:true,
               screen:true, savedTo:'file'|'download', colour, warnings} | {stopped:true, cancelled:true, reason} (the picker
               was cancelled or the permission denied: nothing recorded) | {error}.  Also window.__synExportLast. */
-  async function tempTarget(Mux) {
+  async function tempTarget(Mux, onFail) {
     try {
       if (navigator.storage && typeof navigator.storage.getDirectory === 'function') {
         var root = await navigator.storage.getDirectory();
@@ -1568,9 +1961,9 @@
         var name = 'synrec_' + Date.now() + '_' + Math.floor(Math.random() * 1e6) + '.mp4';
         var fh = await root.getFileHandle(name, { create: true });
         if (typeof fh.createWritable === 'function') {
-          var writable = await fh.createWritable();
-          return { writable: writable, target: new Mux.FileSystemWritableFileStreamTarget(writable, { chunkSize: PIECE }),
-            tmp: { root: root, name: name, fh: fh } };
+          var t = await makeTarget(Mux, fh, onFail);               /* EXP-04: a full disk is noticed here too */
+          t.tmp = { root: root, name: name, fh: fh };
+          return t;
         }
         await root.removeEntry(name);
       }
@@ -1606,6 +1999,12 @@
     var done = (async function () {
       var stream = null, track = null, venc = null, aenc = null, tgt = null,
         lastVF = null, ok = false, result = null, scratchRef = { noYuv: opts.limitedRange === false };
+      var free = hold({ busy: true, notice: false }), broken = null, err = null, start = 0, savedUs = 0;      /* no notice: recording another window is what it is for */
+      var fail = function (e, what) {                              /* EXP-04 */
+        err = err || e || new Error(what);
+        if (!broken) broken = { e: e, why: whyBroken(e, what), at: start ? (performance.now() - start) / 1000 : 0 };
+        markStop();
+      };
       try {
         if (!isSupported()) throw new Error('WebCodecs is not available in this browser');
         if (!navigator.mediaDevices || typeof navigator.mediaDevices.getDisplayMedia !== 'function') throw new Error('screen capture is not available in this browser');
@@ -1648,18 +2047,18 @@
           } else warnings.push('the audio stream sent no data: video without audio');
         } else if (atrack) warnings.push('audio capture unavailable: video without audio');
         if (stopRequested) { vf0.close(); return (result = { stopped: true }); }
-        tgt = await tempTarget(Mux);
-        var muxOpts = { target: tgt.target, fastStart: false, firstTimestampBehavior: 'strict', video: { codec: choice.cand.mux, width: W, height: H, frameRate: fps } };
+        tgt = await tempTarget(Mux, fail);
+        var muxOpts = { target: tgt.target, fastStart: false, firstTimestampBehavior: 'strict', video: { codec: choice.cand.mux, width: W, height: H, frameRate: fps * 1000 } };     /* EXP-23 */
         if (apick) muxOpts.audio = { codec: apick.cand.mux, numberOfChannels: apick.config.numberOfChannels, sampleRate: apick.config.sampleRate };
-        var muxer = new Mux.Muxer(muxOpts), err = null;
-        venc = new window.VideoEncoder({ output: function (c, m) { try { muxer.addVideoChunk(c, tagColour(m, scratchRef)); } catch (e) { err = e; } }, error: function (e) { err = e; } });
+        var muxer = new Mux.Muxer(muxOpts);
+        venc = new window.VideoEncoder({ output: function (c, m) { try { muxer.addVideoChunk(c, tagColour(m, scratchRef)); savedUs = c.timestamp + (c.duration || 0); } catch (e) { fail(e); } }, error: function (e) { fail(e); } });
         venc.configure(choice.config);
         var cv = document.createElement('canvas'); cv.width = W; cv.height = H;
         var cx = cv.getContext('2d', { alpha: false }); cx.imageSmoothingQuality = 'high';
         var frameDur = Math.round(1e6 / fps), lastIdx = -1, lastKey = -fps, frames = 0, dropped = 0, srcFrames = 0, t0us = vf0.timestamp;
-        var start = t0perf, lastProg = 0;                /* t = 0 = the first picture; the audio clock is this (the setup time above is padded as silence) */
+        start = t0perf; var lastProg = 0;                /* t = 0 = the first picture; the audio clock is this (the setup time above is padded as silence) */
         var slotTs = function (idx) { return Math.round(idx * 1e6 / fps); };
-        var pace = async function () { while (venc.encodeQueueSize > 8 && !err) await new Promise(function (r) { setTimeout(r, 2); }); };
+        var pace = async function () { while (venc.encodeQueueSize > 8 && !err) await pause(2); };
         var stopSlot = Infinity;
         var repeatTo = async function (idxEnd, isFinal) {       /* slots lastIdx+1 … idxEnd-1 repeat the last picture */
           idxEnd = Math.min(idxEnd, stopSlot);
@@ -1670,7 +2069,7 @@
             if (stopRequested && !isFinal) break;
             var cl = new window.VideoFrame(lastVF, { timestamp: slotTs(k), duration: frameDur });
             var kf = k - lastKey >= fps; if (kf) lastKey = k;       /* a repeated picture is also a keyframe once a second */
-            try { venc.encode(cl, { keyFrame: kf }); } finally { cl.close(); }
+            try { venc.encode(cl, { keyFrame: kf }); } catch (e) { fail(e); break; } finally { cl.close(); }
             lastIdx = k; frames++;
             if ((k & 15) === 0) await pace();
           }
@@ -1686,7 +2085,7 @@
           var ts = slotTs(idx), fr;
           try { fr = frameOf({ canvas: cv }, W, H, ts, frameDur, scratchRef); } catch (e) { return; }
           var key = idx - lastKey >= fps; if (key) lastKey = idx;
-          venc.encode(fr, { keyFrame: key });
+          try { venc.encode(fr, { keyFrame: key }); } catch (e) { fr.close(); fail(e); return; }
           if (lastVF) lastVF.close();
           lastVF = fr; lastIdx = idx; frames++;
           var now = performance.now();
@@ -1695,20 +2094,15 @@
         /* audio pump (same clock rule as recordLive: pad with silence when the stream lags, drop when it leads) */
         var audioPump = null;
         if (apick) {
-          var ach = apick.config.numberOfChannels, asr = apick.config.sampleRate, aFirst = true, written = 0;
-          aenc = new window.AudioEncoder({ output: function (c, m) { try { muxer.addAudioChunk(c, aFirst ? m : undefined); aFirst = false; } catch (e) { err = e; } }, error: function (e) { err = e; } });
+          var ach = apick.config.numberOfChannels, asr = apick.config.sampleRate, aFirst = true, written = 0, mixGain = { v: 1 };
+          aenc = new window.AudioEncoder({ output: function (c, m) { try { muxer.addAudioChunk(c, aFirst ? m : undefined); aFirst = false; } catch (e) { fail(e); } }, error: function (e) { fail(e, 'the audio encoder of this computer stopped'); } });
           aenc.configure(apick.config);
           var encodePlanes = function (planes, n) {
             var ad = new window.AudioData({ format: 'f32-planar', sampleRate: asr, numberOfFrames: n, numberOfChannels: ach, timestamp: Math.round(written * 1e6 / asr), data: planarData(planes, 0, n) });
             aenc.encode(ad); ad.close(); written += n;
           };
           var take = function (ad) {
-            var n = ad.numberOfFrames, planes = [];
-            for (var c = 0; c < ach; c++) {
-              var p = new Float32Array(n);
-              try { ad.copyTo(p, { planeIndex: Math.min(c, ad.numberOfChannels - 1), format: 'f32-planar' }); } catch (e) { /* silence */ }
-              planes.push(p);
-            }
+            var n = ad.numberOfFrames, planes = takePlanes(ad, ach, mixGain);
             ad.close();
             var due = Math.round((performance.now() - start) / 1000 * asr) - n;
             if (due - written > asr * 0.1) { var gap = due - written, z = []; for (var k = 0; k < ach; k++) z.push(new Float32Array(gap)); encodePlanes(z, gap); }
@@ -1723,12 +2117,12 @@
               if (stopRequested) { r.value.close(); break; }
               take(r.value);
             }
-          })();
+          })().catch(function (e) { if (!stopRequested) fail(e, 'the sound stopped'); });
         }
         /* the picture loop */
         scratchRef.yuv = scratchRef.noYuv ? null : makeYuv(W, H);
         await onPicture(vf0);
-        onState('recording');
+        onState('recording', notesOf(warnings));
         while (!stopRequested && !err) {
           var r = await reader.read();                       /* stop / "stop sharing" cancel the reader: this resolves {done} */
           if (!r || r.done || !r.value) break;
@@ -1743,17 +2137,17 @@
         try { track.stop(); } catch (e) { /* */ }
         if (areader) { try { areader.cancel(); } catch (e) { /* */ } }
         if (audioPump) { try { await audioPump; } catch (e) { /* */ } }
-        if (aenc && typeof encodePlanes === 'function') {          /* the audio ends at the stop too: pad the tail with silence */
+        if (aenc && !broken && typeof encodePlanes === 'function') {          /* the audio ends at the stop too: pad the tail with silence */
           var tail = Math.round(endSec * asr) - written;
           if (tail > asr * 0.02) { var zt = []; for (var zc = 0; zc < ach; zc++) zt.push(new Float32Array(tail)); try { encodePlanes(zt, tail); } catch (e) { /* */ } }
         }
-        if (err) throw err;
-        if (!frames) throw new Error('no picture was recorded');
+        if (!frames && !broken) throw new Error('no picture was recorded');
         await repeatTo(stopSlot, true);                        /* the screen was still: hold the last picture to the stop */
-        await venc.flush(); venc.close(); venc = null;
-        if (aenc) { await aenc.flush(); aenc.close(); aenc = null; }
-        if (err) throw err;
+        await endTake([venc, aenc], broken, fail); venc = aenc = null;
+        if (broken && !savedUs) throw new Error(broken.why + (broken.e && broken.e.message ? ' (' + broken.e.message + ')' : '') + ' — nothing was recorded');
         muxer.finalize();
+        await closeTake(tgt, broken ? broken.at : endSec);
+        if (broken) { endSec = savedUs / 1e6; warnings.unshift('the recording ended by itself at ' + clock(broken.at) + ': ' + broken.why + '. Saved up to there'); }
         /* deliver: temp file → the dialog opened by stop() | download */
         var bytes = 0, savedTo = 'download';
         var pr = pickP ? await pickP : null;
@@ -1761,13 +2155,21 @@
           await tgt.writable.close(); tgt.writable = null;
           var file = await tgt.tmp.fh.getFile(); bytes = file.size;
           if (pr && pr.handle) {
-            var wr = await pr.handle.createWritable();
-            await file.stream().pipeTo(wr);
-            if (pr.handle.name) filename = pr.handle.name;
-            savedTo = 'file';
-            tgt.tmp.root.removeEntry(tgt.tmp.name).catch(function () {});
-          } else {
+            /* EXP-04: a chosen place that refuses the file (full or unplugged disk) cost the whole take: it goes to Downloads */
+            try {
+              var wr = await pr.handle.createWritable();
+              await file.stream().pipeTo(wr);
+              if (pr.handle.name) filename = pr.handle.name;
+              savedTo = 'file';
+              tgt.tmp.root.removeEntry(tgt.tmp.name).catch(function () {});
+            } catch (e) {
+              warnings.push('the chosen place refused the file (' + (diskError(e) !== e ? 'disk full' : (e && e.name) || e) + '): saved to the Downloads folder instead');
+              if (typeof pr.handle.remove === 'function') pr.handle.remove().catch(function () {});
+            }
+          }
+          if (savedTo !== 'file') {
             if (pr && pr.cancelled) warnings.push('save dialog cancelled: saved to the Downloads folder instead');
+            else if (broken) warnings.push('saved to the Downloads folder');
             downloadBlob(file, filename);
             var tmpRef = tgt.tmp;
             setTimeout(function () { tmpRef.root.removeEntry(tmpRef.name).catch(function () {}); }, 30 * 60 * 1000);   /* the daily sweep (tempTarget) also removes it */
@@ -1778,7 +2180,8 @@
         result = { filename: filename, codec: choice.cand.label + ' (' + choice.cand.codec + ')', audioCodec: apick ? apick.cand.label : 'none',
           width: W, height: H, fps: fps, num: fps, den: 1, frames: frames, dropped: dropped, bytes: bytes,
           seconds: Math.round(endSec * 10) / 10, realtime: true, screen: true, sourceFrames: srcFrames, savedTo: savedTo,
-          colour: colourLabel(scratchRef, warnings), warnings: warnings };
+          colour: colourLabel(scratchRef, warnings), warnings: warnings, notes: notesOf(warnings) };
+        if (broken) result.broken = { at: Math.round(broken.at * 10) / 10, why: broken.why };
         ok = true;
         return result;
       } catch (e) {
@@ -1794,6 +2197,7 @@
         if (track) { try { track.stop(); } catch (e) { /* */ } }
         if (tgt && tgt.writable) { try { await tgt.writable.abort(); } catch (e) { /* */ } }
         if (!ok && tgt && tgt.tmp) { tgt.tmp.root.removeEntry(tgt.tmp.name).catch(function () {}); }
+        free();
         window.__synExportLast = result;
       }
     })();
@@ -1888,7 +2292,9 @@
   }
   async function offlineAnalyser(o) {
     o = o || {};
-    var ab = o.audioBuffer || (o.file ? await decodeFileAudio(await Promise.resolve(o.file), o.sampleRate) : null);
+    var of = o.audioBuffer ? null : await Promise.resolve(o.file), ab = o.audioBuffer || (of ? await decodeFileAudio(of, o.sampleRate) : null);
+    if (!ab && of && of.size > LIMITS.decode && window.SynNotice) window.SynNotice.show('This clip is over 2 GB: the effect cannot react to its sound in the export', 8000);   /* EXP-10 */
+    if (hourOnly(of, ab) && window.SynNotice) window.SynNotice.show('This clip is over 2 GB: the effect reacts to the first hour of its sound', 8000);
     var sr = ab ? ab.sampleRate : (o.sampleRate || 48000), mono = monoMix(ab);
     var N = o.fftSize || 2048;
     if (!(N >= 32 && N <= 32768 && (N & (N - 1)) === 0)) throw new Error('offlineAnalyser: fftSize must be a power of two in 32…32768');
@@ -2046,7 +2452,7 @@
       setQ(saved === 'high' ? 'high' : 'master');
     }
     function status(t) { var s = $(cfg.statusId); if (s) s.textContent = t; }
-    function base(name) { return String(name || 'video').replace(/\.[^.]+$/, '').replace(/[^\w\-]+/g, '_').slice(0, 60) || 'video'; }
+    function base(name) { return safeName(name); }
     function noPicker() { return window.__synExportNoPicker === true; }
     function setBusy(b) { window.__synExportBusy = b; }
     function call(fn) { if (typeof fn === 'function') { try { return fn.apply(null, [].slice.call(arguments, 1)); } catch (e) { console.error(e); } } }
@@ -2058,10 +2464,11 @@
       stateFns.forEach(function (fn) { try { fn(st); } catch (e) { console.error(e); } });
     }
     function qLabel(q) { return 'Q' + q; }
+    function notice(t, ms) { if (window.SynNotice) window.SynNotice.show(t, ms); else toast(t, ms || 8000); }
 
-    function describe(r) {
+    function describe(r) {                                /* EXP-12: a file without sound says so (a photo has none) */
       return r.width + '×' + r.height + ' · ' + (Math.round(r.fps * 1000) / 1000) + ' fps · ' + r.frames + ' fr · ' +
-        String(r.codec).split(' (')[0] + (r.audioCodec && r.audioCodec !== 'none' ? ' + ' + r.audioCodec.split(' ')[0] : '') +
+        String(r.codec).split(' (')[0] + (r.audioCodec && r.audioCodec !== 'none' ? ' + ' + r.audioCodec.split(' ')[0] : r.sequence ? '' : ' (no audio)') +
         ' · ' + (r.bytes / 1048576).toFixed(1) + ' MB';
     }
     function report(r, kind) {
@@ -2070,8 +2477,9 @@
       if (kind === 'screen' && r.stopped && r.cancelled) { status('Screen recording cancelled'); toast('◯ REC SCREEN cancelled or not allowed — nothing recorded', 3200); return; }
       if (r.error) { status('✕ ' + r.error); toast('⚠ ' + what + ': ' + r.error, 6000); return; }
       if (r.stopped) { status(r.cancelled ? 'Cancelled — nothing saved' : 'Stopped — nothing saved'); toast(r.cancelled ? '◯ Cancelled' : '■ Stopped — nothing saved', 2400); return; }
-      var w = (r.warnings || []).filter(function (x) { return /audio|Opus|scaled|without audio|fallback/i.test(x); });
-      status('✓ ' + describe(r) + (w.length ? ' — ' + w.join('; ') : ''));
+      var w = r.notes || [];                                /* SYNTECH-FIX (2026-12-23, EXP-22): "saved to the Downloads folder" was filtered out */
+      status((r.broken ? '⚠ ' : '✓ ') + describe(r) + (w.length ? ' — ' + w.join('; ') : ''));
+      if (r.broken) { toast('⚠ ' + what + ': ' + w[0], 9000); return; }
       toast('⬇ ' + what + ' MP4 — ' + describe(r) + (w.length ? ' — ' + w[0] : ''), 5000);
     }
 
@@ -2095,7 +2503,7 @@
       status('Preparing Q' + q + ' render…');
       var p = render({
         video: v, file: cfg.getFile(), quality: q, signal: ac.signal, useFilePicker: !noPicker(),
-        filename: base(call(cfg.sourceName)) + '_' + label + '_' + qLabel(q) + '.mp4',
+        filename: base(call(cfg.sourceName)) + '_' + label + '_' + qLabel(q) + '.mp4', onNotice: notice,
         prepare: function () { return cfg.beforeRender && cfg.beforeRender(); },
         getFrame: cfg.getFrame,
         finish: function (r) { return cfg.afterRender && cfg.afterRender(r); },
@@ -2158,10 +2566,14 @@
       var q = getQ(), pt = prepTake(!!opts.video), isVideo = pt.isVideo, own = pt.own, as = pt.as;
       /* frame rate: a video file records at its own rate (≤ 60), a live source at its track's (liveFps) */
       var fps = isVideo ? Promise.resolve(cfg.getFile && cfg.getFile()).then(function (b) { return b ? probeFps(b, null) : null; })
-        .then(function (r) { return Math.min(60, r && r.fps > 0 ? r.fps : 30); }).catch(function () { return 30; }) : (call(cfg.liveFps) || 60);
+        /* SYNTECH-FIX (2026-12-23, EXP-14): a rate that cannot be read ("default" = 30) halved a 60 fps clip */
+        .then(function (r) { return r && r.fps > 0 && r.source !== 'default' ? Math.min(60, r.fps) : 60; }).catch(function () { return 60; }) : (call(cfg.liveFps) || 60);
+      var t0l = 0;
       var ctl = recordLive({
         getCanvas: cfg.getLiveCanvas, fps: fps, audioStream: as, quality: q,
-        useFilePicker: !noPicker(), filename: base(call(cfg.sourceName) || 'live') + '_' + label + '_REC' + (opts.video ? '_VIDEO' : '') + '.mp4',
+        useFilePicker: !noPicker(), filename: base(call(cfg.sourceName) || 'live') + '_' + label + '_REC' + (opts.video ? '_VIDEO' : '') + '.mp4', onNotice: notice,
+        /* SYNTECH-FIX (2026-12-23, EXP-15): the clock started at the click, before the save dialog and the reading of the clip. EXP-19: no sound is said now */
+        onState: function (s, w) { t0l = performance.now(); if (w && w.length) toast('⚠ ' + w[0], 5000); },
         onProgress: function (sec, info) {
           call(ui.progress, 'live', sec);
           status('● REC ' + fmtT(sec) + ' · ' + info.width + '×' + info.height + ' · ' + info.frames + ' fr' + (info.dropped ? ' (' + info.dropped + ' dropped)' : ''));
@@ -2172,8 +2584,8 @@
       call(ui.start, 'live');
       emit('■ STOP 0:00');
       status('● REC — MP4');
-      /* the button's clock: wall time since the click (the encoder's own progress comes only every 15 frames) */
-      var t0l = performance.now(), tickL = setInterval(function () { if (job && job.kind === 'live' && !job.stopped) emit('■ STOP ' + fmtT((performance.now() - t0l) / 1000)); }, 500);
+      /* the button's clock: wall time since the first recorded picture (the encoder's own progress comes only every 15 frames) */
+      var tickL = setInterval(function () { if (t0l && job && job.kind === 'live' && !job.stopped) emit('■ STOP ' + fmtT((performance.now() - t0l) / 1000)); }, 500);
       ctl.done.then(function (r) {
         clearInterval(tickL);
         if (own) own.tracks.forEach(function (t) { try { t.stop(); } catch (e) { /* */ } });
@@ -2192,9 +2604,10 @@
       var ctl = recordScreen({
         audioStream: pt.as, quality: q, useFilePicker: !noPicker(),
         filename: base(call(cfg.sourceName) || 'screen') + '_' + label + '_SCREEN.mp4',
-        onState: function (s) {
+        onState: function (s, w) {
           if (s === 'recording') {
             if (!job) return;
+            if (w && w.length) toast('⚠ ' + w[0], 5000);                              /* EXP-19 */
             job.lit = true; t0s = performance.now(); call(ui.start, 'live'); emit('■ STOP 0:00');
             tickS = setInterval(function () { if (job && job.kind === 'screen' && !job.stopped) emit('■ STOP ' + fmtT((performance.now() - t0s) / 1000)); }, 500);
           } else if (s === 'finishing' && job) { job.stopped = true; emit('WRITING…'); }
@@ -2244,7 +2657,7 @@
       var name = base(call(stillCfg.sourceName) || 'photo');
       var ctl = renderSequence({
         fps: 30, frames: null, quality: getQ(), useFilePicker: !noPicker(),
-        filename: name + '_' + label + '_' + qLabel(getQ()) + '.mp4',
+        filename: name + '_' + label + '_' + qLabel(getQ()) + '.mp4', onNotice: notice,
         prepare: async function () {
           t0w = performance.now();
           pic = await drawable(srcRef);
@@ -2359,5 +2772,6 @@
   window.SynExport = { isSupported: isSupported, probeFps: probeFps, render: render, renderSequence: renderSequence, recordLive: recordLive, recordScreen: recordScreen, attach: attach,
     targetSize: targetSize, minLong: MIN_LONG, warmup: warmup, normQuality: normQuality, bitrateFor: bitrateFor, storedQuality: storedQuality,
     offlineAnalyser: offlineAnalyser, decodeFileAudio: decodeFileAudio, _probeAacCopy: probeAacCopy, _makeYuv: makeYuv,
+    hold: hold, lossWatch: lossWatch, safeName: safeName, _gone: gone, _limits: LIMITS, _mixdown: mixdown, _probeSoundTrack: probeSoundTrack,
     encoderFor: encoderFor, snapRate: snapRate, _seekFrame: seekFrame, _codecList: codecList };
 })();

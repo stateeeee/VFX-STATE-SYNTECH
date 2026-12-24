@@ -20,7 +20,7 @@ export interface OwnerLimits {
 }
 
 export interface Reservation {
-  /** gives the reserved render back: call it when the render FAILED for a server-side reason (never on a user cancel) */
+  /** gives the reserved render back: call it when the render FAILED (never on a user cancel or a timeout) */
   refund(): Promise<void>;
 }
 

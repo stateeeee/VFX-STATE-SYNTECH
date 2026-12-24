@@ -27,6 +27,10 @@ Two transports, one tool set:
 | **stdio** (default) | the AI app runs `node mcp/bin/launch.mjs` | Claude Desktop (.mcpb), Claude Code plugin, Gemini CLI, Cursor, Codex | paths inside `VFX_SYNTECH_ROOTS` / files in `VFX_SYNTECH_OUTPUT_DIR` |
 | **http** | `node mcp/bin/launch.mjs http` or the Docker image | claude.ai / ChatGPT connectors, any remote client | `create_upload_link` → `upload:<id>` / signed `https` download links |
 
+**Who gets what (0.2.0):** customers get only the address of the remote server and their access code. The `.mcpb`, the
+Claude Code plugin, the Docker image and the repository carry the effects: they are for the owner's own machines. The copies
+inside the `.mcpb` and the image go through `tools/build/protect.mjs` (`mcp/scripts/protect.mjs`; packing fails without it).
+
 ## 2. Tools, resources, prompts
 
 Tools (17 + 1 over HTTP), in the order the AI uses them:
@@ -52,7 +56,7 @@ clients without the skill (ChatGPT, Gemini, Cursor, Copilot) follow it too. Expo
 ## 3. Files
 
 ```
-mcp/bin/launch.mjs          zero-dependency launcher: Node check, first-run `npm ci --ignore-scripts` + build (stderr only), --roots, --setup
+mcp/bin/launch.mjs          zero-dependency launcher: Node check, `npm ci --ignore-scripts` + build at the first run and whenever src or the lockfile changed (stamp dist/.made-from.json; stderr only), --roots, --setup
 mcp/src/index.ts            entry: stdio | http | doctor | invite …
 mcp/src/config.ts           every VFX_SYNTECH_* variable, safe defaults, validation
 mcp/src/server.ts           buildServer(deps, owner): registers the tools for ONE owner ('local' or the OAuth subject)
@@ -63,8 +67,9 @@ mcp/src/engine/engine.ts    RenderEngine (browser lifecycle, per-job context, ro
 mcp/src/engine/jobs.ts      background jobs per owner (ids job_<12>), wait/cancel/limits, onEnd (refund rule)
 mcp/src/security/paths.ts   root allowlist, realpath, hidden segments, O_EXCL|O_NOFOLLOW output files
 mcp/src/media/{sniff,store}.ts  magic-byte sniffing (HEIC = refused image); MediaStore interface + LocalMediaStore
-mcp/src/media/probe.ts      bounded header parsing in Node: image size (bombs > 8192 px / 50 MP refused), audio/video duration
-                            (audio > 15 min refused), video codec (HEVC refused with the iPhone fix)
+mcp/src/media/probe.ts      bounded header parsing in Node (reader.ts): picture size of photos AND videos (> 8192 px / 50 MP refused), a
+                            video's duration and codec (HEVC refused with the iPhone fix)
+mcp/src/media/soundlength.ts  seconds of sound COUNTED from the packets (WAV, MP3, FLAC, Ogg, WebM/MKV, MP4/MOV incl. fragments)
 mcp/src/http/*.ts           server (routing, Host/Origin, bearer, limits), oauth (AS), clients (DCR/CIMD/SSRF-safe fetch),
                             store (oauth.json), remoteStore (uploads/renders per owner, signed URLs in the path, disk budget),
                             uploads, pages, admin (access codes + optional limit flags), policy.ts (GuestPolicy: the optional per-code limits)
@@ -74,9 +79,11 @@ mcp/skills/vfx-syntech/     the director skill (SKILL.md + references/looks.md, 
 mcp/mcpb/manifest.json      Claude Desktop extension; scripts/pack.mjs builds build/vfx-syntech-<v>.mcpb (copies public/effects)
 mcp/gemini-extension.json + GEMINI.md   Gemini CLI extension
 .claude-plugin/             Claude Code plugin + marketplace (source = repo root, skill + MCP server + SessionStart setup hook)
-mcp/Dockerfile, .dockerignore           remote image (build context = repo root)
+mcp/Dockerfile, Dockerfile.dockerignore remote image (build context = repo root; an allow-list of what goes in)
+mcp/scripts/protect.mjs     protects the copies that go into a package (calls tools/build/protect.mjs with mcp's esbuild + typescript)
 mcp/README.md (IT), docs/clients.md (IT), SECURITY.md   user docs + threat model
-mcp/test/*.test.ts          security, OAuth, uploads, HTTP harness, policy, media guards, presets, engine v2 (node:test;
+mcp/test/*.test.ts          security, OAuth, sessions + store, shared storage, uploads, HTTP harness, policy, media guards, sound length,
+                            packaging (versions, launcher, pins), presets, engine v2 (node:test;
                             the real-engine test runs when VFX_SYNTECH_CHROMIUM + ffmpeg are present)
 .github/workflows/mcp.yml   lint + tests + npm audit + real headless render on every push touching mcp/ or effects
 ```
@@ -132,22 +139,30 @@ Hardening of 2026-12-08 (public release):
 - music analysis guard (review 2026-12-08: a 10.7 MB webm with 3 h of Opus took Chromium from 1 to 6.2 GB in one
   inspect_media): decoding a soundtrack costs ~384 KB per second of sound whatever the file size, so `musicSkip`
   (src/tools/common.ts) lets inspect_media / analyze_audio / check_render decode it (beat grid, the effects' audio in
-  previews and checks) only when the longest known duration (Node header, browser probe) is ≤ 15 min, or the length
-  is unknown and the file ≤ 50 MB; otherwise `found:false, reason:'too_long'` + a note. Videos stay renderable up to
-  the server limit; an `audio_input` longer than 15 min is refused by render_video / check_render;
-- media bombs: image size / pixels, audio and video duration and video codec are read in Node before Chromium sees
-  the file (HEVC and HEIC refused with the iPhone fix: "Most Compatible" / export as H.264);
+  previews and checks) only when the sound COUNTED in the file is ≤ 15 min (0.2.0: headers lie, a length that cannot be
+  counted is too long); otherwise `found:false, reason:'too_long'` + a note. Videos stay renderable up to
+  the server limit, except one whose sound is far longer than its picture (the MP4 decodes all of it: `soundRefusal`); an
+  `audio_input` longer than 15 min is refused by render_video / check_render. The count is made in Node because
+  `decodeAudioData` cannot be stopped half way in the page;
+- media bombs: picture size (photos and videos), sound length and video codec are read in Node before Chromium sees
+  the file, the size again in the page on what was decoded (HEVC and HEIC refused with the iPhone fix: "Most Compatible" / export as H.264);
 - budgets: a render is refused up front when frames × chain cost is beyond the server budget; disk budget for uploads
   + renders (`VFX_SYNTECH_MAX_DISK_GB`, per guest `VFX_SYNTECH_GUEST_RENDER_GB`, 507 when full);
 - presets: one private file per owner (no cross-owner reads, caps 200 owner / 20 guest).
 
+Hardening of 2026-12-23 (0.2.0, audit MCP-01…25): signed refresh tokens with 60 s of grace; `--uses` = apps signed in at the same
+time; one lock and no "first start" on an unreadable `oauth.json`; codes outside the global back-off; app list that anonymous
+registrations cannot empty; uploads that reserve before they wait; links and running renders that end with their code; turns by
+customer (1 running + 1 waiting, `VFX_SYNTECH_MAX_CUSTOMER_RENDERS`), 3 minutes for interactive work on the shared server (5 for a still at full size); MP4 size
+estimated before the render; previews counted apart; batches refused; everything downloaded pinned. Details: `mcp/SECURITY.md`.
+
 Personal access codes (http only, `src/http/policy.ts` → `RenderPolicy`): the app is paid, so there is no free trial; the
 code a customer gets with the app (`vfx-syntech-mcp invite create [--days D] [--uses N] [--label X]`, default 365 days,
-20 sign-ins, link shown in the app's MCP button) is UNLIMITED: no video quota, no watermark, only the server limits
+20 apps signed in at once, link shown in the app's MCP button) is UNLIMITED: no video quota, no watermark, only the server limits
 (600 s per video, 240 min job time, 2 GB input; every one an env override). Optional per-code limits
 (`--videos N --max-seconds S --watermark`): the quota is reserved atomically AFTER every up-front check and refunded
-only when a render fails with 0 frames encoded (never on timeout or cancel); the watermark is a centred, uncroppable
-"VFX SYNTECH" on videos and stills from a video. Previews / stills / check_render never count; the owner and local
+whenever the render fails (never on timeout or cancel); the watermark is a centred, uncroppable "VFX SYNTECH" on videos and
+on every still, preview, variant or check made from a video. Previews / stills / check_render never count; the owner and local
 (stdio) use never have limits or watermark.
 
 ## 7. Verified (2026-12-08)
@@ -165,7 +180,7 @@ only when a render fails with 0 frames encoded (never on timeout or cancel); the
 Default readable folders are Movies, Videos, Pictures, Music (+ the output folder): Desktop, Downloads and Documents
 are left out on purpose (ID scans, contracts) and added by the user with `VFX_SYNTECH_ROOTS` / the extension settings.
 
-Not verified here: Docker build (no daemon), Windows launcher, real installs in Claude Desktop / claude.ai /
+Not verified here: Docker build and the container limits (no daemon; after the first `update.sh` on the server run `doctor`), Windows launcher, real installs in Claude Desktop / claude.ai /
 ChatGPT / Cursor / Codex (their exact config formats are documented in `mcp/docs/clients.md`).
 
 ## 8. Next
@@ -175,7 +190,7 @@ ChatGPT / Cursor / Codex (their exact config formats are documented in `mcp/docs
 - Deploy the remote image behind TLS, put its `/mcp` URL in `src/mcp-config.ts` (`MCP_SERVER_URL`) — the app's
   MCP guide then shows the live link — and connect claude.ai (web + phone) and ChatGPT; tune `VFX_SYNTECH_MAX_*`.
 - Try the real installs on the operator's Mac (Claude Desktop `.mcpb`, Claude Code plugin) and Windows.
-- The repo is public: the effects can be downloaded for free. Decide before the social launch (private repo + a
-  published image, or accept it).
+- The plugin marketplace points at this repository, which holds the whole product: the operator decides about its visibility.
+  Never publish the Docker image either: it contains the effects.
 - Optional: GPU Chromium on the server (renders are ~1 fps on CPU at 1080p; painting is much slower).
 - Optional: warm temporal effects before `from` (blob_tracker starts ~1 s late in a window).

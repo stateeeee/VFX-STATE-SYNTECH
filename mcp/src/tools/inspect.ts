@@ -85,8 +85,8 @@ export function registerInspectTools(server: McpServer, ctx: ToolCtx): void {
       const listen = media.kind === 'audio' || (media.kind === 'video' && probe.hasAudio !== false);
       let analysis: Analysis | null = null;
       if (listen) {
-        /* the length decides (the whole soundtrack is decoded): the header's and the browser's duration */
-        const skip = musicSkip(media, probe.duration);
+        /* the length counted in the file decides (the whole soundtrack is decoded) */
+        const skip = musicSkip(media);
         analysis = skip ? { found: false, reason: skip }
           : ((await job.analyzeAudio({ input: url }).catch(() => ({ found: false, reason: 'unreadable' }))) as Analysis);
       }

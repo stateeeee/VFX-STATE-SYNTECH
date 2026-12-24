@@ -242,13 +242,17 @@ describe('oauth', () => {
     assert.equal((await mcp(h, a2, INIT)).status, 200);
     const wrongClient = await token(h, { grant_type: 'refresh_token', refresh_token: String(r1.json.refresh_token), client_id: 'C'.repeat(32) });
     assert.equal(wrongClient.json.error, 'invalid_grant');
-    /* replay the first (rotated-out) refresh token */
+    /* the token before the last one, replayed: somebody holds a copy */
+    const r2 = await token(h, { grant_type: 'refresh_token', refresh_token: String(r1.json.refresh_token), client_id: s.clientId });
+    assert.equal(r2.status, 200, r2.body);
+    const a3 = String(r2.json.access_token);
+    assert.equal((await mcp(h, a3, INIT)).status, 200);
     const replay = await token(h, { grant_type: 'refresh_token', refresh_token: s.refresh, client_id: s.clientId });
     assert.equal(replay.status, 400);
     assert.equal(replay.json.error, 'invalid_grant');
-    const r2 = await token(h, { grant_type: 'refresh_token', refresh_token: String(r1.json.refresh_token), client_id: s.clientId });
-    assert.equal(r2.status, 400, 'the live refresh token died with its family');
-    assert.equal((await mcp(h, a2, INIT)).status, 401, 'the live access token died with its family');
+    const r3 = await token(h, { grant_type: 'refresh_token', refresh_token: String(r2.json.refresh_token), client_id: s.clientId });
+    assert.equal(r3.status, 400, 'the live refresh token died with its family');
+    assert.equal((await mcp(h, a3, INIT)).status, 401, 'the live access token died with its family');
   });
 
   test('revocation endpoint (RFC 7009)', async () => {
@@ -282,12 +286,26 @@ describe('oauth', () => {
     assert.equal(notFound.status, 404);
   });
 
+  test('/mcp takes one message per request: a batch is refused, however it is written', async () => {
+    const { access } = await login(h);
+    const call = { jsonrpc: '2.0', id: 7, method: 'tools/list', params: {} };
+    const post = (body: string | Buffer) => raw(h, 'POST', '/mcp', { headers: { authorization: `Bearer ${access}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body });
+    const list = JSON.stringify([call, { ...call, id: 8 }]);
+    for (const body of [list, `[${JSON.stringify(call)}]`, ` \r\n\t${list}`, Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(list)]), '[]']) {
+      const r = await post(body);
+      assert.equal(r.status, 400, r.body);
+      assert.equal(JSON.parse(r.body).error.code, -32600);
+      assert.match(r.body, /one message per request/);
+    }
+    assert.equal((await mcp(h, access, INIT)).status, 200);
+  });
+
   test('guest invites: created by the admin CLI, own subject, revocation kills the session', async () => {
     let printed = '';
     const orig = process.stdout.write.bind(process.stdout);
     (process.stdout as unknown as { write: (s: string) => boolean }).write = (s: string) => { printed += s; return true; };
     let rc: number;
-    try { rc = await runAdmin(h.cfg, ['invite', 'create', '--days', '2', '--label', 'Rapper friend', '--uses', '2']); } finally {
+    try { rc = await runAdmin(h.cfg, ['invite', 'create', '--days', '2', '--label', 'Rapper friend', '--uses', '2'], 0); } finally {
       (process.stdout as unknown as { write: typeof orig }).write = orig;
     }
     assert.equal(rc, 0);
@@ -308,7 +326,7 @@ describe('oauth', () => {
 
     const quiet = process.stdout.write.bind(process.stdout);
     (process.stdout as unknown as { write: (s: string) => boolean }).write = () => true;
-    try { assert.equal(await runAdmin(h.cfg, ['invite', 'revoke', id!]), 0); } finally {
+    try { assert.equal(await runAdmin(h.cfg, ['invite', 'revoke', id!], 0), 0); } finally {
       (process.stdout as unknown as { write: typeof quiet }).write = quiet;
     }
     await new Promise((r) => setTimeout(r, 1100)); /* the server re-reads the store at most once a second */

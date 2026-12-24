@@ -4,7 +4,7 @@
  * out, so render_video starts a JOB, waits a little, and returns either the finished result or the job id; the AI then
  * polls get_job. Jobs are owned: a user only ever sees, waits on or cancels their own jobs. Kept in memory only.
  * A job ends 'done', 'cancelled' (the user's cancel_job) or 'failed' (any error, a timeout, or the server stopping);
- * opts.onEnd(status) runs before the job counts as finished (render_video gives a quota-limited render back on 'failed').
+ * opts.onEnd(status) runs before the job counts as finished (render_video gives a quota-limited render back).
  */
 import crypto from 'node:crypto';
 import type { Progress } from './engine.js';
@@ -33,7 +33,8 @@ export class JobManager {
   private jobs = new Map<string, Job>();
   private stopping = false;
 
-  constructor(private maxKept: number, private maxActivePerOwner = 3) {}
+  /** `maxActive`: renders one owner may have running and waiting together */
+  constructor(private maxKept: number, private maxActive: (owner: string) => number = () => 3) {}
 
   /** Starts `work` in the background. `work` gets the abort signal and a hook to expose live progress.
    *  opts.onEnd(status) is awaited once the job's status is final, before it counts as finished (never throws out). */
@@ -41,7 +42,7 @@ export class JobManager {
     opts: { onEnd?: (status: JobStatus) => void | Promise<void> } = {}): JobView {
     if (this.stopping) throw new Error('the server is shutting down');
     const active = [...this.jobs.values()].filter((j) => j.owner === owner && (j.status === 'queued' || j.status === 'running')).length;
-    if (active >= this.maxActivePerOwner) throw new Error(`you already have ${active} renders running; wait for one to finish or cancel it`);
+    if (active >= this.maxActive(owner)) throw new Error(`you already have ${active} render${active === 1 ? '' : 's'} running or waiting; wait for one to finish or cancel it`);
     const id = 'job_' + crypto.randomBytes(9).toString('base64url');
     const ctl = new AbortController();
     const job: Job = {

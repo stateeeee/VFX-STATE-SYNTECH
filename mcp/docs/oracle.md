@@ -1,5 +1,7 @@
 # Mettere online il server MCP gratis (Oracle Cloud + DuckDNS)
 
+**Questa guida è per te, il proprietario.** I clienti non installano niente: ricevono solo l'indirizzo qui sotto e il loro codice. Il progetto e l'immagine Docker che costruisci restano sulla tua macchina.
+
 Alla fine avrai questo indirizzo, che funziona da claude.ai (sito e telefono) e da ChatGPT:
 
 **`https://mcp.vfx-syntech.duckdns.org/mcp`**
@@ -88,7 +90,7 @@ Apre le porte 80/443 nel firewall della macchina, installa Docker, costruisce il
 
 Alla fine lo script esegue anche una prova vera di Chromium (`doctor`): deve scrivere `OK`. Se scrive `FAILED`, guarda "Se qualcosa non va".
 
-Puoi rilanciare `bash setup.sh` quando vuoi: non rompe nulla.
+Puoi rilanciare `bash setup.sh` quando vuoi: non rompe nulla (la password viene mostrata solo quando viene creata).
 
 ### 8. Prova
 Aspetta un minuto, poi dal Mac (o dal browser):
@@ -130,7 +132,7 @@ Stampa un codice **una volta sola**: copialo subito. Altri comandi:
 bash invite.sh list            # elenco dei codici
 bash invite.sh revoke ID       # blocca un codice (ID preso da "list")
 ```
-Opzioni utili: `--days 30` (durata), `--videos 5` (massimo video), `--max-seconds 30` (durata massima), `--watermark`.
+Opzioni utili: `--days 30` (durata), `--uses 5` (app collegate nello stesso momento, di solito 20), `--videos 5` (massimo video), `--max-seconds 30` (durata massima), `--watermark`.
 
 **Cosa mandare al cliente**: l'indirizzo `https://mcp.vfx-syntech.duckdns.org/mcp`, il suo codice, e queste istruzioni: "In Claude > Connettori > Aggiungi connettore personalizzato > incolla l'indirizzo > Connetti > nella pagina che si apre scrivi il codice."
 
@@ -143,7 +145,7 @@ Scrivi a Claude (nella sessione del progetto): **"Il server è online"**. Lui me
 
 - **Aggiornare** all'ultima versione del progetto: `bash /opt/vfx-syntech/repo/mcp/deploy/oracle/update.sh` (scarica, ricostruisce, riavvia).
 - **Costi**: zero, finché usi solo risorse Always Free (A1 fino a 4 OCPU / 24 GB, 200 GB di disco) e DuckDNS gratuito. Il traffico in uscita gratuito è 10 TB al mese.
-- **Limiti onesti**: il server lavora **solo con la CPU**, circa **1 fotogramma al secondo a 1080p** (un video di 10 secondi a 30 fps richiede alcuni minuti; "painting" è molto più lento). Fa **un render alla volta** (più una anteprima in parallelo): se due clienti chiedono insieme, il secondo aspetta. Oracle può spegnere istanze Always Free rimaste inattive a lungo: ogni tanto usa il server.
+- **Limiti onesti**: il server lavora **solo con la CPU**, circa **1 fotogramma al secondo a 1080p** (un video di 10 secondi a 30 fps richiede alcuni minuti; "painting" è molto più lento). Fa **un render alla volta** (più una anteprima in parallelo): se due clienti chiedono insieme, il secondo aspetta; ognuno può avere un render in corso e uno in attesa, e si va a turno. Oracle può spegnere istanze Always Free rimaste inattive a lungo: ogni tanto usa il server.
 - **Se il repository diventa privato**: crea su GitHub un token *fine-grained* (Settings > Developer settings > Personal access tokens > Fine-grained) solo per questo repository, con permesso **Contents: Read-only**. Poi usa:
   ```bash
   read -r -s -p "Token GitHub: " GITHUB_TOKEN; export GITHUB_TOKEN
@@ -156,6 +158,8 @@ Scrivi a Claude (nella sessione del progetto): **"Il server è online"**. Lui me
 - **Il certificato non arriva / il browser dice "non sicuro"**: quasi sempre è colpa di porte o DNS. Controlla (a) le regole Ingress 80 e 443 della step 3, (b) che su duckdns.org l'IP sia quello dell'istanza, (c) `nslookup mcp.vfx-syntech.duckdns.org` mostra quell'IP. Poi guarda cosa dice Caddy: `sudo docker logs vfx-caddy --tail 50`. Riavvia con `cd /opt/vfx-syntech/repo/mcp/deploy/oracle && sudo docker compose restart caddy`.
 - **"Out of capacity"**: vedi step 2 (riprova più tardi, meno CPU).
 - **`doctor` scrive FAILED / i render non partono ma `healthz` risponde**: di solito il browser interno non si avvia. Guarda `sudo docker logs vfx-syntech --tail 100`; il profilo di sicurezza `seccomp_profile.json` deve essere caricato (rilancia `bash setup.sh`, che lo passa a Docker).
+- **Il server si riavvia da solo durante un render**: ha superato la memoria concessa (8 GB, per proteggere il resto della macchina). Se succede con video normali scrivi `VFX_MEM_LIMIT=12g` in un file `.env` nella cartella `mcp/deploy/oracle` e rilancia `update.sh`.
+- **Il server non parte e nei log c'è scritto `oauth.json cannot be read` o `is damaged`**: è il file dei codici dei clienti, e il server si ferma apposta invece di ricominciare da zero. Rimetti la copia di sicurezza; se l'hai copiata con `docker cp`, rendila leggibile: `sudo docker run --rm -u 0 -v vfx-data:/data --entrypoint chown vfx-syntech-mcp pwuser:pwuser /data/oauth.json`.
 - **Il server non risponde**: `sudo docker ps` deve mostrare `vfx-syntech` e `vfx-caddy`. Log del server: `sudo docker logs vfx-syntech --tail 100`.
 - **Ho perso la password**: `sudo cat /etc/vfx-syntech/owner-passphrase`.
 - **Login con errore sul sito**: l'indirizzo scritto nel connettore deve essere identico a quello sopra (https, senza spazi).

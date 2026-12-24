@@ -27,6 +27,8 @@ export const MEDIA_TTL_MS = 24 * 3_600_000;
 export const URL_TTL_S = 24 * 3600;
 const MAX_UPLOADS_PER_OWNER = 100;
 const MAX_RENDERS_PER_OWNER = 200;
+/** preview pictures are counted apart: any number of them never pushes a finished render out */
+const MAX_PREVIEWS_PER_OWNER = 100;
 const EXT_RE = /^(png|jpg|pdf|mp4)$/;
 
 export interface Meta {
@@ -37,6 +39,8 @@ export interface Meta {
   created: number;
   expires: number;
   ext?: OutputExt;
+  /** a preview picture (preview_variants), not a render the user asked for */
+  preview?: boolean;
 }
 
 export function ownerKey(owner: string): string {
@@ -76,6 +80,8 @@ async function readMeta(file: string): Promise<Meta | null> {
 export class RemoteMediaStore implements MediaStore {
   readonly remote = true;
   readonly inputHint = '"upload:<id>" (a file the user uploaded through create_upload_link) or "render:<id>" (one of your previous renders); see list_media';
+  /** where the engine writes a render before it is saved */
+  private readonly tmpDir: string;
   readonly uploadsDir: string;
   readonly rendersDir: string;
   /** render id → absolute file path (for signed downloads) */
@@ -86,10 +92,15 @@ export class RemoteMediaStore implements MediaStore {
   readonly maxDiskBytes: number;
   /** per-guest byte quota over renders (the owner is unlimited) */
   readonly guestRenderBytes: number;
+  /** bytes promised to uploads that are still arriving (uploads.ts) */
+  arriving = 0;
+  /** is this owner (an ownerKey) still allowed in? The server asks its access codes: links die with the code. */
+  active: (key: string) => Promise<boolean> = async () => true;
 
   constructor(private cfg: Config, private secret: Buffer, budget: { maxDiskBytes?: number; guestRenderBytes?: number } = {}) {
     this.maxDiskBytes = budget.maxDiskBytes ?? 20 * 1024 ** 3;
     this.guestRenderBytes = budget.guestRenderBytes ?? 2 * 1024 ** 3;
+    this.tmpDir = path.join(cfg.dataDir, 'tmp');
     this.uploadsDir = path.join(cfg.dataDir, 'uploads');
     this.rendersDir = path.join(cfg.dataDir, 'renders');
   }
@@ -97,7 +108,7 @@ export class RemoteMediaStore implements MediaStore {
   async init(): Promise<void> {
     await fsp.mkdir(this.uploadsDir, { recursive: true, mode: 0o700 });
     await fsp.mkdir(this.rendersDir, { recursive: true, mode: 0o700 });
-    await this.sweep();
+    await this.sweep(true);
     this.timer = setInterval(() => { this.sweep().catch((e) => log.warn('media sweep failed', { err: String(e) })); }, 3_600_000);
     this.timer.unref();
   }
@@ -132,6 +143,7 @@ export class RemoteMediaStore implements MediaStore {
     if (!file || !isInside(this.rendersDir, file)) return { status: 404 };
     const meta = await readMeta(file.replace(/\.[a-z0-9]+$/, '.json'));
     if (!meta || meta.expires < Date.now()) return { status: 404 };
+    if (!await this.active(path.basename(path.dirname(file)))) return { status: 403 };
     return { status: 200, file, meta };
   }
 
@@ -178,27 +190,38 @@ export class RemoteMediaStore implements MediaStore {
     return describeMedia(file, st.size, meta.name);
   }
 
-  async saveOutput(owner: string, base: string, ext: OutputExt, tmpFile: string): Promise<SavedOutput> {
+  /** bytes `owner` can still save: their own quota and what the whole server has left */
+  async room(owner: string): Promise<number> {
+    const server = this.maxDiskBytes - await this.diskUsed();
+    return Math.max(0, owner === 'owner' ? server : Math.min(server, this.guestRenderBytes - await this.dirBytes(this.ownerDir('renders', owner))));
+  }
+
+  async saveOutput(owner: string, base: string, ext: OutputExt, tmpFile: string, opts: { preview?: boolean } = {}): Promise<SavedOutput> {
     if (!EXT_RE.test(ext)) throw new Error('unsupported output extension');
     const dir = this.ownerDir('renders', owner);
     await fsp.mkdir(dir, { recursive: true, mode: 0o700 });
-    await this.enforceCount(dir, MAX_RENDERS_PER_OWNER - 1);
+    const preview = opts.preview === true;
+    await this.enforceCount(dir, (preview ? MAX_PREVIEWS_PER_OWNER : MAX_RENDERS_PER_OWNER) - 1, preview);
     const size = (await fsp.lstat(tmpFile)).size;
     if (owner !== 'owner' && (await this.dirBytes(dir)) + size > this.guestRenderBytes) {
       throw new PathDenied(`Your render storage is full (${Math.round(this.guestRenderBytes / 1048576)} MB). Renders are deleted 24 hours after they are made.`);
     }
-    if ((await this.diskUsed()) + size > this.maxDiskBytes) throw new PathDenied('The server storage is full. Try again later.');
+    /* the file itself is already on this disk (in tmp/, counted): it is moved, not copied */
+    const here = isInside(this.tmpDir, tmpFile) ? 0 : size;
+    if ((await this.diskUsed()) + here > this.maxDiskBytes) throw new PathDenied('The server storage is full. Try again later.');
     const id = randomId(18);
     const dest = path.join(dir, `${id}.${ext}`);
-    await createExclusive(dest);
-    let bytes: number;
-    try { bytes = await fillOutputFile(tmpFile, dest); } catch (e) {
-      await fsp.rm(dest, { force: true }).catch(() => {});
-      throw e;
+    let bytes = size;
+    if (here || !await fsp.link(tmpFile, dest).then(() => true, () => false)) { /* a link refuses to replace a file, as O_EXCL */
+      await createExclusive(dest);
+      try { bytes = await fillOutputFile(tmpFile, dest); } catch (e) {
+        await fsp.rm(dest, { force: true }).catch(() => {});
+        throw e;
+      }
     }
     const now = Date.now();
     const name = `${slug(base)}.${ext}`;
-    const meta: Meta = { name, kind: ext === 'mp4' ? 'video' : ext === 'pdf' ? undefined : 'image', mime: OUTPUT_MIME[ext], bytes, created: now, expires: now + MEDIA_TTL_MS, ext };
+    const meta: Meta = { name, kind: ext === 'mp4' ? 'video' : ext === 'pdf' ? undefined : 'image', mime: OUTPUT_MIME[ext], bytes, created: now, expires: now + MEDIA_TTL_MS, ext, ...(preview ? { preview } : {}) };
     try { await writeExclusive(path.join(dir, `${id}.json`), JSON.stringify(meta)); } catch (e) {
       await fsp.rm(dest, { force: true }).catch(() => {});
       throw e;
@@ -235,26 +258,33 @@ export class RemoteMediaStore implements MediaStore {
 
   /* ---------------- uploads ---------------- */
 
-  /** Total bytes of the regular files directly in `dir` (partial uploads included). */
+  /** Total bytes of the regular files directly in `dir`, without uploads that are still arriving (see `arriving`). */
   async dirBytes(dir: string): Promise<number> {
     let names: string[] = [];
     try { names = await fsp.readdir(dir); } catch { return 0; }
     let total = 0;
     for (const n of names) {
+      if (n.endsWith('.part')) continue;
       try { const st = await fsp.lstat(path.join(dir, n)); if (st.isFile()) total += st.size; } catch { /* gone */ }
     }
     return total;
   }
 
-  /** Bytes on disk under uploads/ + renders/ (all owners): the global budget's current usage. */
-  async diskUsed(): Promise<number> {
-    let total = 0;
+  /** Bytes of uploads/ + renders/ (all owners) + tmp/ (renders being finished). */
+  async storedBytes(): Promise<number> {
+    let total = await this.dirBytes(this.tmpDir);
     for (const root of [this.uploadsDir, this.rendersDir]) {
       let owners: string[] = [];
       try { owners = await fsp.readdir(root); } catch { continue; }
       for (const o of owners) if (/^[0-9a-f]{16}$/.test(o)) total += await this.dirBytes(path.join(root, o));
     }
     return total;
+  }
+
+  /** The global budget's current usage: what is stored + the uploads still arriving, at the size they declared. */
+  async diskUsed(): Promise<number> {
+    const stored = await this.storedBytes();
+    return stored + this.arriving;
   }
 
   /** Bytes + count an owner currently keeps in uploads (quota check). */
@@ -318,8 +348,8 @@ export class RemoteMediaStore implements MediaStore {
 
   /* ---------------- housekeeping ---------------- */
 
-  /** Keeps at most `keep` renders in a dir (oldest removed first). */
-  private async enforceCount(dir: string, keep: number): Promise<void> {
+  /** Keeps at most `keep` renders, or `keep` previews, in a dir (oldest removed first). */
+  private async enforceCount(dir: string, keep: number, preview: boolean): Promise<void> {
     let names: string[] = [];
     try { names = await fsp.readdir(dir); } catch { return; }
     const metas: { id: string; created: number; ext?: string }[] = [];
@@ -327,6 +357,8 @@ export class RemoteMediaStore implements MediaStore {
       const m = /^([A-Za-z0-9_-]{24})\.json$/.exec(n);
       if (!m) continue;
       const meta = await readMeta(path.join(dir, n));
+      /* before the mark existed: preview_variants' own name */
+      if ((meta?.preview ?? /_variant-[^/]*\.jpg$/.test(meta?.name ?? '')) !== preview) continue;
       metas.push({ id: m[1]!, created: meta?.created ?? 0, ext: meta?.ext });
     }
     if (metas.length <= keep) return;
@@ -342,8 +374,9 @@ export class RemoteMediaStore implements MediaStore {
     this.index.delete(id);
   }
 
-  /** Deletes expired entries, stale partial uploads and orphans; rebuilds the render index. */
-  async sweep(): Promise<void> {
+  /** Deletes expired entries, stale partial uploads and orphans; rebuilds the render index. `start`: nothing is arriving
+   *  yet, so every partial upload was left by the process before. */
+  async sweep(start = false): Promise<void> {
     const t = Date.now();
     for (const [root, kind] of [[this.uploadsDir, 'uploads'], [this.rendersDir, 'renders']] as const) {
       let owners: string[] = [];
@@ -374,7 +407,7 @@ export class RemoteMediaStore implements MediaStore {
           /* partial uploads and orphans: only once they are clearly stale (an upload may be streaming right now) */
           try {
             const st = await fsp.lstat(full);
-            if (t - st.mtimeMs > 2 * 3_600_000) await fsp.rm(full, { force: true });
+            if (t - st.mtimeMs > 2 * 3_600_000 || (start && n.endsWith('.part'))) await fsp.rm(full, { force: true });
           } catch { /* gone */ }
         }
       }

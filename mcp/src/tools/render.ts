@@ -2,21 +2,25 @@
  *
  * render_video (MCP v2 §3): a video is always rendered WHOLE (every source frame at the source fps: same length).
  * Its length is probed UP FRONT (a short job of its own) and checked against the owner's limit before any quota is
- * reserved or any effect loaded; then the policy reserves one render, given back when the job ends 'failed'.
+ * reserved or any effect loaded; then the policy reserves one render, given back when the job ends 'failed' (whatever went
+ * wrong, at any frame), not when the user cancels it nor when it runs out of time.
  */
 import * as z from 'zod';
 import type { CallToolResult, McpServer } from '@modelcontextprotocol/server';
-import { EngineTimeout, RenderFailure, type ChainNode, type EngineJob, type ProbeResult } from '../engine/engine.js';
+import { EngineTimeout, type ChainNode, type ProbeResult } from '../engine/engine.js';
 import type { Reservation } from '../policy.js';
 import type { ToolCtx } from '../server.js';
 import {
   AUDIO_INPUT_TOO_LONG, READ_ONLY, WRITES, activityReport, allowance, budgetRefusal, chainArgs, fmtSec, framingArgs, framingLabel, imageBlock, inputSchema,
   interactive, json, lengthRefusal, outputBase, outputContent, paramsReport, parseFraming, plannedSize, probeMedia, publicOutput,
-  musicSkip, quoteName, resolveChain, round, safe, sendProgress, windowErrors, type FramingArgs,
+  musicSkip, quoteName, resolveChain, round, safe, sendProgress, soundRefusal, spaceRefusal, windowErrors, type FramingArgs, SHARED_STILL_MS,
 } from './common.js';
 import { MAX_AUDIO_SECONDS } from '../media/store.js';
 
 export const WATERMARK_NOTE = 'a "VFX SYNTECH" watermark was added in the centre (this access code has the watermark option)';
+
+/** a waiting or running render asks this often whether its access code is still valid (the tests ask sooner) */
+export const accessCheck = { everyMs: 30_000 };
 
 export function registerRenderTools(server: McpServer, ctx: ToolCtx): void {
   const { deps } = ctx;
@@ -96,7 +100,7 @@ export function registerRenderTools(server: McpServer, ctx: ToolCtx): void {
       const r = await job.still({ input: url, kind: media.kind, format, quality: args.quality ?? 95, time: args.time ?? 0, frame, watermark });
       const saved = await deps.media.saveOutput(ctx.owner, outputBase(media, chain), ext, r.file);
       return { report, still: r.result, saved };
-    }, interactive(ctx, extra, 10 * 60_000));
+    }, interactive(ctx, extra, 10 * 60_000, SHARED_STILL_MS));
     const t = res.still.time ?? args.time ?? 0;
     const inactive = activityReport(chain, res.still.active, t);
     return {
@@ -148,6 +152,8 @@ export function registerRenderTools(server: McpServer, ctx: ToolCtx): void {
       probe = await probeMedia(ctx, media, extra);
       const refusal = lengthRefusal(probe.duration, a);
       if (refusal) throw new Error(refusal);
+      const oddSound = soundRefusal(media, probe.duration);
+      if (oddSound) throw new Error(`${oddSound.finding} ${oddSound.fix}`);
       size = plannedSize(probe.width ?? 1920, probe.height ?? 1080, frame);
       frames = probe.frames ?? Math.round(probe.duration * (probe.fps ?? 30));
     } else {
@@ -162,19 +168,26 @@ export function registerRenderTools(server: McpServer, ctx: ToolCtx): void {
     if (bad.length) throw new Error(bad[0]!);
     const tooBig = budgetRefusal(deps.cfg.limits.jobTimeoutMs, frames, size, chain.length);
     if (tooBig) throw new Error(tooBig);
+    const fits = async () => { const no = await spaceRefusal(deps.media, ctx.owner, size, frames, quality); if (no) throw new Error(`${no.finding} ${no.fix}`); };
+    await fits();
     deps.engine.assertCapacity();
 
-    /* 2. the quota (codes with a video quota): reserved now; given back only if the render FAILED before its first frame was
-       encoded (not when the user cancels, not on a timeout) */
+    /* 2. the quota (codes with a video quota): reserved now; given back if the render fails (not when the user cancels it,
+       not on a timeout) */
     const reservation: Reservation | null = deps.policy ? await deps.policy.reserveVideo(ctx.owner) : null;
     const watermark = a.limits.watermark === true;
-    let refundable = false;
+    let timedOut = false;
     let view;
     try {
-      view = deps.jobs.start(ctx.owner, 'render_video', (signal, setPoll) => {
-        let started: EngineJob | null = null;
+      view = deps.jobs.start(ctx.owner, 'render_video', async (signal, setPoll) => {
+        /* a code that is revoked or runs out while the render waits or runs ends it */
+        const ended = new AbortController();
+        const stillIn = () => deps.policy?.limits(ctx.owner).catch((e: unknown) => ended.abort(e));
+        const timer = deps.policy ? setInterval(() => void stillIn(), accessCheck.everyMs) : undefined;
         return deps.engine.run(async (job) => {
-          started = job;
+          await stillIn();
+          if (ended.signal.aborted) throw new Error('cancelled');
+          await fits(); /* the renders before this one have taken their space */
           setPoll(() => job.progress());
           const url = job.input(media);
           const aurl = audio ? job.input(audio) : undefined;
@@ -200,14 +213,13 @@ export function registerRenderTools(server: McpServer, ctx: ToolCtx): void {
             ...(frame ? { framing: framingLabel(args) } : {}),
             params: paramsReport(report),
           };
-        }, { signal, owner: ctx.owner }).catch((e: unknown) => {
-          const encoded = e instanceof RenderFailure ? e.encoded : ((started as EngineJob | null)?.encoded ?? 0);
-          refundable = !(e instanceof EngineTimeout) && encoded === 0;
-          throw e;
-        });
+        }, { signal: AbortSignal.any([signal, ended.signal]), owner: ctx.owner }).catch((e: unknown) => {
+          timedOut = e instanceof EngineTimeout;
+          throw ended.signal.aborted && !signal.aborted ? ended.signal.reason : e;
+        }).finally(() => clearInterval(timer));
       }, {
         onEnd: async (status) => {
-          if (status === 'failed' && refundable && reservation) await reservation.refund();
+          if (status === 'failed' && !timedOut && reservation) await reservation.refund();
         },
       });
     } catch (e) {

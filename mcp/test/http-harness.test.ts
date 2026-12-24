@@ -10,7 +10,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { loadConfig, type Config } from '../src/config.js';
+import { loadConfig, rendersFor, type Config } from '../src/config.js';
 import { RenderEngine } from '../src/engine/engine.js';
 import { JobManager } from '../src/engine/jobs.js';
 import { PresetStore } from '../src/presets.js';
@@ -52,7 +52,7 @@ export async function startHarness(opts: HttpServerOptions & { maxInputMb?: numb
   const env: NodeJS.ProcessEnv = { VFX_SYNTECH_OWNER_PASSPHRASE: PASS, VFX_SYNTECH_SECRET: SECRET };
   const srv = await startHttpServer(cfg, {
     engine: new RenderEngine(cfg),
-    jobs: new JobManager(cfg.limits.maxJobsKept),
+    jobs: new JobManager(cfg.limits.maxJobsKept, rendersFor(cfg)),
     presets: new PresetStore(cfg.dataDir),
   }, {
     env,

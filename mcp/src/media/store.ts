@@ -14,14 +14,16 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { Config } from '../config.js';
 import { PathDenied, createOutputFile, existingRoots, fillOutputFile, resolveFolder, resolveInputPath } from '../security/paths.js';
-import { sniffFile, type MediaKind } from './sniff.js';
-import { probeFile } from './probe.js';
+import { sniffBytes, sniffFile, type MediaKind, type Sniffed } from './sniff.js';
+import { probeFile, type ProbeInfo } from './probe.js';
+import { soundSeconds } from './soundlength.js';
 
-/** limits applied before any file reaches the headless browser (decompression / duration bombs) */
-export const MAX_IMAGE_SIDE = 8192;
-export const MAX_IMAGE_PIXELS = 50_000_000;
+/** limits applied before any file reaches the headless browser (a small file can hold a picture or a sound of GBs).
+ *  The picture limits are for photos AND videos; runner/runner.js checks the same numbers on what the decoder really found
+ *  (test/media-guards.test.ts keeps the two equal). */
+export const MAX_PICTURE_SIDE = 8192;
+export const MAX_PICTURE_PIXELS = 50_000_000;
 export const MAX_AUDIO_SECONDS = 15 * 60;
-export const MAX_AUDIO_UNKNOWN_BYTES = 50 * 1024 * 1024;
 
 export interface ResolvedMedia {
   /** real path the engine serves to its sandboxed browser */
@@ -31,11 +33,14 @@ export interface ResolvedMedia {
   bytes: number;
   /** display name (no directories), for output naming and messages */
   name: string;
-  /** seconds, read from the container header in Node (undefined = unknown) */
+  /** seconds: what a video's container says (undefined = it does not), what was counted in an audio file */
   duration?: number;
+  /** seconds of sound COUNTED in the file, whatever its header says (soundlength.ts): 0 = no soundtrack, Infinity = more
+   *  than worth counting, undefined = it could not be read */
+  sound?: number;
   /** video codec fourcc (MP4/MOV), e.g. "avc1" */
   codec?: string;
-  /** pixel size (images always; videos when the container says) */
+  /** pixel size (images always; videos when the container says it) */
   width?: number;
   height?: number;
 }
@@ -65,35 +70,71 @@ export interface MediaStore {
   readonly inputHint: string;
   resolveInput(ref: string, owner: string): Promise<ResolvedMedia>;
   /** moves a finished temp file into the owner's renders; the temp file is left for the caller to delete */
-  saveOutput(owner: string, base: string, ext: OutputExt, tmpFile: string): Promise<SavedOutput>;
+  saveOutput(owner: string, base: string, ext: OutputExt, tmpFile: string, opts?: { preview?: boolean }): Promise<SavedOutput>;
+  /** bytes this owner can still save (only where there is a limit) */
+  room?(owner: string): Promise<number>;
   listMedia(owner: string, folder?: string): Promise<MediaEntry[]>;
 }
 
 export const OUTPUT_MIME: Record<OutputExt, string> = { png: 'image/png', jpg: 'image/jpeg', pdf: 'application/pdf', mp4: 'video/mp4' };
 
-/** sniff + header probe + limit check shared by both stores. Refusals are PathDenied (safe to show). */
+interface Facts { type: Sniffed | null; probe: ProbeInfo; sound: number | undefined }
+
+/* What a file's bytes say, kept while the file stays the same: every tool call starts by asking, and one call can ask many
+   times. The promise itself is kept, so calls that arrive together share one reading. Key: the file on disk (not its
+   path: an upload is described, then renamed into place), its size and its time. */
+const known = new Map<string, Promise<Facts>>();
+const MAX_KNOWN = 1000;
+/** how many files were really read (the tests look at it) */
+export const reads = { count: 0 };
+
+async function readFacts(file: string): Promise<Facts> {
+  reads.count++;
+  const fh = await fsp.open(file, 'r');
+  try {
+    const { size } = await fh.stat();
+    const head = Buffer.alloc(256);
+    const { bytesRead } = await fh.read(head, 0, 256, 0);
+    const type = sniffBytes(head.subarray(0, bytesRead));
+    if (!type || type.mime === 'image/heic') return { type, probe: {}, sound: 0 };
+    return { type, probe: await probeFile(fh, size, type), sound: type.kind === 'image' ? 0 : await soundSeconds(fh, size, type) };
+  } finally { await fh.close(); }
+}
+
+async function factsOf(file: string): Promise<Facts> {
+  const st = await fsp.stat(file, { bigint: true });
+  const key = `${st.dev}:${st.ino}:${st.size}:${st.mtimeNs}`;
+  const hit = known.get(key);
+  if (hit) return hit;
+  const p = readFacts(file);
+  known.set(key, p);
+  if (known.size > MAX_KNOWN) known.delete(known.keys().next().value!);
+  p.catch(() => known.delete(key));
+  return p;
+}
+
+/** type from the content + header probe + limits, shared by both stores. Refusals are PathDenied (safe to show). */
 export async function describeMedia(file: string, bytes: number, name: string): Promise<ResolvedMedia> {
-  const s = await sniffFile(file);
+  const { type: s, probe: p, sound } = await factsOf(file);
   if (!s) throw new PathDenied('not a supported image, video or audio file (checked from its content, not its name)');
   if (s.mime === 'image/heic') {
     throw new PathDenied('HEIC photos are not supported: export as JPEG/PNG (iPhone: Settings → Camera → Formats → Most Compatible)');
   }
-  const p = await probeFile(file, s, bytes);
-  if (s.kind === 'image') {
-    const { width, height } = p;
-    if (!width || !height) throw new PathDenied('could not read the image size');
-    if (width > MAX_IMAGE_SIDE || height > MAX_IMAGE_SIDE || width * height > MAX_IMAGE_PIXELS) {
-      throw new PathDenied(`This image is ${width}×${height}; the limit is ${MAX_IMAGE_SIDE} px per side / ${MAX_IMAGE_PIXELS / 1_000_000} megapixels`);
-    }
-  } else if (s.kind === 'audio') {
-    if ((p.duration !== undefined && p.duration > MAX_AUDIO_SECONDS) || (p.duration === undefined && bytes > MAX_AUDIO_UNKNOWN_BYTES)) {
-      throw new PathDenied('audio longer than 15 minutes is not supported here');
-    }
+  const { width, height } = p;
+  if (s.kind === 'image' && (!width || !height)) throw new PathDenied('could not read the image size');
+  if (width && height && (width > MAX_PICTURE_SIDE || height > MAX_PICTURE_SIDE || width * height > MAX_PICTURE_PIXELS)) {
+    throw new PathDenied(`This ${s.kind} is ${width}×${height}; the limit is ${MAX_PICTURE_SIDE} px per side / ${MAX_PICTURE_PIXELS / 1_000_000} megapixels`);
+  }
+  if (s.kind === 'audio') {
+    if (!sound) throw new PathDenied('no sound could be read from this audio file: export it again as MP3, WAV or M4A');
+    if (sound > MAX_AUDIO_SECONDS) throw new PathDenied('audio longer than 15 minutes is not supported here');
   } else if (p.codec && /^(hvc1|hev1|dvh1|dvhe)$/.test(p.codec)) {
     throw new PathDenied("This video is HEVC (iPhone 'High Efficiency'), which the render engine cannot decode: export it as H.264, or set iPhone Settings → Camera → Formats → Most Compatible.");
   }
   const out: ResolvedMedia = { path: file, kind: s.kind, mime: s.mime, bytes, name };
-  if (p.duration !== undefined) out.duration = p.duration;
+  const duration = s.kind === 'audio' ? sound : p.duration;
+  if (duration !== undefined) out.duration = duration;
+  if (sound !== undefined) out.sound = sound;
   if (p.codec) out.codec = p.codec;
   if (p.width && p.height) { out.width = p.width; out.height = p.height; }
   return out;

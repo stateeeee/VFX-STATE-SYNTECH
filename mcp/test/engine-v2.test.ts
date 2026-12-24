@@ -9,14 +9,15 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { InMemoryTransport, type McpServer } from '@modelcontextprotocol/server';
-import { loadConfig, type Config } from '../src/config.js';
-import { EngineBusy, EngineJob, EngineTimeout, RenderEngine, RenderFailure, type ChainNode } from '../src/engine/engine.js';
+import { loadConfig, rendersFor, type Config } from '../src/config.js';
+import { EngineBusy, EngineJob, EngineTimeout, RenderEngine, type ChainNode } from '../src/engine/engine.js';
 import { JobManager, type JobStatus } from '../src/engine/jobs.js';
 import { LocalMediaStore, type MediaStore, type ResolvedMedia } from '../src/media/store.js';
 import type { OwnerLimits, RenderPolicy } from '../src/policy.js';
 import { PresetStore } from '../src/presets.js';
 import { buildServer, type AppDeps } from '../src/server.js';
-import { MAX_ANALYSIS_BYTES, budgetRefusal, chainSchema, musicSkip, musicSkipNote, parseAspect, plannedSize, quoteName } from '../src/tools/common.js';
+import { MAX_ANALYSIS_BYTES, SHARED_STILL_MS, estimatedBytes, interactive, budgetRefusal, chainSchema, musicSkip, musicSkipNote, parseAspect, plain, plannedSize, quoteName, soundRefusal } from '../src/tools/common.js';
+import { accessCheck } from '../src/tools/render.js';
 import { optimizerIssues, verdictOf, type CheckFacts } from '../src/tools/check.js';
 import { aspectLabel, loudestStart, musicFacts } from '../src/tools/inspect.js';
 import { variantBase } from '../src/tools/variants.js';
@@ -93,26 +94,31 @@ test('aspect labels, music facts and the default check moment', () => {
   assert.equal(musicFacts({ found: false, reason: 'no_audio' }), null);
 });
 
-test('musicSkip: the soundtrack is decoded only when the media is short enough (review: 10.7 MB webm, 3 h of Opus)', () => {
+test('musicSkip: the soundtrack is decoded only when the sound counted in the file is short enough', () => {
   const MB = 1024 * 1024;
-  /* the reproduced case: small file, header says 3 h → skipped, whatever the size */
-  assert.equal(musicSkip({ bytes: 10.7 * MB, duration: 10800 }), 'too_long');
-  /* the header is silent but the browser probe knows */
-  assert.equal(musicSkip({ bytes: 10.7 * MB }, 10800), 'too_long');
-  /* the longest known duration wins (a lying header) */
-  assert.equal(musicSkip({ bytes: 2 * MB, duration: 5 }, 10800), 'too_long');
-  /* ordinary clips and songs */
-  assert.equal(musicSkip({ bytes: 120 * MB, duration: 600 }), null);
-  assert.equal(musicSkip({ bytes: 8 * MB, duration: 15 * 60 }), null);
-  assert.equal(musicSkip({ bytes: 8 * MB, duration: 15 * 60 + 1 }), 'too_long');
-  /* unknown length: only a small file */
-  assert.equal(musicSkip({ bytes: 20 * MB }), null);
-  assert.equal(musicSkip({ bytes: 20 * MB }, Infinity), null);
-  assert.equal(musicSkip({ bytes: 60 * MB }), 'too_long');
-  /* the analyser's byte limit stays */
-  assert.equal(musicSkip({ bytes: MAX_ANALYSIS_BYTES + 1, duration: 60 }), 'too_big');
+  /* a small file with 3 h of sound, whatever its header says */
+  const lying = { bytes: 2 * MB, duration: 5, sound: 10800 };
+  assert.equal(musicSkip(lying), 'too_long');
+  assert.equal(musicSkip({ bytes: 1 * MB, sound: Infinity }), 'too_long');
+  /* ordinary clips and songs, and a clip without sound */
+  assert.equal(musicSkip({ bytes: 120 * MB, sound: 600 }), null);
+  assert.equal(musicSkip({ bytes: 8 * MB, sound: 15 * 60 }), null);
+  assert.equal(musicSkip({ bytes: 8 * MB, sound: 15 * 60 + 1 }), 'too_long');
+  assert.equal(musicSkip({ bytes: 8 * MB, sound: 0 }), null);
+  /* not countable = too long, however small the file is (it used to pass up to 50 MB) */
+  assert.equal(musicSkip({ bytes: 1 * MB }), 'too_long');
+  /* the length is looked at first: a big file with hours of sound is never "only too big" */
+  assert.equal(musicSkip({ bytes: MAX_ANALYSIS_BYTES + 1, sound: 60 }), 'too_big');
+  assert.equal(musicSkip({ bytes: MAX_ANALYSIS_BYTES + 1, sound: 10800 }), 'too_long');
   assert.match(musicSkipNote('too_long'), /longer than 15 min/);
   assert.match(musicSkipNote('too_big'), /over 300 MB/);
+  /* the video that is rendered: refused only when its sound has nothing to do with its picture */
+  assert.equal(soundRefusal({ kind: 'video', sound: 600 }, 600), null);
+  assert.equal(soundRefusal({ kind: 'video', sound: 3000 }, 3000), null, 'an ordinary long clip');
+  assert.equal(soundRefusal({ kind: 'video', sound: 0 }, 5), null);
+  assert.equal(soundRefusal({ kind: 'image' }, 5), null);
+  assert.match(soundRefusal({ kind: 'video', sound: 3600 }, 5)?.finding ?? '', /lasts 5\.0 s but holds about 60 minutes of sound/);
+  assert.match(soundRefusal({ kind: 'video' }, 5)?.finding ?? '', /could not be read/);
 });
 
 /* ── the Optimizer's rules ── */
@@ -201,6 +207,24 @@ test('jobs: onEnd sees the final status; a shutdown fails running jobs and refus
 
 /* ── engine admission control (no browser: the launch is stubbed) ── */
 
+test('engine: a render cancelled while the browser is opening never starts', async () => {
+  const engine = new RenderEngine(testCfg({ VFX_SYNTECH_MAX_JOBS: '1' }));
+  const ctl = new AbortController();
+  const proto = EngineJob.prototype as unknown as { open: () => Promise<void>; dispose: () => Promise<void> };
+  const { open, dispose } = proto;
+  proto.open = async () => { ctl.abort(); };
+  proto.dispose = async () => {};
+  (engine as unknown as { launch: () => Promise<unknown> }).launch = async () => ({ newContext: async () => ({ close: async () => {} }) });
+  let ran = false;
+  try {
+    await assert.rejects(engine.run(async () => { ran = true; await new Promise((r) => setTimeout(r, 200)); }, { owner: 'local', signal: ctl.signal }), /cancelled/);
+    assert.equal(ran, false);
+    /* and the slot is free again */
+    proto.open = async () => {};
+    assert.equal(await engine.run(async () => 'ok', { owner: 'local' }), 'ok');
+  } finally { proto.open = open; proto.dispose = dispose; }
+});
+
 test('engine: one interactive task per owner, a bounded queue, owners first, the caller can leave the queue', async () => {
   const engine = new RenderEngine(testCfg({ VFX_SYNTECH_MAX_JOBS: '1' }));
   let fail!: (e: Error) => void;
@@ -269,11 +293,10 @@ test('engine: a long render never starves the previews (interactive lane), and t
 
 /* ── render_video / check_render through a real McpServer with a fake engine, store and policy ── */
 
-interface FakePlan { duration: number; frames?: number; fps?: number; videoError?: Error; encodedBeforeError?: number; hang?: boolean }
+interface FakePlan { duration: number; frames?: number; fps?: number; videoError?: Error; hang?: boolean }
 
 function fakeEngine(plan: FakePlan, calls: string[]) {
   const job = {
-    encoded: 0,
     input: (m: ResolvedMedia) => `input:0:${m.mime}`,
     probe: async () => { calls.push('probe'); return { kind: 'video', width: 1920, height: 1080, duration: plan.duration, fps: plan.fps ?? 30, frames: plan.frames ?? Math.round(plan.duration * (plan.fps ?? 30)), hasAudio: true }; },
     load: async (chain: ChainNode[]) => { calls.push('load'); return chain.map((n) => ({ id: n.effect, applied: [], rejected: [] })); },
@@ -281,7 +304,7 @@ function fakeEngine(plan: FakePlan, calls: string[]) {
     video: async (o: { watermark?: boolean; frame?: unknown }) => {
       calls.push(`video:${o.watermark ? 'wm' : 'clean'}`);
       if (plan.hang) await new Promise(() => {});
-      if (plan.videoError) { job.encoded = plan.encodedBeforeError ?? 0; throw plan.videoError; }
+      if (plan.videoError) throw plan.videoError;
       const frames = plan.frames ?? Math.round(plan.duration * 30);
       const file = path.join(tmp, `fake-${Math.random().toString(36).slice(2)}.mp4`);
       fs.writeFileSync(file, 'x');
@@ -299,11 +322,11 @@ function fakeEngine(plan: FakePlan, calls: string[]) {
   };
 }
 
-function fakeMedia(duration?: number): MediaStore {
+function fakeMedia(duration: number | undefined, sound: number): MediaStore {
   return {
     remote: false,
     inputHint: 'a test file',
-    resolveInput: async (ref: string) => ({ path: path.join(tmp, ref), kind: 'video', mime: 'video/mp4', bytes: 1000, name: ref, ...(duration !== undefined ? { duration } : {}) }),
+    resolveInput: async (ref: string) => ({ path: path.join(tmp, ref), kind: 'video', mime: 'video/mp4', bytes: 1000, name: ref, sound: ref.startsWith('hours') ? 10800 : sound, ...(duration !== undefined ? { duration } : {}) }),
     saveOutput: async (_o: string, base: string, ext: string, file: string) => ({ mime: 'video/mp4', bytes: fs.statSync(file).size, path: path.join(tmp, `${base}.${ext}`), uri: `file://${tmp}/${base}.${ext}`, name: `${base}.${ext}` }),
     listMedia: async () => [],
   } as unknown as MediaStore;
@@ -349,7 +372,7 @@ function appWith(plan: FakePlan, opts: { limits?: OwnerLimits; mediaDuration?: n
   const pol = opts.limits ? fakePolicy(opts.limits) : null;
   const cfg = testCfg(opts.env);
   const deps = {
-    cfg, engine: fakeEngine(plan, calls), media: fakeMedia(opts.mediaDuration), presets: new PresetStore(path.join(tmp, 'p')),
+    cfg, engine: fakeEngine(plan, calls), media: fakeMedia(opts.mediaDuration, opts.mediaDuration ?? plan.duration), presets: new PresetStore(path.join(tmp, 'p')),
     jobs: new JobManager(20), ...(pol ? { policy: pol.policy } : {}),
   } as unknown as AppDeps;
   return { deps, calls, counts: pol?.counts ?? { reserved: 0, refunded: 0 } };
@@ -385,6 +408,20 @@ test('render_video: refuses an over-long video up front — before any quota or 
   await Promise.all([c.close(), cb.close(), cw.close(), cd.close()]);
 });
 
+test('render_video: hours of sound never reach the engine, as audio_input or inside the clip itself', async () => {
+  const a = appWith({ duration: 6 }, { limits: { watermark: false, videosLeft: 2 } });
+  const c = await connect(buildServer(a.deps, 'guest:t'));
+  const chain = [{ effect: 'analog' }];
+  const song = await c.call('render_video', { input: 'clip.mp4', audio_input: 'hours.webm', chain });
+  assert.match(song.text, /^audio_input is longer than 15 minutes .* Give a song \(or a clip\) of 15 min or less\.$/);
+  assert.deepEqual(a.calls, []);
+  const clip = await c.call('render_video', { input: 'hours.webm', chain });
+  assert.match(clip.text, /^This video lasts 6\.0 s but holds about 180 minutes of sound\. Export the clip again/);
+  assert.deepEqual(a.calls, ['probe']);
+  assert.equal(a.counts.reserved, 0);
+  await c.close();
+});
+
 test('render_video: same-length fields, the watermark for a watermarked code, one render reserved', async () => {
   const a = appWith({ duration: 6, frames: 180 }, { limits: { watermark: true, maxVideoSeconds: 30, videosLeft: 2 } });
   const c = await connect(buildServer(a.deps, 'guest:t'));
@@ -407,7 +444,7 @@ test('render_video: same-length fields, the watermark for a watermarked code, on
   await Promise.all([c.close(), cb.close()]);
 });
 
-test('render_video: the reserved render is given back only when it failed before its first frame', async () => {
+test('render_video: the reserved render is given back whenever it failed, not after a cancel or the time limit', async () => {
   const run = async (plan: FakePlan, cancel = false) => {
     const a = appWith(plan, { limits: { watermark: true, videosLeft: 5 } });
     const c = await connect(buildServer(a.deps, 'guest:t'));
@@ -421,9 +458,100 @@ test('render_video: the reserved render is given back only when it failed before
     return a.counts;
   };
   assert.deepEqual(await run({ duration: 6, videoError: new Error('decoder died') }), { reserved: 1, refunded: 1 });
-  assert.deepEqual(await run({ duration: 6, videoError: new RenderFailure('encoder died', 12), encodedBeforeError: 12 }), { reserved: 1, refunded: 0 });
   assert.deepEqual(await run({ duration: 6, videoError: new EngineTimeout('too slow') }), { reserved: 1, refunded: 0 });
   assert.deepEqual(await run({ duration: 6, hang: true }, true), { reserved: 1, refunded: 0 });
+});
+
+test('render_video: a code that ends while the render runs stops it, with the reason', async () => {
+  const a = appWith({ duration: 6, hang: true }, { limits: { watermark: false, videosLeft: 5 } });
+  const was = accessCheck.everyMs;
+  accessCheck.everyMs = 30;
+  const c = await connect(buildServer(a.deps, 'guest:t'));
+  try {
+    const r = await c.call('render_video', { input: 'clip.mp4', chain: [{ effect: 'analog' }], wait_seconds: 0 });
+    a.deps.policy!.limits = async () => { throw new Error('Your access has ended (the code was revoked or expired).'); };
+    const end = await a.deps.jobs.wait('guest:t', r.json.job_id, 5000);
+    assert.equal(end.status, 'failed');
+    assert.match(end.error ?? '', /Your access has ended/);
+  } finally { accessCheck.everyMs = was; await c.close(); }
+});
+
+test('render_video / check: an MP4 that would not fit in the space left is refused before anything is rendered', async () => {
+  /* 1080p, one minute at 24 fps: the project's own figures say 0.6-1.5 GB at 100, about a quarter at 80 */
+  const minute = (q: number) => estimatedBytes({ w: 1920, h: 1080 }, 1440, q) / 1e9;
+  assert.ok(minute(100) > 0.6 && minute(100) < 1.5, String(minute(100)));
+  assert.ok(Math.abs(minute(90) / minute(100) - 0.5) < 0.01 && Math.abs(minute(80) / minute(100) - 0.25) < 0.01 && minute(70) < minute(80));
+  const a = appWith({ duration: 600, fps: 24, frames: 14400 }, { limits: { watermark: false, videosLeft: 5 }, env: { VFX_SYNTECH_JOB_TIMEOUT_MIN: '1440' } });
+  a.deps.media.room = async () => 8e9;
+  const c = await connect(buildServer(a.deps, 'guest:t'));
+  const ask = { input: 'clip.mp4', chain: [{ effect: 'analog' }] };
+  const no = await c.call('render_video', { ...ask, quality: 100 });
+  assert.match(no.text, /^The MP4 would be about 9\.3 GB at quality 100, and there is room for 8\.0 GB on this server right now\. Use quality 95, or wait/);
+  assert.deepEqual(a.calls, ['probe']);
+  assert.equal(a.counts.reserved, 0);
+  assert.equal((await c.call('render_video', { ...ask, quality: 95, wait_seconds: 5 })).isError, false);
+  await c.close();
+});
+
+test('customers take turns for the render slot, and nobody keeps more than one running and one waiting', async () => {
+  const cfg = testCfg({ VFX_SYNTECH_MAX_JOBS: '1' });
+  const jobs = new JobManager(10, rendersFor(cfg));
+  for (let i = 0; i < 2; i++) jobs.start('guest:a', 'k', () => new Promise(() => {}));
+  assert.throws(() => jobs.start('guest:a', 'k', async () => 1), /already have 2 renders running or waiting/);
+  for (let i = 0; i < 3; i++) jobs.start('owner', 'k', () => new Promise(() => {}));
+  assert.equal(rendersFor(testCfg({ VFX_SYNTECH_MAX_CUSTOMER_RENDERS: '1' }))('guest:a'), 1);
+
+  const engine = new RenderEngine(cfg), order: string[] = [];
+  let fail!: (e: Error) => void;
+  const gate = new Promise<never>((_, rej) => { fail = rej; });
+  gate.catch(() => {});
+  (engine as unknown as { launch: () => Promise<never> }).launch = () => gate;
+  const job = (owner: string) => engine.run(async () => 1, { owner }).catch(() => { order.push(owner); });
+  /* A runs, then asks for two more before B and C arrive */
+  const all = ['guest:a', 'guest:a', 'guest:a', 'guest:b', 'guest:c', 'owner'].map(job);
+  await new Promise((r) => setImmediate(r));
+  fail(new Error('no browser in this test'));
+  await Promise.all(all);
+  assert.deepEqual(order, ['guest:a', 'owner', 'guest:b', 'guest:c', 'guest:a', 'guest:a']);
+});
+
+test('a picture too large for the graphics card says what to do; other messages stay as they are', () => {
+  assert.match(plain('the GPU could not allocate 8064×6048: got 6651×4988'), /too large .* use a smaller copy/);
+  for (const said of [
+    'could not allocate a 8064x6048 canvas',
+    'the GPU gave a 6651×4988 canvas instead of 8064×6048',
+    'the GPU cannot hold 8064×6048 buffers',
+    'the GPU cannot draw 8064×6048',
+  ]) assert.match(plain(said), /use a smaller copy/, said);
+  assert.equal(plain('no preset named "x"'), 'no preset named "x"');
+});
+
+test('on a shared server interactive work gets three minutes, on your own computer the full time', () => {
+  const ctx = (remote: boolean) => ({ owner: 'x', deps: { media: { remote } } }) as never;
+  assert.equal(interactive(ctx(true), {}, 600_000).timeoutMs, 180_000);
+  assert.equal(interactive(ctx(true), {}, 90_000).timeoutMs, 90_000);
+  assert.equal(interactive(ctx(true), {}, 600_000, SHARED_STILL_MS).timeoutMs, 300_000, 'a still at full size');
+  assert.equal(interactive(ctx(false), {}, 600_000).timeoutMs, 600_000);
+});
+
+test('preview_variants: a video frame carries the watermark of the code, a photo does not', async () => {
+  for (const [kind, limits, want] of [['video', true, true], ['video', false, false], ['image', true, false]] as const) {
+    const a = appWith({ duration: 6 }, { limits: { watermark: limits } });
+    const seen: unknown[] = [], saved: unknown[] = [];
+    const job = {
+      input: () => 'in', load: async () => [], tempFile: async () => 'f',
+      preview: async (o: { watermark?: boolean }) => { seen.push(o.watermark); return { dataUrl: 'data:image/jpeg;base64,AAAA', width: 1, height: 1, sourceWidth: 1, sourceHeight: 1, duration: 6, time: 3 }; },
+    };
+    (a.deps.engine as unknown as { run: unknown }).run = async (fn: (j: unknown) => unknown) => fn(job);
+    a.deps.media.resolveInput = async () => ({ path: 'x', kind, mime: 'x/y', bytes: 1, name: 'x', sound: 0 });
+    a.deps.media.saveOutput = async (_o, base, ext, _f, opts) => { saved.push(opts?.preview); return { mime: 'image/jpeg', bytes: 1, uri: 'u', name: `${base}.${ext}` }; };
+    const c = await connect(buildServer(a.deps, 'guest:t'));
+    const r = await c.call('preview_variants', { input: 'x', variants: [{ chain: [{ effect: 'analog' }] }, { chain: [{ effect: 'bokeh' }] }] });
+    assert.equal(r.isError, false, r.text);
+    assert.deepEqual(seen, [want, want]);
+    assert.deepEqual(saved, [true, true]);
+    await c.close();
+  }
 });
 
 test('check_render without anything to render answers without the engine', async () => {

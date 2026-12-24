@@ -74,7 +74,8 @@ const EffectHost = forwardRef<EffectHostHandle, EffectHostProps>(function Effect
   useImperativeHandle(ref, () => ({
     busy: () => {
       try {
-        return (iframeRef.current?.contentWindow as (Window & { __synExportBusy?: boolean }) | null)?.__synExportBusy === true;
+        const win = iframeRef.current?.contentWindow as (Window & { __synExportBusy?: boolean; __synStillBusy?: boolean }) | null;
+        return win?.__synExportBusy === true || win?.__synStillBusy === true; // a video or a photo being written
       } catch {
         return false; // not loaded yet, or navigated away
       }

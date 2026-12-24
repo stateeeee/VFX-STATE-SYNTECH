@@ -5,8 +5,10 @@
  * FailureGate: brute-force guard for the consent form —
  *   per key (IP): at most `perKey` failed attempts in `windowMs`, then locked until the oldest failure ages out;
  *   global: after `globalFree` failures inside the window (from anywhere), every further failure doubles a global
- *   cool-down (1 s, 2 s, 4 s … capped at `globalMaxMs`) during which NO attempt is evaluated. A distributed guess
+ *   cool-down (1 s, 2 s, 4 s … capped at `globalMaxMs`) during which no PASSPHRASE is evaluated. A distributed guess
  *   campaign therefore slows to a crawl, while the owner is never locked out for longer than the cap.
+ *   Access codes (`code` = true) neither feed the global cool-down nor obey it: they are 192 random bits, nobody finds one
+ *   by trying, and a few addresses that keep failing must not close the door for every customer.
  */
 
 export interface Verdict { ok: boolean; retryAfter: number }
@@ -73,22 +75,23 @@ export class FailureGate {
     private now: () => number = Date.now,
   ) {}
 
-  /** May this key try now? */
-  check(key: string): Verdict {
+  /** May this key try now? `code`: an access code (or not known yet) — only the key's own failures count. */
+  check(key: string, code = false): Verdict {
     const t = this.now();
-    if (t < this.globalUntil) return { ok: false, retryAfter: Math.ceil((this.globalUntil - t) / 1000) };
+    if (!code && t < this.globalUntil) return { ok: false, retryAfter: Math.ceil((this.globalUntil - t) / 1000) };
     const list = (this.perKeyFails.get(key) ?? []).filter((x) => t - x < this.windowMs);
     if (list.length) this.perKeyFails.set(key, list); else this.perKeyFails.delete(key);
     if (list.length >= this.perKey) return { ok: false, retryAfter: Math.ceil((list[0]! + this.windowMs - t) / 1000) };
     return { ok: true, retryAfter: 0 };
   }
 
-  fail(key: string): void {
+  fail(key: string, code = false): void {
     const t = this.now();
     const list = (this.perKeyFails.get(key) ?? []).filter((x) => t - x < this.windowMs);
     list.push(t);
     this.perKeyFails.set(key, list.slice(-this.perKey));
     if (this.perKeyFails.size > 100_000) this.perKeyFails.clear(); /* memory guard under a huge distributed flood */
+    if (code) return;
     this.globalFails = this.globalFails.filter((x) => t - x.t < this.windowMs);
     this.globalFails.push({ t, key });
     if (this.globalFails.length > 10_000) this.globalFails = this.globalFails.slice(-10_000);
@@ -102,9 +105,10 @@ export class FailureGate {
   }
 
   /** takes back the most recent failure of `key` (the attempt turned out to be a success) */
-  unfail(key: string): void {
+  unfail(key: string, code = false): void {
     const list = this.perKeyFails.get(key);
     if (list?.length) { list.pop(); if (!list.length) this.perKeyFails.delete(key); }
+    if (code) return;
     for (let i = this.globalFails.length - 1; i >= 0; i--) {
       if (this.globalFails[i]!.key === key) { this.globalFails.splice(i, 1); break; }
     }

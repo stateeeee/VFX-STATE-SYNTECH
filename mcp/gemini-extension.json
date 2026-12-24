@@ -1,6 +1,6 @@
 {
   "name": "vfx-syntech",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "VFX SYNTECH for Gemini CLI: preview and render the ten real music-video effects (VHS glitch, anamorphic grade, bokeh, tracker, quadtree...) on your footage.",
   "contextFileName": "GEMINI.md",
   "settings": [

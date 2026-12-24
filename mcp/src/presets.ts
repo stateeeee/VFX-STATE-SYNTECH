@@ -39,10 +39,15 @@ export class PresetStore {
 
   private async readOwnerFile(file: string): Promise<PresetMap> {
     const out: PresetMap = Object.create(null);
+    let text: string;
+    try { text = await fsp.readFile(file, 'utf8'); } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === 'ENOENT') return out;
+      throw new Error('the saved presets cannot be read right now'); /* an empty list here would be saved over them */
+    }
     try {
-      const j = JSON.parse(await fsp.readFile(file, 'utf8')) as { version?: number; presets?: unknown };
+      const j = JSON.parse(text) as { version?: number; presets?: unknown };
       if (j && j.version === 2 && j.presets && typeof j.presets === 'object') Object.assign(out, j.presets);
-    } catch { /* missing or corrupt: empty */ }
+    } catch { await fsp.rename(file, `${file}.corrupt`).catch(() => {}); /* damaged: put aside, not overwritten */ }
     return out;
   }
 

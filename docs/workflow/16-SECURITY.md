@@ -47,8 +47,8 @@ copia in `dist/`. Nessuna dipendenza nuova. Nessuna funzione cambia per l'utente
   Resta salvata **in chiaro sul computer di chi la incolla** finché non la dimentica dal pannello, come fanno quasi tutti i programmi: chi
   usa quel computer con lo stesso utente può leggerla. Su un computer condiviso va dimenticata a fine lavoro.
 - **Effetti e Lab.** Accettano messaggi solo dalla pagina dell'app; dati salvati rovinati non bloccano l'avvio; negli effetti
-  ogni file che non si apre lo dice. Nel secondo pacchetto: lo stesso nel Lab, e la conferma prima di uscire durante un export.
-- **MCP remoto.** Accesso con codice (`mcp/SECURITY.md`); limiti per cliente su spazio, tempo e memoria: secondo pacchetto.
+  ogni file che non si apre lo dice e uscire durante un export chiede conferma. Lo stesso nel Lab: prossimo pacchetto.
+- **MCP remoto.** Accesso con codice, limiti per cliente su spazio, tempo e memoria (`mcp/SECURITY.md`).
 - **Filiera.** Versioni bloccate, `npm ci --ignore-scripts`, GitHub Actions fissate al commit e con il permesso minimo; la chiave della
   firma la vede un solo passaggio, in una macchina che non installa niente.
 
@@ -124,16 +124,17 @@ Stato: ✅ corretto e provato · ◐ corretto in parte · ⏸ aspetta l'operator
 
 | ID | Gr. | Che cosa poteva succedere | Stato |
 |---|---|---|---|
-| EXP-01 | A | La fine del video veniva tagliata, con un "✓" | ◐ in lavorazione |
-| EXP-02 | A | Fotogrammi al secondo sbagliati con i file di OBS e di alcuni telefoni | ◐ in lavorazione |
-| EXP-03 | A | Se la scheda video si riavvia, il resto del file è nero o fermo, con un "✓" | ◐ in lavorazione |
-| EXP-04 | A | Registrazioni dal vivo: l'errore si scopriva allo STOP e tutto era perso | ◐ in lavorazione |
-| EXP-05 | M | Un clic su HOME, o chiudere la finestra, uccideva l'export senza chiedere | ◐ in lavorazione |
-| EXP-06 | M | Il computer si addormentava durante un export lungo | ◐ in lavorazione |
-| EXP-07 | M | Nel browser, una scheda nascosta esporta circa un fotogramma al secondo | ◐ in lavorazione |
-| EXP-08, 09, 12 | M | Audio: canali persi nel surround, suono che parte tardi spostato all'inizio, suono mancante senza avviso | ◐ in lavorazione |
-| EXP-10, 11, 13 | M | Oltre 2 GB nessuna reazione alla musica; file da un fotogramma; fotogrammi sbagliati contati ma mai detti | ◐ in lavorazione |
-| EXP-14…25 | B | 30 fps invece di 60 in REC, contatore in anticipo, file vuoti dopo un annullo, nomi giapponesi o accentati, un vecchio esportatore mai usato | ◐ in lavorazione |
+| EXP-01 | A | La fine del video veniva tagliata, con un "✓" | ✅ |
+| EXP-02 | A | Fotogrammi al secondo sbagliati con i file di OBS e di alcuni telefoni | ✅ |
+| EXP-03 | A | Se la scheda video si riavvia, il resto del file è nero o fermo, con un "✓" | ✅ |
+| EXP-04 | A | Registrazioni dal vivo: l'errore si scopriva allo STOP e tutto era perso | ✅ si ferma subito e lo dice; tiene il già registrato se si blocca l'encoder, non se il disco è pieno (Chrome rifiuta tutto dopo il primo errore) |
+| EXP-05 | M | Un clic su HOME, o chiudere la finestra, uccideva l'export senza chiedere | ✅ negli effetti; nel Lab: prossimo pacchetto |
+| EXP-06 | M | Il computer si addormentava durante un export lungo | ✅ |
+| EXP-07 | M | Nel browser, una scheda nascosta esporta circa un fotogramma al secondo | ✅ |
+| EXP-08, 09, 12 | M | Audio: canali persi nel surround, suono che parte tardi spostato all'inizio, suono mancante senza avviso | ✅ |
+| EXP-10, 11, 13 | M | Oltre 2 GB nessuna reazione alla musica; file da un fotogramma; fotogrammi sbagliati contati ma mai detti | ✅ |
+| EXP-14…25 | B | 30 fps invece di 60 in REC, contatore in anticipo, file vuoti dopo un annullo, nomi giapponesi o accentati, un vecchio esportatore mai usato | ✅ |
+| EXP-26 | B | Con un disco o un computer molto lento la foto PNG si arrendeva dopo 3 secondi | ✅ |
 
 ### Effetti (BT, QT/TM, FXA, FXB)
 
@@ -157,7 +158,13 @@ Stato: ✅ corretto e provato · ◐ corretto in parte · ⏸ aspetta l'operator
 
 ### MCP
 
-◐ in lavorazione: le correzioni e il loro registro arrivano con il secondo pacchetto, insieme a Lab ed export.
+| ID | Gr. | Che cosa poteva succedere | Stato |
+|---|---|---|---|
+| MCP-01, 02 | C/A | L'installazione sul computer del cliente consegna i sorgenti degli effetti | ◐ ai clienti solo l'indirizzo remoto; pacchetto e immagine Docker protetti; finché il repo è pubblico resta aperto (§7) |
+| MCP-03 | A | Claude Code non riusciva a entrare nel server remoto | ✅ |
+| MCP-04, 05 | A | File piccoli costruiti apposta riempivano la memoria del server | ✅ |
+| MCP-06…16 | M | Un cliente poteva rallentare o bloccare gli altri; codici revocati ancora validi per i file; accesso chiuso a tutti da sei indirizzi; installazioni locali senza correzioni | ✅ |
+| MCP-17…25 | B | Revoche perse, filigrana mancante in due strumenti, crediti non restituiti, versioni non bloccate | ✅ |
 
 ## 5. Protezione anti-clonazione
 

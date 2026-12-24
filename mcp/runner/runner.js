@@ -41,8 +41,10 @@
 
   var EFFECT_IDS = ['blob_tracker', 'analog', 'blob_reveal', 'bokeh', 'anamorphic_lab', 'invisible', 'time_machine',
     'quadtree', 'pointcloud', 'painting'];
-  var MAX_SIDE = 32767;
-  var MAX_AREA = 268435456;
+  /* the largest picture taken in, photo or video: the server's own limits (src/media/store.ts, the same numbers), checked
+     again here on what the decoder really found — a header can say anything */
+  var MAX_SIDE = 8192;
+  var MAX_PIXELS = 50000000;
   var CUE_EPS = 1e-3; /* a cue at `at` is active from at - CUE_EPS on (src/lab/cues.ts) */
   var MARK_FONT = 'MCPMark, "Space Grotesk", Inter, Arial, Helvetica, sans-serif';
   var LABEL_FONT = 'MCPLabel, Inter, Arial, Helvetica, sans-serif';
@@ -640,24 +642,40 @@
     return f.slice(0, f.size, m[2]);
   }
 
+  function checkSize(what, w, h) {
+    if (!(w > 0 && h > 0)) throw new Error('the ' + what + (what === 'video' ? ' has no picture' : ' has no size'));
+    if (w > MAX_SIDE || h > MAX_SIDE || w * h > MAX_PIXELS) {
+      throw new Error('this ' + what + ' is ' + w + 'x' + h + '; the limit is ' + MAX_SIDE + ' px per side / ' + MAX_PIXELS / 1e6 + ' megapixels');
+    }
+  }
+
   async function decodePhoto(blob) {
     var bmp = await createImageBitmap(blob);
     var w = bmp.width, h = bmp.height;
     try {
-      if (!w || !h) throw new Error('the photo has no size');
-      if (w > MAX_SIDE || h > MAX_SIDE || w * h > MAX_AREA) throw new Error('the photo (' + w + 'x' + h + ') is too large');
+      checkSize('photo', w, h);
       var c = canvasOf(w, h, true);
       c.getContext('2d').drawImage(bmp, 0, 0);
       return c;
     } finally { bmp.close(); }
   }
 
+  /* waits for the element's `okEvent`. A video's size is checked as soon as it is known and again on its first picture:
+     too large = its source is dropped at once */
   function waitMedia(v, okEvent, what) {
     return new Promise(function (resolve, reject) {
       var done = false, timer = 0;
-      function ok() { if (done) return; done = true; cleanup(); resolve(); }
-      function bad() { if (done) return; done = true; cleanup(); reject(new Error('this ' + what + ' cannot be decoded by the engine (codec not supported?)')); }
-      function cleanup() { v.removeEventListener(okEvent, ok); v.removeEventListener('error', bad); clearTimeout(timer); }
+      function end(e) {
+        if (done) return;
+        done = true;
+        v.removeEventListener('loadedmetadata', size); v.removeEventListener(okEvent, ok); v.removeEventListener('error', bad);
+        clearTimeout(timer);
+        if (e) { v.removeAttribute('src'); v.load(); reject(e); } else resolve();
+      }
+      function size() { if (what === 'video' && v.videoWidth) { try { checkSize('video', v.videoWidth, v.videoHeight); } catch (e) { end(e); } } }
+      function ok() { size(); end(); }
+      function bad() { end(new Error('this ' + what + ' cannot be decoded by the engine (codec not supported?)')); }
+      v.addEventListener('loadedmetadata', size);
       v.addEventListener(okEvent, ok);
       v.addEventListener('error', bad);
       timer = setTimeout(bad, 30000);
@@ -674,7 +692,7 @@
     var wait = waitMedia(v, 'loadeddata', 'video');
     v.src = srcUrl;
     await wait;
-    if (!(v.videoWidth > 0 && v.videoHeight > 0)) throw new Error('the video has no picture');
+    checkSize('video', v.videoWidth, v.videoHeight);
     srcRef = ref || null;
     return v;
   }
@@ -837,7 +855,7 @@
     var blob = await fetchBlob(o.input);
     if (o.kind === 'image') {
       var bmp = await createImageBitmap(blob);
-      try { return { kind: 'image', width: bmp.width, height: bmp.height, duration: 0, hasAudio: false }; } finally { bmp.close(); }
+      try { checkSize('photo', bmp.width, bmp.height); return { kind: 'image', width: bmp.width, height: bmp.height, duration: 0, hasAudio: false }; } finally { bmp.close(); }
     }
     var url = URL.createObjectURL(blob);
     var el = document.createElement(o.kind === 'audio' ? 'audio' : 'video');
@@ -861,7 +879,7 @@
         dur = isFinite(el.duration) ? el.duration : 0;
       }
       if (o.kind === 'audio') return { kind: 'audio', duration: r3(dur), hasAudio: true };
-      if (!(el.videoWidth > 0 && el.videoHeight > 0)) throw new Error('the video has no picture');
+      checkSize('video', el.videoWidth, el.videoHeight);
       var hasAudio = null;
       try { hasAudio = el.captureStream().getAudioTracks().length > 0; } catch (e) { hasAudio = null; }
       var eng = window.SynExport;
@@ -946,6 +964,7 @@
     var audioBlob = o.audioInput ? await fetchBlob(o.audioInput) : ownAudio(o, src);
     var p = await previewPair(src, maxSide, o.frame, true, { ref: o.input, audio: audioBlob });
     var sa = stats(p.source), so = stats(p.out), d = diffStats(p.source, p.out);
+    if (o.watermark) drawWatermark(p.out); /* after the measures: they are about the effects */
     var sbs = sideBySide(p.source, p.out);
     var image = sbs.toDataURL('image/jpeg', 0.84);
     var res = { dataUrl: image, width: sbs.width, height: sbs.height, time: r3(p.time), duration: src.duration,

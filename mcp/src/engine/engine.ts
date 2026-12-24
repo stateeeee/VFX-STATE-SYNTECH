@@ -98,11 +98,6 @@ function sandboxOn(cfg: Config): boolean {
 export class EngineBusy extends Error {}
 /** the job ran past its time limit and was stopped */
 export class EngineTimeout extends Error {}
-/** an MP4 render that failed; `encoded` = frames handed to the encoder before it failed */
-export class RenderFailure extends Error {
-  constructor(message: string, readonly encoded: number) { super(message); }
-}
-
 /** owners served first when the engine is contended (the stdio user and the HTTP owner; guests after them) */
 export function priorityOf(owner: string | undefined): number {
   return owner === 'local' || owner === 'owner' ? 0 : 1;
@@ -115,29 +110,36 @@ const MAX_WAIT_MS = 150_000;
 /** slots of the light lane (probes: a page and a <video>, no effect loaded) */
 const LIGHT_SLOTS = 2;
 
-interface Waiter { prio: number; go: () => void }
+interface Waiter { prio: number; owner: string; go: () => void }
 
-/** counting semaphore with a bounded, prioritised wait list; a released slot is HANDED to the next waiter */
+/** counting semaphore with a bounded wait list; a released slot is HANDED to the next waiter: the best priority, then the
+ *  owner served longest ago (customers take turns, whoever asks most), then who came first */
 class Semaphore {
   private queue: Waiter[] = [];
   private active = 0;
+  private turn = 0;
+  /** owner → the turn they last got a slot */
+  private served = new Map<string, number>();
   constructor(private max: number) {}
   get waiting() { return this.queue.length; }
   get busy() { return this.active >= this.max; }
-  async acquire(o: { signal?: AbortSignal; prio?: number; maxWaiting?: number; maxWaitMs?: number } = {}): Promise<() => void> {
+  private serve(owner: string): void {
+    this.served.delete(owner);
+    this.served.set(owner, ++this.turn);
+    if (this.served.size > 1000) this.served.delete(this.served.keys().next().value!); /* the one served longest ago */
+  }
+  async acquire(o: { signal?: AbortSignal; prio?: number; owner?: string; maxWaiting?: number; maxWaitMs?: number } = {}): Promise<() => void> {
     if (o.signal?.aborted) throw new Error('cancelled');
-    if (this.active < this.max && !this.queue.length) { this.active++; return this.releaser(); }
+    const owner = o.owner ?? '';
+    if (this.active < this.max && !this.queue.length) { this.active++; this.serve(owner); return this.releaser(); }
     if (o.maxWaiting !== undefined && this.queue.length >= o.maxWaiting) throw new EngineBusy(busyMessage(this.queue.length));
     await new Promise<void>((resolve, reject) => {
       let timer: NodeJS.Timeout | undefined;
-      const w: Waiter = { prio: o.prio ?? 1, go: () => { cleanup(); resolve(); } };
+      const w: Waiter = { prio: o.prio ?? 1, owner, go: () => { cleanup(); resolve(); } };
       const drop = () => { this.queue = this.queue.filter((x) => x !== w); };
       const onAbort = () => { drop(); cleanup(); reject(new Error('cancelled while waiting')); };
       const cleanup = () => { o.signal?.removeEventListener('abort', onAbort); if (timer) clearTimeout(timer); };
-      /* after every waiter of the same or a higher priority (FIFO within a priority) */
-      let at = this.queue.length;
-      while (at > 0 && this.queue[at - 1]!.prio > w.prio) at--;
-      this.queue.splice(at, 0, w);
+      this.queue.push(w);
       o.signal?.addEventListener('abort', onAbort, { once: true });
       if (o.maxWaitMs) timer = setTimeout(() => { drop(); cleanup(); reject(new EngineBusy(busyMessage(this.queue.length + 1))); }, o.maxWaitMs);
     });
@@ -148,8 +150,13 @@ class Semaphore {
     return () => { if (!done) { done = true; this.release(); } };
   }
   private release() {
-    const next = this.queue.shift();
-    if (next) next.go(); else this.active--;
+    let next: Waiter | undefined;
+    const last = (w: Waiter) => this.served.get(w.owner) ?? 0;
+    for (const w of this.queue) if (!next || w.prio < next.prio || (w.prio === next.prio && last(w) < last(next))) next = w;
+    if (!next) { this.active--; return; }
+    this.queue.splice(this.queue.indexOf(next), 1);
+    this.serve(next.owner);
+    next.go();
   }
 }
 
@@ -255,7 +262,7 @@ export class RenderEngine {
    *  per owner at a time, a bounded wait list and a bounded wait; `signal` (the MCP request's) drops it from the
    *  queue, or stops it, when the caller goes away.
    *  otherwise: the RENDER lane (render_video's background jobs, doctor).
-   *  owner: who it is for (priority: the local user and the HTTP owner first, in every lane). */
+   *  owner: who it is for (the local user and the HTTP owner first, then customers in turns, in every lane). */
   async run<T>(fn: (job: EngineJob) => Promise<T>, opts: { signal?: AbortSignal; timeoutMs?: number; light?: boolean; owner?: string; interactive?: boolean } = {}): Promise<T> {
     const gate = opts.interactive && opts.owner !== undefined ? opts.owner : null;
     if (gate !== null) {
@@ -266,7 +273,7 @@ export class RenderEngine {
     try {
       const lane = opts.light ? this.lightSem : opts.interactive ? this.interactiveSem : this.sem;
       release = await lane.acquire({
-        signal: opts.signal, prio: priorityOf(opts.owner),
+        signal: opts.signal, prio: priorityOf(opts.owner), owner: opts.owner,
         ...(opts.interactive ? { maxWaiting: MAX_WAITING, maxWaitMs: MAX_WAIT_MS } : {}),
       });
     } catch (e) {
@@ -292,9 +299,12 @@ export class RenderEngine {
       const timeoutMs = opts.timeoutMs ?? this.cfg.limits.jobTimeoutMs;
       const stop = new Promise<never>((_, reject) => {
         timer = setTimeout(() => { job?.abort(); reject(new EngineTimeout(`the render took longer than the limit (${Math.round(timeoutMs / 60000)} min) and was stopped`)); }, timeoutMs);
-        opts.signal?.addEventListener('abort', () => { onAbort(); reject(new Error('cancelled')); }, { once: true });
+        const cancel = () => { onAbort(); reject(new Error('cancelled')); };
+        if (opts.signal?.aborted) cancel(); /* cancelled while the browser was opening: the event has already gone by */
+        else opts.signal?.addEventListener('abort', cancel, { once: true });
       });
       stop.catch(() => {});
+      if (opts.signal?.aborted) await stop; /* do not even start */
       return await Promise.race([fn(job), stop]);
     } finally {
       if (timer) clearTimeout(timer);
@@ -310,8 +320,6 @@ export class RenderEngine {
 
 export class EngineJob {
   private page!: Page;
-  /** frames handed to the encoder by the current / last MP4 render (as last seen) */
-  encoded = 0;
   private files: string[] = [];
   private attached = 0;
   private temps: string[] = [];
@@ -442,8 +450,7 @@ export class EngineJob {
 
   async progress(): Promise<Progress> {
     try {
-      const p = await this.page.evaluate(() => (window as any).MCPRunner.progress()) as Progress & { encoded?: number };
-      if (typeof p.encoded === 'number' && p.encoded > this.encoded) this.encoded = p.encoded;
+      const p = await this.page.evaluate(() => (window as any).MCPRunner.progress()) as Progress;
       return { phase: p.phase, done: p.done, total: p.total };
     } catch {
       return { phase: 'unknown', done: 0, total: 0 };
@@ -468,7 +475,9 @@ export class EngineJob {
     ]).finally(() => clearTimeout(t));
     const file = path.join(this.tmpDir, `out-${crypto.randomBytes(12).toString('hex')}`);
     this.temps.push(file);
-    await d.saveAs(file);
+    /* moved, not copied: a long MP4 is GBs, and a second copy could fill the disk */
+    await fsp.rename(await d.path(), file).catch(() => d.saveAs(file));
+    await fsp.chmod(file, 0o600).catch(() => {});
     await d.delete().catch(() => {});
     return { result, file };
   }
@@ -483,22 +492,13 @@ export class EngineJob {
   }
 
   private async mp4(fn: string, o: object): Promise<{ result: VideoResult; file: string }> {
-    this.encoded = 0;
-    /* keep `encoded` fresh (the refund rule needs it even if the page dies mid-render) */
-    const tick = setInterval(() => { void this.progress(); }, 1000);
-    tick.unref();
-    try {
-      const r = await this.withDownload(
-        () => this.page.evaluate(([f, x]) => (window as any).MCPRunner[f as string](x), [fn, o] as const) as Promise<VideoResult & { encoded?: number }>,
-        (res) => !!res.error || !!res.stopped,
-      );
-      if (typeof r.result.encoded === 'number') this.encoded = Math.max(this.encoded, r.result.encoded);
-      if (r.result.error) throw new RenderFailure(r.result.error, this.encoded);
-      if (r.result.stopped || !r.file) throw new Error('the render was stopped');
-      return { result: r.result, file: r.file };
-    } finally {
-      clearInterval(tick);
-    }
+    const r = await this.withDownload(
+      () => this.page.evaluate(([f, x]) => (window as any).MCPRunner[f as string](x), [fn, o] as const) as Promise<VideoResult>,
+      (res) => !!res.error || !!res.stopped,
+    );
+    if (r.result.error) throw new Error(r.result.error);
+    if (r.result.stopped || !r.file) throw new Error('the render was stopped');
+    return { result: r.result, file: r.file };
   }
 
   video(o: { input: string; audioInput?: string; audio: boolean; quality: number; maxSeconds: number; frame?: Framing | null; watermark?: boolean }) {

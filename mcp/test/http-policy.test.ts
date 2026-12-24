@@ -30,7 +30,7 @@ async function cli(h: Harness, args: string[]): Promise<{ rc: number; out: strin
   const o = process.stdout.write.bind(process.stdout), e = process.stderr.write.bind(process.stderr);
   (process.stdout as unknown as { write: (s: string) => boolean }).write = (s: string) => { out += s; return true; };
   (process.stderr as unknown as { write: (s: string) => boolean }).write = (s: string) => { err += s; return true; };
-  try { return { rc: await runAdmin(h.cfg, args), out, err }; } finally {
+  try { return { rc: await runAdmin(h.cfg, args, 0), out, err }; } finally {
     (process.stdout as unknown as { write: typeof o }).write = o;
     (process.stderr as unknown as { write: typeof e }).write = e;
   }

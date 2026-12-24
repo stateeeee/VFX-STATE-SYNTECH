@@ -5,7 +5,7 @@ import type { CallToolResult } from '@modelcontextprotocol/server';
 import { EFFECT_IDS } from '../catalog/effects.js';
 import type { ChainNode, Framing, NodeReport, ProbeResult } from '../engine/engine.js';
 import { log, publicMessage } from '../log.js';
-import { MAX_AUDIO_SECONDS, MAX_AUDIO_UNKNOWN_BYTES, type ResolvedMedia, type SavedOutput } from '../media/store.js';
+import { MAX_AUDIO_SECONDS, type MediaStore, type ResolvedMedia, type SavedOutput } from '../media/store.js';
 import { effectiveMaxSeconds, limitsFor, type OwnerLimits } from '../policy.js';
 import { PathDenied, slug } from '../security/paths.js';
 import type { ToolCtx } from '../server.js';
@@ -106,6 +106,13 @@ export function imageBlock(dataUrl: string): { type: 'image'; data: string; mime
   return { type: 'image', data: m[2], mimeType: 'image/jpeg' };
 }
 
+/** an effect that found no room for a picture this large says it in graphics-card terms: say what to do instead */
+export function plain(message: string): string {
+  return /the GPU (could not allocate|cannot (allocate|draw|hold)|gave a)|could not allocate a \d+[x×]\d+/.test(message)
+    ? `this picture is too large for one of these effects on this computer: use a smaller copy (about 6000 px on the long side, or 4000) or fewer effects. (${message})`
+    : message;
+}
+
 /** Wraps a tool body: any throw becomes a clean isError result (message only, never a stack or a secret). */
 export function safe<A>(name: string, fn: (args: A, extra: any) => Promise<CallToolResult>): (args: A, extra: any) => Promise<CallToolResult> {
   return async (args, extra) => {
@@ -113,7 +120,7 @@ export function safe<A>(name: string, fn: (args: A, extra: any) => Promise<CallT
       return await fn(args, extra);
     } catch (e) {
       if (!(e instanceof PathDenied)) log.warn('tool failed', { tool: name, error: publicMessage(e) });
-      return fail(publicMessage(e));
+      return fail(plain(publicMessage(e)));
     }
   };
 }
@@ -239,15 +246,24 @@ export const MAX_ANALYSIS_BYTES = 300 * 1024 * 1024;
 export type MusicSkip = 'too_big' | 'too_long';
 
 /** Whether a soundtrack may be DECODED in the browser (the beat grid, an effect's audio analysis): null = yes, else why
- *  not. Decoding is ~ 384 KB per second of sound (48 kHz stereo float) whatever the file size, so the length decides:
- *  the longest known duration (the Node header probe, the browser probe) must be ≤ MAX_AUDIO_SECONDS (15 min, the
- *  limit of audio files); an unknown length is accepted only for a small file (as for audio files). Videos stay
- *  renderable up to the server's limit: only the audio analysis is skipped. */
-export function musicSkip(media: { bytes: number; duration?: number }, browserDuration?: number): MusicSkip | null {
-  if (media.bytes > MAX_ANALYSIS_BYTES) return 'too_big';
-  const known = [media.duration, browserDuration].filter((d): d is number => typeof d === 'number' && Number.isFinite(d) && d > 0);
-  if (known.length) return Math.max(...known) > MAX_AUDIO_SECONDS ? 'too_long' : null;
-  return media.bytes > MAX_AUDIO_UNKNOWN_BYTES ? 'too_long' : null;
+ *  not. Decoding is ~ 384 KB per second of sound (48 kHz stereo float) whatever the file size, so the length decides: the
+ *  seconds COUNTED in the file (media/soundlength.ts — a header can say anything) must be ≤ MAX_AUDIO_SECONDS (15 min,
+ *  the limit of audio files). A length that could not be counted is too long. Videos stay renderable up to the server's
+ *  limit: only the audio analysis is skipped. */
+export function musicSkip(media: { bytes: number; sound?: number }): MusicSkip | null {
+  if (media.sound === undefined || media.sound > MAX_AUDIO_SECONDS) return 'too_long';
+  return media.bytes > MAX_ANALYSIS_BYTES ? 'too_big' : null;
+}
+
+/** render_video / check_render: a video whose soundtrack is not the length of its picture. The MP4 and every audio-reactive
+ *  effect decode ALL of it, so 5 seconds of picture with hours of sound would fill the memory: it is refused before the
+ *  engine sees it. An ordinary long clip (sound as long as the picture) is not touched. */
+export function soundRefusal(media: { kind: string; sound?: number }, seconds: number): { finding: string; fix: string } | null {
+  if (media.kind !== 'video') return null;
+  const fix = 'Export the clip again (MP4, H.264 + AAC) with sound and picture of the same length.';
+  if (media.sound === undefined) return { finding: 'The soundtrack of this video could not be read, so its real length is unknown.', fix };
+  if (media.sound <= MAX_AUDIO_SECONDS || media.sound <= seconds * 1.1 + 30) return null;
+  return { finding: `This video lasts ${seconds.toFixed(1)} s but holds ${media.sound === Infinity ? 'hours' : `about ${Math.round(media.sound / 60)} minutes`} of sound.`, fix };
 }
 
 /** render_video / check_render: an audio_input whose sound is too long to decode (a long VIDEO given as audio_input) */
@@ -270,9 +286,13 @@ export async function probeMedia(ctx: ToolCtx, media: ResolvedMedia, extra?: any
 
 /** engine.run options for a tool call that waits for its answer: the caller's abort signal (a client that went away
  *  drops its queued / running work), one such task per owner, owner priority, a bounded queue (engine.ts) */
-export function interactive(ctx: ToolCtx, extra: any, timeoutMs: number): { signal?: AbortSignal; owner: string; interactive: true; timeoutMs: number } {
+/** on a server that customers share, no interactive call holds the preview slot longer than this */
+export const SHARED_INTERACTIVE_MS = 3 * 60_000;
+/** a still at full size: a 24 MP photo takes minutes on a server without a graphics card */
+export const SHARED_STILL_MS = 5 * 60_000;
+export function interactive(ctx: ToolCtx, extra: any, timeoutMs: number, sharedMs = SHARED_INTERACTIVE_MS): { signal?: AbortSignal; owner: string; interactive: true; timeoutMs: number } {
   const signal = extra?.mcpReq?.signal ?? extra?.signal;
-  return { ...(signal instanceof AbortSignal ? { signal } : {}), owner: ctx.owner, interactive: true, timeoutMs };
+  return { ...(signal instanceof AbortSignal ? { signal } : {}), owner: ctx.owner, interactive: true, timeoutMs: ctx.deps.media.remote ? Math.min(timeoutMs, sharedMs) : timeoutMs };
 }
 
 /** control, line-separator and bidi-override characters (never shown inside free text) */
@@ -332,6 +352,28 @@ export function budgetRefusal(jobTimeoutMs: number, frames: number, size: { w: n
   if (work <= budget) return null;
   const minutes = Math.ceil((work * n) / rate / 60);
   return `Estimated render: ${frames} frames at ${size.w}x${size.h} through ${n} effect${n === 1 ? '' : 's'} ≈ ${minutes} min, over this server's ${Math.round(jobTimeoutMs / 60000)} min limit — too long for this server; trim it (or use fewer effects), or use the VFX SYNTECH app on your computer.`;
+}
+
+/** About how big the MP4 will be, in bytes. QUALITY 100 is 1.6–4 bits per pixel per frame on real footage (the figures in
+ *  docs/workflow/STATE.md), 90 about half, 80 about a quarter; below 80 the browser's encoder is told its bitrate
+ *  (syn-export.js bppFor). */
+export function estimatedBytes(size: { w: number; h: number }, frames: number, quality: number): number {
+  const bpp = quality >= 80 ? 2.5 * 2 ** ((quality - 100) / 10) : 0.02 * 50 ** (quality / 100);
+  return (size.w * size.h * frames * bpp) / 8;
+}
+
+/** null when the finished MP4 should fit in the space `owner` has left on the server, else why not and what would fit */
+export async function spaceRefusal(media: MediaStore, owner: string, size: { w: number; h: number }, frames: number, quality: number): Promise<{ finding: string; fix: string } | null> {
+  const free = await media.room?.(owner);
+  if (free === undefined) return null;
+  const need = estimatedBytes(size, frames, quality);
+  if (need <= free) return null;
+  const mb = (n: number) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : `${Math.max(0, Math.floor(n / 1e6))} MB`);
+  const fits = [95, 90, 85, 80, 70, 60, 50].find((q) => q < quality && estimatedBytes(size, frames, q) <= free);
+  return {
+    finding: `The MP4 would be about ${mb(need)} at quality ${quality}, and there is room for ${mb(free)} on this server right now.`,
+    fix: `${fits ? `Use quality ${fits}` : 'Use a shorter clip'}, or wait: renders are deleted 24 hours after they are made.`,
+  };
 }
 
 /** Sends an MCP progress notification when the client asked for progress (best effort, never throws). */

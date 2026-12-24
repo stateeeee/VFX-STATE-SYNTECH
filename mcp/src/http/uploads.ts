@@ -21,7 +21,7 @@ import type { Config } from '../config.js';
 import { log, publicMessage } from '../log.js';
 import { PathDenied } from '../security/paths.js';
 import { errorPage, uploadPage } from './pages.js';
-import { ID_RE, type RemoteMediaStore } from './remoteStore.js';
+import { ID_RE, ownerKey, type RemoteMediaStore } from './remoteStore.js';
 import { HttpError, UNSAFE_CHARS_G, discardBody, newNonce, noStore, randomId, safeEqual, sendHtml, sendJson, sha256hex } from './util.js';
 
 export const UPLOAD_TTL_MS = 15 * 60_000;
@@ -73,13 +73,15 @@ export class UploadSlots {
     return s && !s.done && s.expires > Date.now() ? s : undefined;
   }
 
-  /** Token check for an upload; returns the slot or why not. */
+  /** Token check for an upload; takes the link (busy) in the same step, so two uploads never share it. The caller gives it
+   *  back. Returns the slot or why not. */
   claim(id: string, token: string | undefined): { slot?: Slot; status: number; error: string } {
     const s = this.peek(id);
     if (!s) return { status: 404, error: 'This upload link expired or was already used. Ask your assistant for a new one.' };
     if (!token || token.length > 100 || !safeEqual(sha256hex(token), s.tokenHash)) return { status: 403, error: 'This upload link is not valid.' };
     if (s.busy) return { status: 409, error: 'An upload is already running on this link.' };
     if (s.tries >= MAX_TRIES) return { status: 429, error: 'Too many attempts on this link. Ask your assistant for a new one.' };
+    s.busy = true;
     return { slot: s, status: 200, error: '' };
   }
 }
@@ -120,10 +122,9 @@ export function makeUploadTool(cfg: Config, slots: UploadSlots, store: RemoteMed
 
 /* ---------------- routes ---------------- */
 
-/** per owner: uploads still streaming and their bytes so far (counted against the quota until committed) */
-/** bytes received so far by ALL uploads still streaming (they are also on disk, in .part files) */
-let globalInflightBytes = 0;
-const inFlight = new Map<string, { count: number; bytes: number }>();
+/** per owner: uploads on their way, at the size they declared (or, when more, what has arrived), and the turn to be kept */
+interface Arriving { count: number; bytes: number; commit: Promise<unknown> }
+const inFlight = new Map<string, Arriving>();
 
 function htmlError(res: http.ServerResponse, status: number, title: string, msg: string): void {
   const nonce = newNonce();
@@ -146,54 +147,56 @@ export async function uploadPost(req: http.IncomingMessage, res: http.ServerResp
   if (!c.slot) { discardBody(req); sendJson(res, c.status, { error: c.error }, { Connection: 'close' }); return; }
   const slot = c.slot;
   const max = cfg.limits.maxInputBytes;
+  const tooBig = `The file is larger than the limit (${Math.round(max / 1048576)} MB).`;
+  const mineFull = 'Your upload storage is full. Uploads are deleted 24 hours after upload.';
+  const diskFull = 'The server storage is full. Try again later.';
   const declared = Number(req.headers['content-length']);
-  if (Number.isFinite(declared) && declared > max) {
-    slot.tries++;
-    sendJson(res, 413, { error: `The file is larger than the limit (${Math.round(max / 1048576)} MB).` }, { Connection: 'close' });
-    res.once('finish', () => req.destroy());
-    return;
-  }
-  const usage = await store.uploadUsage(slot.owner);
-  const q = store.quota();
-  const live = inFlight.get(slot.owner) ?? { count: 0, bytes: 0 };
-  if (usage.count + live.count >= q.count || usage.bytes + live.bytes + (Number.isFinite(declared) ? declared : 0) > q.bytes) {
-    discardBody(req);
-    sendJson(res, 507, { error: 'Your upload storage is full. Uploads are deleted 24 hours after upload.' }, { Connection: 'close' });
-    return;
-  }
-  const diskBase = await store.diskUsed();
-  if (diskBase + globalInflightBytes + (Number.isFinite(declared) ? declared : 0) > store.maxDiskBytes) {
-    discardBody(req);
-    sendJson(res, 507, { error: 'The server storage is full. Try again later.' }, { Connection: 'close' });
-    return;
-  }
-  slot.busy = true;
-  slot.tries++;
-  let part: string | null = null;
-  // bytes still streaming count against the quota too: parallel uploads cannot each pass the check above and overfill it
-  live.count++;
+  /* the place is taken here, before anything is waited for: every upload sees the ones that came before it */
+  const live = inFlight.get(slot.owner) ?? { count: 0, bytes: 0, commit: Promise.resolve() };
   inFlight.set(slot.owner, live);
-  let mine = 0;
+  const place = ++live.count;
+  let held = 0;
+  const hold = (bytes: number) => { live.bytes += bytes - held; store.arriving += bytes - held; held = bytes; return { mine: live.bytes, all: store.arriving }; };
+  let part: string | null = null;
   try {
+    if (Number.isFinite(declared)) {
+      if (declared > max) { slot.tries++; throw new HttpError(413, tooBig); }
+    }
+    const upTo = hold(Number.isFinite(declared) ? declared : 0);
+    if (!await store.active(ownerKey(slot.owner))) throw new HttpError(403, 'Your access has ended (the code was revoked or expired).');
+    const usage = await store.uploadUsage(slot.owner), q = store.quota();
+    if (usage.count + place > q.count || usage.bytes + upTo.mine > q.bytes) throw new HttpError(507, mineFull);
+    const disk = await store.storedBytes();
+    if (disk + upTo.all > store.maxDiskBytes) throw new HttpError(507, diskFull);
+    slot.tries++;
     part = await store.reserveUpload(slot.owner, id);
     const fh = await fsp.open(part, FS.O_WRONLY | (FS.O_NOFOLLOW ?? 0));
     let bytes = 0;
     try {
       for await (const chunk of req as AsyncIterable<Buffer>) {
         bytes += chunk.length;
-        mine += chunk.length;
-        live.bytes += chunk.length;
-        globalInflightBytes += chunk.length;
-        if (diskBase + globalInflightBytes > store.maxDiskBytes) throw new HttpError(507, 'The server storage is full. Try again later.');
-        if (bytes > max || usage.bytes + live.bytes > q.bytes) throw new HttpError(413, `The file is larger than the limit (${Math.round(max / 1048576)} MB).`);
+        if (bytes > max) throw new HttpError(413, tooBig);
+        if (bytes > held) { /* the length was not declared: the place grows with what arrives */
+          const now = hold(bytes);
+          if (usage.bytes + now.mine > q.bytes) throw new HttpError(507, mineFull);
+          if (disk + now.all > store.maxDiskBytes) throw new HttpError(507, diskFull);
+        }
         await fh.write(chunk);
       }
       if (!req.complete) throw new HttpError(400, 'upload interrupted');
     } finally { await fh.close(); }
     const rawName = typeof req.headers['x-file-name'] === 'string' ? safeDecode(req.headers['x-file-name']) : undefined;
-    /* parallel uploads each passed the start check on a stale snapshot: re-read the real usage before keeping this one */
-    if (await store.diskUsed() > store.maxDiskBytes) throw new HttpError(507, 'The server storage is full. Try again later.');
-    const out = await store.commitUpload(slot.owner, id, part, bytes, rawName);
+    /* one upload of an owner is kept at a time, against what is really stored at that moment */
+    const file = part;
+    const keep = live.commit.then(async () => {
+      if (!await store.active(ownerKey(slot.owner))) throw new HttpError(403, 'Your access has ended (the code was revoked or expired).');
+      const now = await store.uploadUsage(slot.owner);
+      if (now.count + 1 > q.count || now.bytes + bytes > q.bytes) throw new HttpError(507, mineFull);
+      if (await store.diskUsed() > store.maxDiskBytes) throw new HttpError(507, diskFull);
+      return store.commitUpload(slot.owner, id, file, bytes, rawName);
+    });
+    live.commit = keep.catch(() => {});
+    const out = await keep;
     part = null;
     slot.done = true;
     log.info('upload stored', { kind: out.kind, bytes: out.bytes });
@@ -202,7 +205,7 @@ export async function uploadPost(req: http.IncomingMessage, res: http.ServerResp
     if (part) await fsp.rm(part, { force: true }).catch(() => {});
     if (e instanceof HttpError) {
       sendJson(res, e.status, { error: e.message }, { Connection: 'close' });
-      if (e.status === 413) res.once('finish', () => req.destroy());
+      if (e.status === 413) res.once('finish', () => req.destroy()); else discardBody(req);
     } else if (e instanceof PathDenied) {
       sendJson(res, 415, { error: 'This is not a supported image, video or audio file (checked from its content).' });
     } else {
@@ -212,8 +215,8 @@ export async function uploadPost(req: http.IncomingMessage, res: http.ServerResp
   } finally {
     slot.busy = false;
     live.count--;
-    live.bytes -= mine;
-    globalInflightBytes -= mine;
+    live.bytes -= held;
+    store.arriving -= held;
     if (live.count <= 0) inFlight.delete(slot.owner);
   }
 }

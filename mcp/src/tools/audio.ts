@@ -22,17 +22,10 @@ export function registerAudioTools(server: McpServer, ctx: ToolCtx): void {
   }, safe('analyze_audio', async (args: { input: string }, extra) => {
     const media = await deps.media.resolveInput(args.input, ctx.owner);
     if (media.kind === 'image') throw new Error('analyze_audio needs a video or an audio file, not an image');
-    /* the whole soundtrack is decoded: refused by length (header, else the browser's probe) before the analyser runs */
+    /* the whole soundtrack is decoded: refused by the length counted in the file, before the engine sees it */
     const early = musicSkip(media);
-    const a: Analysis = early ? { found: false, reason: early } : await deps.engine.run(async (job) => {
-      const url = job.input(media);
-      if (media.duration === undefined) {
-        const p = await job.probe({ input: url, kind: media.kind });
-        const skip = musicSkip(media, p.duration);
-        if (skip) return { found: false, reason: skip };
-      }
-      return (await job.analyzeAudio({ input: url })) as Analysis;
-    }, interactive(ctx, extra, 5 * 60_000));
+    const a: Analysis = early ? { found: false, reason: early }
+      : await deps.engine.run(async (job) => (await job.analyzeAudio({ input: job.input(media) })) as Analysis, interactive(ctx, extra, 5 * 60_000));
     if (!a.found && (a.reason === 'too_big' || a.reason === 'too_long')) {
       const why = a.reason === 'too_big'
         ? `${quoteName(media.name)} is over 300 MB, too big for the beat analyser (it decodes the whole file in memory). Give the song itself (MP3 / WAV / M4A) or a shorter export of the clip.`

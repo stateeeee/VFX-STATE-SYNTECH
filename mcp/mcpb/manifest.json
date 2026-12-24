@@ -2,7 +2,7 @@
   "manifest_version": "0.3",
   "name": "vfx-syntech",
   "display_name": "VFX SYNTECH",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Preview and render the ten real VFX SYNTECH music-video effects on your own footage, from a chat.",
   "long_description": "VFX SYNTECH applies professional, audio/video-reactive effects (VHS and analog glitch, anamorphic cinema grade, bokeh, blob tracker, quadtree, point cloud, painting, time displacement, invisibility, blob reveal) to your videos and photos. Ask in plain words for a look (for example a VHS trap hook), see a preview frame in the chat, then render a full-resolution PNG or an MP4 with the original audio. Everything runs on your computer: nothing is uploaded. Rendering uses Google Chrome or Microsoft Edge (or a Chromium you point to); without a GPU it takes about one second per frame at 1080p.",
   "author": { "name": "State" },

@@ -10,6 +10,13 @@ services:
     # setup.sh / update.sh esportano SECCOMP_PROFILE col percorso assoluto.
     security_opt:
       - "seccomp=${SECCOMP_PROFILE:-./seccomp_profile.json}"
+      - "no-new-privileges:true"
+    cap_drop: [ALL]
+    # se un file fa crescere troppo Chromium si ferma questo container (e riparte), non la VM con SSH e Caddy.
+    # VM da 12 GB: basta. Per cambiarlo: VFX_MEM_LIMIT=6g davanti a "docker compose up" (o in un file .env qui accanto).
+    mem_limit: "${VFX_MEM_LIMIT:-8g}"
+    memswap_limit: "${VFX_MEM_LIMIT:-8g}"
+    pids_limit: 2048
     ports:
       - "127.0.0.1:8787:8787"
     environment:
@@ -26,9 +33,16 @@ services:
     networks:
       - web
   caddy:
-    image: caddy:2
+    # versione esatta: per aggiornarla si cambiano insieme numero e digest (hub.docker.com/_/caddy), poi update.sh
+    image: caddy:2.11.9@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7
     container_name: vfx-caddy
     restart: unless-stopped
+    security_opt:
+      - "no-new-privileges:true"
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    mem_limit: 1g
+    pids_limit: 512
     ports:
       - "80:80"
       - "443:443"

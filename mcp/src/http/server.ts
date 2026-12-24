@@ -21,12 +21,12 @@ import { buildServer, type AppDeps } from '../server.js';
 import { CimdResolver, makeCimdFetcher, type CimdFetcher } from './clients.js';
 import { AuthServer, SCOPE, hashOwnerPassphrase } from './oauth.js';
 import { TokenBucket } from './ratelimit.js';
-import { RemoteMediaStore } from './remoteStore.js';
+import { RemoteMediaStore, ownerKey } from './remoteStore.js';
 import { GuestPolicy } from './policy.js';
 import { OAuthStore, loadSecret } from './store.js';
 import { UploadSlots, fileGet, makeUploadTool, uploadGet, uploadPost } from './uploads.js';
 import {
-  HttpError, abortOnDisconnect, clientIp, discardBody, isTrustedPeer, parseTrustedProxies, noStore, readBody, securityHeaders, sendJson, toWebRequest, writeWebResponse,
+  HttpError, abortOnDisconnect, clientIp, discardBody, isJsonArray, isTrustedPeer, parseTrustedProxies, noStore, readBody, securityHeaders, sendJson, toWebRequest, unlistedProxy, writeWebResponse,
 } from './util.js';
 
 export const MCP_MAX_BODY = 1024 * 1024;
@@ -110,6 +110,10 @@ export async function startHttpServer(
     guestRenderBytes: opts.guestRenderBytes ?? Math.floor(gb(env.VFX_SYNTECH_GUEST_RENDER_GB, 8) * 1024 ** 3),
   });
   await media.init();
+  media.active = async (key) => {
+    await store.refresh();
+    return key === ownerKey('owner') || store.invites().some((i) => !i.revoked && i.expires > Date.now() && ownerKey(`guest:${i.id}`) === key);
+  };
   const slots = new UploadSlots();
 
   const deps: AppDeps = { ...base, cfg, media, extraTools: makeUploadTool(cfg, slots, media), policy: new GuestPolicy(store) };
@@ -139,6 +143,7 @@ export async function startHttpServer(
   const uploadBucket = new TokenBucket(lim.uploadCapacity, lim.uploadPerSec);
   const buckets = [ipBucket, authorizeBucket, registerBucket, tokenBucket, mcpBucket, badTokenBucket, uploadBucket];
 
+  let strangerSeen = false;
   const allowedHosts = [publicUrl.hostname.toLowerCase(), ...cfg.http.allowedHosts];
   if (LOOPBACK.has(cfg.http.host)) allowedHosts.push('localhost', '127.0.0.1', '[::1]');
 
@@ -198,6 +203,12 @@ export async function startHttpServer(
     if (!limit(mcpBucket, sub, res)) { discardBody(req); return; }
 
     const body = req.method === 'POST' ? await readBody(req, MCP_MAX_BODY, 30_000) : null;
+    /* one message per request: the limit above counts requests, and a batch would carry thousands of calls in one
+       (the protocol itself dropped batches in 2025-06-18) */
+    if (body && isJsonArray(body)) {
+      sendJson(res, 400, { jsonrpc: '2.0', error: { code: -32600, message: 'Batches are not accepted: send one message per request.' }, id: null });
+      return;
+    }
     /* tool calls (renders) can run for minutes without a byte on the wire */
     req.socket.setTimeout(15 * 60_000);
     const ctl = abortOnDisconnect(req, res);
@@ -213,6 +224,11 @@ export async function startHttpServer(
     let url: URL;
     try { url = new URL(origin + rawUrl); } catch { discardBody(req); sendJson(res, 400, { error: 'bad request target' }); return; }
     const ip = clientIp(req, cfg.http.trustProxy, trusted);
+    const stranger = strangerSeen ? null : unlistedProxy(req, cfg.http.trustProxy, trusted);
+    if (stranger) {
+      strangerSeen = true; /* said once */
+      log.warn('X-Forwarded-For ignored: it comes from an address that is not in VFX_SYNTECH_TRUSTED_PROXIES. If this is your reverse proxy, add it, or every visitor shares one limit', { peer: stranger });
+    }
     if (!limit(ipBucket, ip, res)) { discardBody(req); return; }
     const method = (req.method ?? 'GET').toUpperCase();
     const p = url.pathname;

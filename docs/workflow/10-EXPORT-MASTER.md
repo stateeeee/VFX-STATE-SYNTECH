@@ -51,12 +51,12 @@ Generico, riusabile da tutti e 10 gli effetti (e più avanti dal Lab). Fa:
 
 1. **Frame rate esatto dal file**: legge il contenitore MP4/MOV (box `moov → trak(vide) →
    mdhd` timescale + `stts`), anche con il `moov` in fondo al file. 23.976 / 24 / 25 /
-   29.97 / 30 / 50 / 59.94 / 60 restano esattamente quelli. Per altri contenitori (WebM)
-   stima con `requestVideoFrameCallback` e aggancia al valore standard più vicino.
+   29.97 / 30 / 50 / 59.94 / 60 restano esattamente quelli, anche nei file rimessi in MP4 da OBS (dal
+   2026-12-23) e nei MKV / WebM che dichiarano la cadenza. Negli altri casi stima con `requestVideoFrameCallback` e aggancia al valore standard più vicino.
 2. **Passo a passo**: per ogni fotogramma `i` porta il `<video>` al centro del fotogramma
    (`(i+0.5)/fps`), aspetta che sia decodificato, chiama `getFrame(i, t)` dell'effetto, e
    codifica il canvas restituito con **WebCodecs `VideoEncoder`** (timestamp esatti
-   `i/fps`, nessun fotogramma perso o doppio).
+   `i/fps`, nessun fotogramma perso o doppio). Se il browser mostra comunque un'altra immagine, il messaggio finale dice quante.
 3. **Qualità** (la regola sotto è quella della prima stesura. **Dal 2026-12-22**, vedi `15-EXPORT-LOSSLESS.md`:
    il cursore QUALITY di `13-EXPORT-PANEL.md` ha sostituito MASTER / HIGH; da 80 a 100 EXPORT MP4 usa il codificatore
    H.264 dell'app a qualità fissa, da 0 a 79 quello del browser a bitrate; se il codificatore dell'app non parte si
@@ -76,7 +76,9 @@ Generico, riusabile da tutti e 10 gli effetti (e più avanti dal Lab). Fa:
    - **Colore**: BT.709 limited range (16–235), taggato nel file — come le camere e Premiere
      (il default del browser sarebbe full range con tag sRGB, che alcuni Premiere leggono male).
 4. **Audio del file originale**: se il file è MP4/MOV con audio AAC (il caso normale) i
-   pacchetti audio vengono **copiati identici** (zero perdita), tagliati alla durata del video.
+   pacchetti audio vengono **copiati identici** (zero perdita), tagliati alla durata del video. Se l'audio
+   comincia dopo l'immagine viene ricodificato con il silenzio davanti (a tempo); un audio multicanale diventa stereo (centro e
+   surround a -3 dB, senza LFE); con più tracce audio si usa la prima, con avviso.
    Altrimenti decodificato dal file (non registrato dagli altoparlanti) e ricodificato AAC
    320 kbps (fallback Opus se la macchina non ha AAC, con avviso; audio non includibile →
    avviso che nomina il codec; nessun audio nel file → video muto senza errori).

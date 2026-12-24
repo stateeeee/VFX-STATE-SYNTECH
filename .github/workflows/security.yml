@@ -53,7 +53,11 @@ jobs:
         run: npm --prefix mcp audit --audit-level=high
       - name: Every package is the one its author published
         if: always()
-        run: npm audit signatures && npm --prefix mcp audit signatures
+        # npm's list of keys sometimes does not arrive ("no corresponding public key"): three tries. A package that was
+        # tampered with fails all three.
+        run: |
+          signed() { for n in 1 2 3; do npm --prefix "$1" audit signatures && return 0; sleep 30; done; return 1; }
+          signed . && signed mcp
 
   protections:
     name: Server and protected code

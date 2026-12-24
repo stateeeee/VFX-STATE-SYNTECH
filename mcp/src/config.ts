@@ -24,6 +24,8 @@ export interface Limits {
   /** interactive tool calls (previews, inspect, variants, check, stills) running at the same time, in their OWN lane:
    *  a long render never holds one of these slots (each is one more browser context) */
   maxInteractiveJobs: number;
+  /** renders one customer (access code) may have running and waiting together: 2 = one running, one next */
+  maxCustomerRenders: number;
   /** a job that runs longer than this is aborted */
   jobTimeoutMs: number;
   /** finished jobs kept for get_job */
@@ -87,6 +89,23 @@ function list(v: string | undefined): string[] {
   return (v ?? '').split(/[,;\n]/).map((s) => s.trim()).filter(Boolean);
 }
 
+/** VFX_SYNTECH_ROOTS: folders separated by , ; or a new line, or a JSON list (["/a, b"]) for names that hold a comma. What
+ *  is not a full path stops the start: half of a name cut at its comma would open another folder. */
+export function parseRoots(v: string | undefined): string[] {
+  let raw = list(v);
+  if (v?.trim().startsWith('[')) {
+    let j: unknown;
+    try { j = JSON.parse(v); } catch { j = null; }
+    if (!Array.isArray(j) || j.some((x) => typeof x !== 'string')) throw new Error('VFX_SYNTECH_ROOTS starts with [ but is not a JSON list of folders');
+    raw = (j as string[]).filter((x) => x.trim());
+  }
+  return raw.map((r) => {
+    const p = expandHome(r);
+    if (!path.isAbsolute(p)) throw new Error(`VFX_SYNTECH_ROOTS: "${r.slice(0, 80)}" is not a full path. If a folder's name holds a comma, write the list like this: ["/path/one, two", "/path/three"]`);
+    return path.resolve(p);
+  });
+}
+
 export function expandHome(p: string): string {
   if (p === '~') return os.homedir();
   if (p.startsWith('~/') || p.startsWith('~\\')) return path.join(os.homedir(), p.slice(2));
@@ -97,6 +116,11 @@ function firstExisting(cands: string[]): string | undefined {
   return cands.find((c) => {
     try { return fs.statSync(c).isDirectory(); } catch { return false; }
   });
+}
+
+/** how many renders `owner` may have running and waiting together (the owner and the local user: 3) */
+export function rendersFor(cfg: Config): (owner: string) => number {
+  return (owner) => (owner.startsWith('guest:') ? cfg.limits.maxCustomerRenders : 3);
 }
 
 /** The media folders a videomaker keeps footage in, when VFX_SYNTECH_ROOTS is not set. Only those that exist. */
@@ -138,7 +162,7 @@ export function loadConfig(argv: string[] = process.argv.slice(2), env: NodeJS.P
 
   const dataDir = path.resolve(expandHome(env.VFX_SYNTECH_DATA_DIR || path.join(os.homedir(), '.vfx-syntech-mcp')));
   const outputDir = path.resolve(expandHome(env.VFX_SYNTECH_OUTPUT_DIR || path.join(os.homedir(), 'VFX-Syntech-Renders')));
-  const roots = list(env.VFX_SYNTECH_ROOTS).map((r) => path.resolve(expandHome(r)));
+  const roots = parseRoots(env.VFX_SYNTECH_ROOTS);
   const inputRoots = roots.length ? [...roots, outputDir] : defaultRoots(outputDir);
 
   const http = mode === 'http';
@@ -164,6 +188,7 @@ export function loadConfig(argv: string[] = process.argv.slice(2), env: NodeJS.P
       maxChainLength: num(env.VFX_SYNTECH_MAX_CHAIN, 6, 1, 10),
       maxConcurrentJobs: num(env.VFX_SYNTECH_MAX_JOBS, 1, 1, 8),
       maxInteractiveJobs: num(env.VFX_SYNTECH_MAX_INTERACTIVE, 1, 1, 4),
+      maxCustomerRenders: num(env.VFX_SYNTECH_MAX_CUSTOMER_RENDERS, 2, 1, 10),
       jobTimeoutMs: num(env.VFX_SYNTECH_JOB_TIMEOUT_MIN, http ? 240 : 120, 1, 1440) * 60_000,
       maxJobsKept: 50,
     },

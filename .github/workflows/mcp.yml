@@ -1,9 +1,10 @@
 # VFX SYNTECH — the MCP server (mcp/), checked on GitHub's machines.
 #
 # Every push that touches the MCP (or the effects it renders) runs:
-#   - the type check (npm run lint) and the unit + security tests (npm test)
-#   - npm audit on the MCP's production dependencies
-#   - `doctor`: a real headless render of one effect with the runner's Chrome
+#   - the type check (npm run lint), the unit + security tests and a real render of a short clip (npm test, with ffmpeg and
+#     the runner's Chrome: without them those tests would be skipped without a word)
+#   - npm audit on all the MCP's dependencies, build tools included
+#   - `doctor`: the server starts, opens the runner's Chrome and loads an effect
 # See docs/workflow/14-MCP.md.
 name: MCP server
 
@@ -14,6 +15,7 @@ on:
       - "mcp/**"
       - "public/effects/**"
       - "src/lab/beatgrid.ts"
+      - "tools/build/protect.mjs"
       - ".claude-plugin/**"
       - ".github/workflows/mcp.yml"
   workflow_dispatch:
@@ -34,18 +36,31 @@ jobs:
       run:
         working-directory: mcp
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: mcp/package-lock.json
-      - run: npm ci
+      - run: npm ci --ignore-scripts
       - run: npm run lint
-      - run: npm test
-      - run: npm audit --omit=dev --audit-level=high
+      - name: ffmpeg (test clips)
+        run: command -v ffmpeg || (sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg)
+      - name: npm test
+        run: VFX_SYNTECH_CHROMIUM="$(command -v google-chrome)" npm test
+      - run: npm audit --audit-level=high
       - run: npm run build
-      - name: Real render with the runner's Chrome
+      - name: The packaged copy (protected code) is complete and starts
+        run: |
+          node scripts/pack.mjs --stage --no-build
+          node build/mcpb/bin/launch.mjs doctor
+        env:
+          VFX_SYNTECH_BROWSER_CHANNEL: chrome
+          VFX_SYNTECH_DATA_DIR: ${{ runner.temp }}/vfx-data-pack
+          VFX_SYNTECH_OUTPUT_DIR: ${{ runner.temp }}/vfx-out-pack
+      - name: The server starts and loads an effect in the runner's Chrome
         run: node dist/index.js doctor
         env:
           VFX_SYNTECH_BROWSER_CHANNEL: chrome

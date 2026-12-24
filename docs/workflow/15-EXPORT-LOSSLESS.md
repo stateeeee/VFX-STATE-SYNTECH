@@ -109,7 +109,8 @@ in Blob, che il browser sposta su disco; l'indice va in testa, così il video pa
 4. Stesso controllo di fedeltà nell'app desktop impacchettata su **Mac e Windows veri** (GitHub Actions).
 5. L'export dura come prima dove il tempo lo decide il disegno dell'effetto (ANAMORPHIC 1080p: 0,92-0,96 fps con entrambi i
    codificatori su Linux senza scheda grafica). Il codificatore da solo usa il processore: su 4 core 14 fps in 1080p e 4 in 4K,
-   contro 23 e 6 di quello del browser. STOP non salva nulla. QUALITY sotto 80 come prima.
+   contro 23 e 6 di quello del browser. STOP non salva nulla. QUALITY sotto 80 come prima; se il codificatore del
+   browser muore prima della prima immagine, l'export passa a quello dell'app (con avviso).
 
 ### 4.1 Risultati (2026-12-22): Windows e Mac sulle macchine di GitHub, Linux nell'ambiente di sviluppo
 

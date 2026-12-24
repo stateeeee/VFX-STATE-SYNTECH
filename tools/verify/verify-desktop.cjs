@@ -126,7 +126,12 @@ async function launch(before) {
   }).catch(() => null);
   const first = await sample();
   await page.waitForTimeout(3000);
-  const later = await sample();
+  let later = await sample();
+  /* GitHub's Mac may take seconds to get the video going: what counts is that it moves on (its length is checked below) */
+  for (let i = 0; i < 12 && first && later && !later.err && later.t <= first.t + 1.5; i++) {
+    await page.waitForTimeout(400);
+    later = await sample();
+  }
   step('intro video plays (9.13 s, advancing, no error)',
     !!first && !!later && !later.err && later.t > first.t + 1.5 && Math.abs(later.d - 9.13) < 0.2,
     later ? `t ${first.t.toFixed(2)} → ${later.t.toFixed(2)} of ${later.d}` : 'gone');

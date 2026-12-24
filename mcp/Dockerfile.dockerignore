@@ -1,0 +1,18 @@
+# What the MCP image may see of the repository (docker reads this file instead of the root .dockerignore, which leaves out
+# tools/build). A list of what goes IN: nothing else reaches the build, secrets included.
+*
+!mcp/package.json
+!mcp/package-lock.json
+!mcp/tsconfig.json
+!mcp/tsconfig.build.json
+!mcp/src
+!mcp/runner
+!mcp/catalog
+!mcp/skills
+!mcp/scripts/protect.mjs
+!tools/build/protect.mjs
+!public/effects
+!LICENSE
+!THIRD_PARTY_NOTICES.txt
+**/.DS_Store
+**/.env*

@@ -461,9 +461,11 @@
     function done(r) { window.__synStillLast = r; return r; }
     if (!t) return done({ error: 'unknown format ' + fmt });
     var filename = o.filename || ('still' + t.ext);
-    var bmp = null;
+    var bmp = null, handle = null, saved = false, E = window.SynExport || {};
+    /* SYNTECH-FIX (2026-12-23, EXP-05, EXP-06): the page asks before it is left, the screen stays on; EXP-03: a reset graphics card is noticed */
+    var free = E.hold ? E.hold({ notice: false }) : function () {}, lost = E.lossWatch ? E.lossWatch() : function () { return false; };
+    var RESET = 'The graphics card was reset — nothing was saved';
     try {
-      var handle = null;
       if (o.useFilePicker !== false) {
         handle = await pickFile(filename, fmt);       /* first: still inside the click's user activation */
         if (handle === 'cancel') return done({ cancelled: true });
@@ -473,6 +475,7 @@
       status('rendering…');
       var r = await o.render();
       if (!r || !r.canvas) return done({ error: 'nothing to export (no canvas returned)' });
+      if (lost(r.canvas)) return done({ error: RESET });
       var cv = r.canvas;
       var sx = r.sx || 0, sy = r.sy || 0, rw0 = r.sw || cv.width, rh0 = r.sh || cv.height, sw = rw0, sh = rh0;
       /* minimum 1920 on the long side (§9): a smaller region is scaled up, exact aspect; ≥ 1920 stays exactly native */
@@ -488,6 +491,7 @@
       ox.fillStyle = '#000'; ox.fillRect(0, 0, sw, sh);
       ox.imageSmoothingEnabled = true; ox.imageSmoothingQuality = 'high';
       ox.drawImage(cv, sx, sy, rw0, rh0, 0, 0, sw, sh);
+      if (lost(cv)) return done({ error: RESET });
       var blob, hasAlpha = false, alphaMode = 'none';
       if (fmt === 'jpeg') {
         var jq = typeof o.jpegQuality === 'number' ? o.jpegQuality : 1.0;
@@ -511,6 +515,7 @@
             mx.imageSmoothingEnabled = true; mx.imageSmoothingQuality = 'high';
             mx.drawImage(mr.canvas, mr.sx || 0, mr.sy || 0, mr.sw || mr.canvas.width, mr.sh || mr.canvas.height, 0, 0, sw, sh);
             mImg = mx.getImageData(0, 0, sw, sh); mc.width = 0;
+            if (lost(mr.canvas)) return done({ error: RESET });
             alphaMode = 'matte';
           }
         }
@@ -536,13 +541,19 @@
       oc.width = 0;
       status('saving…');
       await save(blob, filename, handle);
+      saved = true;
       return done({ format: fmt, filename: filename, width: sw, height: sh, alpha: hasAlpha, alphaMode: alphaMode, bytes: blob.size,
         jpegQuality: fmt === 'jpeg' ? (typeof o.jpegQuality === 'number' ? o.jpegQuality : 1.0) : undefined,
         seconds: Math.round((performance.now() - t0) / 100) / 10 });
     } catch (e) {
       if (e && e.name === 'AbortError') return done({ cancelled: true });
       return done({ error: (e && e.message) || String(e) });
-    } finally { if (bmp && bmp.close) bmp.close(); }
+    } finally {
+      if (bmp && bmp.close) bmp.close();
+      /* SYNTECH-FIX (2026-12-23, EXP-17): the empty file the save dialog had created stayed after "nothing was saved" */
+      if (!saved && handle && typeof handle.remove === 'function') { try { await handle.remove(); } catch (e) { /* */ } }
+      free();
+    }
   }
 
   /* ───────────────────────── quality + panel (shared with syn-export.js through window globals) ───────────────────────── */
@@ -586,7 +597,7 @@
     var toast = function (m, ms) { var P = window.SynPanel; if (P && typeof P.toastVia === 'function') P.toastVia(rawToast, m, ms); else rawToast(m, ms); };
     var label = cfg.label || 'VFX';
     var running = null, exportCtl = null, stateFns = [];
-    function base(name) { return String(name || 'image').replace(/\.[^.]+$/, '').replace(/[^\w\-]+/g, '_').slice(0, 60) || 'image'; }
+    function base(name) { return window.SynExport && window.SynExport.safeName ? window.SynExport.safeName(name, 'image') : String(name || 'image').replace(/\.[^.]+$/, '').replace(/[^\w\-]+/g, '_').slice(0, 60) || 'image'; }
     function status(t) { if (cfg.statusId) { var s = document.getElementById(cfg.statusId); if (s) s.textContent = t; } }
     function call(fn) { if (typeof fn === 'function') { try { return fn.apply(null, [].slice.call(arguments, 1)); } catch (e) { console.error(e); } } }
     function emit(text) {
@@ -619,12 +630,14 @@
         c.width = v.videoWidth; c.height = v.videoHeight;
         var cap = { canvas: c, kind: src.kind, fromVideo: true, t: v.currentTime || 0, ready: null };
         if (v.readyState >= 2) c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
-        else cap.ready = (async function () {      /* between two frames (a loop / seek): the next decoded one, ≤ 3 s */
-          for (var t0 = performance.now(); v.readyState < 2 && performance.now() - t0 < 3000;) await new Promise(function (r) { setTimeout(r, 20); });
-          if (v.readyState < 2) throw new Error('the video frame is not decoded yet \u2014 try again');
+        else cap.ready = (async function () {      /* between two frames (a loop / seek): the next decoded one, ≤ 15 s */
+          /* SYNTECH-FIX (2026-12-24, EXP-26): 3 s was too short on a slow machine; a broken or replaced clip ends the wait at once */
+          for (var t0 = performance.now(), was = v.currentSrc; v.readyState < 2 && !v.error && v.currentSrc === was && performance.now() - t0 < 15000;) await new Promise(function (r) { setTimeout(r, 20); });
+          if (v.readyState < 2 || v.currentSrc !== was) throw new Error('the video frame is not decoded yet \u2014 try again');
           c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
           cap.t = v.currentTime || 0;
         })();
+        if (cap.ready) cap.ready.catch(function () { /* read in render(), after the save dialog */ });
         return cap;
       }
       var g = exportCtl.cfg && typeof exportCtl.cfg.getLiveCanvas === 'function' ? call(exportCtl.cfg.getLiveCanvas) : null;
