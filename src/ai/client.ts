@@ -82,8 +82,11 @@ export function storeKey(key: string): void {
   try { localStorage.setItem(GEMINI_KEY_STORAGE, key.trim()); } catch { /* private mode */ }
 }
 
+/** The key, and with it the list of the clips sent with it (key fingerprint, file names, Google's file addresses). */
 export function forgetKey(): void {
-  try { localStorage.removeItem(GEMINI_KEY_STORAGE); } catch { /* private mode */ }
+  for (const k of [GEMINI_KEY_STORAGE, GEMINI_FILES_STORAGE]) {
+    try { localStorage.removeItem(k); } catch { /* private mode */ }
+  }
 }
 
 /* ── the model + effort choice ───────────────────────────────── */
@@ -357,7 +360,8 @@ export async function uploadSource(
     }),
     body: blob,
   });
-  writeCache({ ...readCache(), [ck]: { ...res, cachedAt: new Date().toISOString() } });
+  // the key was forgotten or changed during the upload: nothing of the old one is written back
+  if ((await cacheKeyOf(meta)) === ck) writeCache({ ...readCache(), [ck]: { ...res, cachedAt: new Date().toISOString() } });
   onProgress?.('done');
   return res;
 }

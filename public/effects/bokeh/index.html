@@ -2694,6 +2694,9 @@ function stopWebcam(){
    MEDIAPIPE SELFIE SEGMENTATION
    ========================================= */
 let segmenter=null;
+/* SYNTECH-FIX (2026-12-24, FXA-31): settled once initialize() has ended. A send() during the start made MediaPipe run a
+   graph that was not loaded yet, and the whole page crashed (Lab: every second time a photo was opened). */
+let _segReady=false, _segStart=Promise.resolve();
 let segCanvas=null,segCtx=null;
 
 function initSegmenter(){
@@ -2708,12 +2711,12 @@ function initSegmenter(){
     selfieMode:false,
   });
   segmenter.onResults(onSegResults);
-  segmenter.initialize().then(()=>{
+  _segStart=segmenter.initialize().then(()=>{ /* SYNTECH-FIX (FXA-31): was segmenter.initialize().then( */
 //     document.getElementById('bb-stage').textContent='STAGE: SEGMENT → TEMPORAL → BLUR → BOKEH → COMPOSITE'; // REMOVED: bottombar elements don't exist
   }).catch(e=>{
     bkWarn('The subject detector could not start. Reload this effect.'); /* SYNTECH-FIX (2026-12-23, FXA-13): failed silently */
     console.error(e);
-  });
+  }).then(()=>{ _segReady=true; }); /* SYNTECH-FIX (FXA-31) — after a failed start too: the next send() tries again, as before */
 }
 
 /* Raw mask texture uploaded from MediaPipe result each frame */
@@ -2843,7 +2846,7 @@ function onSegResults(results){
 let _segFrame=0;
 let _segBusy=false; /* true while a send() is in flight */
 function maybeSendToSegmenter(){
-  if(!segmenter||video.readyState<2)return;
+  if(!segmenter||!_segReady||video.readyState<2)return; /* SYNTECH-FIX (FXA-31): + _segReady */
   _segFrame++;
   if(_segFrame%2!==0)return; /* run at ~30fps even if render is 60fps */
   if(_segBusy)return; /* a previous send() hasn't resolved yet — DROP this
@@ -4189,7 +4192,7 @@ requestAnimationFrame(syncSectionTitleGradients);
   function sendSeg(ms){
     return new Promise(function(resolve,reject){
       var to=setTimeout(function(){ reject(new Error('the subject detector (MediaPipe) did not answer in '+Math.round(ms/1000)+' s')); },ms);
-      segmenter.send({image:getSegmenterInput()}).then(function(){ clearTimeout(to); resolve(); },function(e){ clearTimeout(to); reject(new Error('the subject detector failed: '+((e&&e.message)||e))); });
+      _segStart.then(function(){ return segmenter.send({image:getSegmenterInput()}); }).then(function(){ clearTimeout(to); resolve(); },function(e){ clearTimeout(to); reject(new Error('the subject detector failed: '+((e&&e.message)||e))); });
     });
   }
   function trackFps(){
@@ -4390,7 +4393,7 @@ requestAnimationFrame(syncSectionTitleGradients);
   function fxSend(cv,ms){
     return new Promise(function(resolve,reject){
       var to=setTimeout(function(){ reject(new Error('the subject detector (MediaPipe) did not answer in '+Math.round(ms/1000)+' s')); },ms);
-      segmenter.send({image:cv}).then(function(){ clearTimeout(to); resolve(); },function(e){ clearTimeout(to); reject(new Error('the subject detector failed: '+((e&&e.message)||e))); });
+      _segStart.then(function(){ return segmenter.send({image:cv}); }).then(function(){ clearTimeout(to); resolve(); },function(e){ clearTimeout(to); reject(new Error('the subject detector failed: '+((e&&e.message)||e))); });
     });
   }
   window.SynFx={

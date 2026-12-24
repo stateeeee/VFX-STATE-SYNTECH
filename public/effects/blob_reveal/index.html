@@ -1079,6 +1079,18 @@ function srcSize(){ return srcImg ? {w:srcImg.naturalWidth,h:srcImg.naturalHeigh
 /* SYNTECH-SOURCE-END */
 
 /* ─── MEDIAPIPE ──────────────────────────────────────────────── */
+/* SYNTECH-FIX (2026-12-24, FXA-31): one initialize() at a time, and only the last one opens the gate. Saved settings
+   click MODEL while the first start is still running: the second call returned at once, frames went to a graph that
+   was not loaded yet, and MediaPipe crashed the page. Resolves true for the call that is still the current one. */
+let segStart=Promise.resolve();
+function segInitialize(){
+  const p=segStart.catch(()=>{}).then(()=>{
+    segObj.setOptions({modelSelection:P.modelHQ?1:0,selfieMode:false}); // here, not on the click: an option set while a start is running is lost
+    return segObj.initialize();
+  });
+  segStart=p;
+  return p.then(()=>p===segStart);
+}
 function initSeg() {
   document.getElementById('seg-loading').classList.add('show');
   synStatus('SEG: LOADING'); synEngine('LOADING'); // SYNTECH-UNIFORM: was a bare #bb-status write (also mirrors to the Info SEG cell / ENGINE pill)
@@ -1095,8 +1107,8 @@ function initSeg() {
       lastMaskBitmap = bm;
     });
   });
-  segObj.initialize().then(()=>{
-    segReady=true;
+  segInitialize().then((last)=>{ /* SYNTECH-FIX (FXA-31): was segObj.initialize().then(()=>{ segReady=true; */
+    if(last) segReady=true;
     document.getElementById('seg-loading').classList.remove('show');
     synEngine('READY'); synStatus('SEG: READY'); // SYNTECH-UNIFORM: ENGINE pill is Bokeh's static amber (no .seg state class); same text goes to bb-status + Info SEG
   }).catch(e=>{
@@ -1582,10 +1594,9 @@ document.getElementById('btn-model').addEventListener('click',function(){
   this.classList.toggle('on',P.modelHQ);
   this.querySelector('.led-txt').textContent=P.modelHQ?'HIGH QUALITY':'FAST';
   if(segObj){
-    lastMaskBitmap=null; segReady=false;
-    segObj.setOptions({modelSelection:P.modelHQ?1:0,selfieMode:false});
+    lastMaskBitmap=null; segReady=false; /* SYNTECH-FIX (FXA-31): segObj.setOptions({modelSelection:…}) is now in segInitialize() */
     synEngine('LOADING'); // SYNTECH-UNIFORM: ENGINE pill follows the model reload
-    segObj.initialize().then(()=>{segReady=true;synEngine('READY');}).catch(()=>{synEngine('ERROR');});
+    segInitialize().then((last)=>{if(!last)return;segReady=true;synEngine('READY');}).catch( /* SYNTECH-FIX (FXA-31): was segObj.initialize().then(()=>{segReady=true;… */()=>{synEngine('ERROR');});
   }
 });
 

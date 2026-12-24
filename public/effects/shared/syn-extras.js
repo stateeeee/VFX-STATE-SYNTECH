@@ -450,7 +450,8 @@
       if(!lost.length) return;
       var node=/[?&]synlayout=panel/.test(location.search);
       fromMirror=false;
-      put('The graphics card was reset. Reload this effect to continue.', 0, !node);
+      /* a Lab node has no RELOAD: taken out of the chain and added again, it opens with the panel it had */
+      put('The graphics card was reset. '+(node?'Remove this effect from the chain and add it again: its settings are kept.':'Reload this effect to continue.'), 0, !node);
       locked=true;
     },1500);
   },true);

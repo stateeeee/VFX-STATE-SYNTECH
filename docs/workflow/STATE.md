@@ -29,7 +29,7 @@ lighting, frame cost and the platform traps, harness playbook, open items).
 
 ## Next step
 
-**SESSIONE 2026-12-23 (notte) — CONTROLLO DI SICUREZZA COMPLETO: L'APP SI PREPARA AL GRANDE PUBBLICO. PRIMA PARTE SUL BRANCH, NON SU `main`.**
+**SESSIONE 2026-12-23 (notte) — CONTROLLO DI SICUREZZA COMPLETO: L'APP SI PREPARA AL GRANDE PUBBLICO. FATTO.**
 Operatore: *"Controllo sicurezza app … scoprissi tutti i bug tutti i problemi tutte le fragilità … L'applicazione deve essere pronta per
 essere pubblicata. Al grande pubblico. Non me la devono clonare. Deve essere a prova di hacker."* Orchestrazione: sessione principale
 (app desktop, aggiornamenti, build protetta, licenze, documenti), agenti Opus (server e Gemini, export, Lab, MCP) e Sonnet (interfaccia,
@@ -65,8 +65,15 @@ permanenti, cosa può fare solo l'operatore. Qui restano le decisioni.
   Un'app Mac vuota, uscita per colpa di una libreria forzata nelle build del 24 dicembre, è stata fermata da `verify-sealed.cjs` e corretta.
 - **Da sapere:** MKV e WebM si esportano alla frequenza dichiarata (29,97 e non più 30); il suono 5.1 diventa stereo; dei file oltre 2 GB si
   usa la prima ora di suono, e l'app lo dice. La sincronia dell'AAC ricodificato non è misurata su Mac e Windows veri.
-- **Prossimo passo:** Lab e pannello Gemini (`LAB-*`, `UI-03`), revisione, poi `main` se le build di GitHub su Mac e Windows sono verdi.
-  Le voci ◐ del registro sono quelle ancora da chiudere.
+- **Terzo pacchetto (24 dicembre):** Lab e pannello Gemini (`LAB-*`, `UI-03`) ed errori silenziosi (`SIL-08, 09, 11`). Un export
+  tiene ferme sorgente e catena; i pannelli tornano con il loro effetto; le catene salvate non si sovrascrivono senza chiedere; Save nel
+  Lab apre SAVE VFX CHAIN; Annulla dell'Agent riporta tutto. Prova: `verify-fixes-lab.cjs`.
+- **Il crash del Lab era vero (FXA-31, grave).** Sembrava un capriccio di Chrome senza scheda grafica. Era MediaPipe: un fotogramma mandato
+  mentre il rilevatore si avvia fa chiudere la pagina. Bokeh da solo nel Lab con una foto: 8 crash su 16 aperture, dopo la correzione 0
+  su 23, e 0 su 64 con catene di due effetti. Blob Reveal aveva lo stesso difetto con il modello FAST salvato. Prova:
+  `ONLY=detector verify-fixes-group-b.cjs`, che non dipende dalla fortuna.
+- **Prossimo passo:** `main`, con le build di GitHub su Mac e Windows verdi. Poi l'operatore incolla la chiave della firma e, quando
+  decide di uscire, segue "Rendere privato il codice" in `DESKTOP.md`.
 
 **SESSIONE 2026-12-23 — IL TEST DELL'APP DESKTOP NON CADE PIÙ A 15 s SUL MAC LENTO DI GITHUB. FATTO SUL BRANCH, NON SU `main`.**
 Operatore: *"il test dell'app desktop impacchettata non deve più fallire sul Mac di GitHub solo perché la macchina è lenta a far

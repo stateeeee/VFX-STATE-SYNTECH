@@ -70,8 +70,9 @@ export class PresetStore {
     this.migrated ??= this.exclusive(async () => {
       let raw: string;
       try { raw = await fsp.readFile(this.legacy, 'utf8'); } catch { return; }
+      let j: { version?: number; owners?: Record<string, Record<string, Preset>> } | null = null;
+      try { j = JSON.parse(raw); } catch { /* corrupt legacy file: nothing to migrate */ }
       try {
-        const j = JSON.parse(raw) as { version?: number; owners?: Record<string, Record<string, Preset>> };
         if (j && j.version === 1 && j.owners && typeof j.owners === 'object') {
           for (const [owner, mine] of Object.entries(j.owners)) {
             if (!mine || typeof mine !== 'object') continue;
@@ -87,7 +88,11 @@ export class PresetStore {
             await this.writeOwnerFile(file, target);
           }
         }
-      } catch { /* corrupt legacy file: nothing to migrate */ }
+      } catch (e) {
+        // an owner's file could not be read or written (a full disk): the legacy file stays, the next start tries again
+        console.error(`[presets] the old presets.json was not split: ${(e as Error).message}`);
+        return;
+      }
       await fsp.rename(this.legacy, `${this.legacy}.bak`).catch(() => {});
     }).catch(() => {});
     return this.migrated;

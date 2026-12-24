@@ -56,6 +56,10 @@ export class AudioEngine {
   private clipStream: MediaStream | null = null;
   private clipNode: MediaStreamAudioSourceNode | null = null;
   private clipEnded: (() => void) | null = null;
+  /** the microphone was unplugged (or its permission taken away) while it was the input */
+  onMicLost: (() => void) | null = null;
+  /** changes with every input: a file that is still starting then knows it was replaced */
+  private inputSeq = 0;
   // the tapped element and the src it had — see the source-swap check in tick()
   private clipEl: HTMLVideoElement | null = null;
   private clipSrc = '';
@@ -81,6 +85,7 @@ export class AudioEngine {
   }
 
   private disconnectSources() {
+    this.inputSeq++;
     this.micNode?.disconnect();
     this.micStream?.getTracks().forEach((t) => t.stop());
     this.micStream = null;
@@ -123,14 +128,18 @@ export class AudioEngine {
     this.micStream = stream;
     this.micNode = ctx.createMediaStreamSource(stream);
     this.micNode.connect(this.analyser!);
+    stream.getAudioTracks()[0]?.addEventListener('ended', () => { if (this.micStream === stream) this.onMicLost?.(); });
     this.mode = 'mic';
     this.active = true;
     this.resetBeat();
   }
 
-  async startFile(file: File): Promise<void> {
+  /** false = another input was chosen while the file was starting. A file that cannot play leaves the engine off
+   *  (the input before it is already disconnected) and throws. */
+  async startFile(file: File): Promise<boolean> {
     const ctx = this.ensureCtx();
     this.disconnectSources();
+    const seq = this.inputSeq;
     if (!this.fileEl) {
       // a MediaElementAudioSourceNode can be created once per element — reuse both
       this.fileEl = new Audio();
@@ -143,7 +152,14 @@ export class AudioEngine {
     this.fileUrl = URL.createObjectURL(file);
     this.fileEl.src = this.fileUrl;
     this.fileEl.loop = true;
-    await this.fileEl.play();
+    try {
+      await this.fileEl.play();
+    } catch (e) {
+      if (seq !== this.inputSeq) return false;
+      this.stop();
+      throw e;
+    }
+    if (seq !== this.inputSeq) return false;
     this.transport = {
       name: file.name,
       loop: true,
@@ -154,6 +170,7 @@ export class AudioEngine {
     this.mode = 'file';
     this.active = true;
     this.resetBeat();
+    return true;
   }
 
   /**

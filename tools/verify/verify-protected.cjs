@@ -138,8 +138,10 @@ async function one(browser, base, side, id) {
   page.on('console', (m) => m.type() === 'error' && !/favicon/.test(m.location().url) && !/^(INFO|W\d{4}|I\d{4})/.test(m.text()) && errors.push(m.text())); // MediaPipe writes its notes there
   try {
     await page.addInitScript(fixedWorld);
-    await page.goto(`${base}/${side}/effects/${id}/index.html`);
-    await page.waitForFunction(() => window.SynLab && window.SynLab.ready && window.SynFx && window.SynExport, null, { timeout: 30000 });
+    /* A page opens in a second on its own. Here three effects share one software graphics card, and on a slow GitHub machine
+       (twice as slow on 24 December 2026) it waits its turn for longer than Playwright's thirty. */
+    await page.goto(`${base}/${side}/effects/${id}/index.html`, { timeout: 120000 });
+    await page.waitForFunction(() => window.SynLab && window.SynLab.ready && window.SynFx && window.SynExport, null, { timeout: 120000 });
     await page.waitForTimeout(400);
     const runs = [];
     for (const variant of [0, 1, 2]) runs.push(await page.evaluate(draw, { W, H, FRAMES, SKIP, variant }));

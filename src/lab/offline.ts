@@ -27,6 +27,10 @@ export interface SynExportResult {
   seconds?: number;
   renderFps?: number;
   warnings?: string[];
+  /** the warnings a person must read (the others are for the log) */
+  notes?: string[];
+  /** a realtime take that ended by itself: when (s) and why — what came before is saved */
+  broken?: { at: number; why: string };
   savedTo?: string;
   realtime?: boolean;
   dropped?: number;
@@ -39,6 +43,12 @@ export interface SynRegion { canvas: HTMLCanvasElement; sx?: number; sy?: number
 
 export interface SynExportApi {
   isSupported(): boolean;
+  /** a file name from the source's name: any alphabet, no extension, nothing a disk refuses */
+  safeName?(name: string, fallback?: string): string;
+  /** lost(canvas | window): true once its graphics context is gone (a canvas is black from then on) */
+  lossWatch?(): (what: HTMLCanvasElement | Window) => boolean;
+  /** keeps the screen awake and guards the tab until the returned function is called */
+  hold?(o?: { notice?: false | ((text: string, ms: number) => void) }): () => void;
   probeFps(file: Blob | null, video?: HTMLVideoElement): Promise<{ fps: number; num: number; den: number; source?: string }>;
   render(opts: {
     video: HTMLVideoElement;
@@ -55,6 +65,7 @@ export interface SynExportApi {
     getFrame: (i: number, t: number) => Promise<SynRegion> | SynRegion;
     finish?: (result: SynExportResult | null) => void | Promise<void>;
     onProgress?: (i: number, total: number, phase: string, info: { speed: number; eta: number; width: number; height: number }) => void;
+    onNotice?: (text: string, ms: number) => void;
   }): Promise<SynExportResult>;
   /** offline frame SEQUENCE without a source video (13-EXPORT-PANEL §2.3): frames N = exact length (audioFile muxed),
    *  null = open-ended (stop() fixes the length at the wall time, paced ≤ realtime) */
@@ -73,6 +84,7 @@ export interface SynExportApi {
     prepare?: () => void | Promise<void>;
     finish?: (result: SynExportResult | null) => void | Promise<void>;
     onProgress?: (done: number, total: number | null, phase: string, info: { speed: number; elapsed: number; target: number | null; width: number; height: number }) => void;
+    onNotice?: (text: string, ms: number) => void;
   }): { stop(): Promise<SynExportResult>; abort(): Promise<SynExportResult>; done: Promise<SynExportResult> };
   decodeFileAudio(blob: Blob, rate?: number): Promise<{ duration: number } | null>;
   normQuality(q: unknown): number;
@@ -86,7 +98,7 @@ export interface SynExportApi {
     filename?: string;
     useFilePicker?: boolean;
     fileHandle?: unknown;
-    onState?: (state: unknown) => void;
+    onState?: (state: unknown, notes?: string[]) => void;
   }): { stop(userGesture?: boolean): Promise<SynExportResult>; done: Promise<SynExportResult> };
   recordLive(opts: {
     getCanvas: () => SynRegion | HTMLCanvasElement;
@@ -97,6 +109,11 @@ export interface SynExportApi {
     useFilePicker?: boolean;
     filename?: string;
     onProgress?: (sec: number, info: { frames: number; dropped: number; width: number; height: number }) => void;
+    onNotice?: (text: string, ms: number) => void;
+    /** the first picture is recorded; `notes`: what the operator should know now (no sound …) */
+    onState?: (state: 'recording', notes: string[]) => void;
+    /** remove `fileHandle`'s empty file when nothing is saved */
+    removeHandle?: boolean;
   }): { stop(userGesture?: boolean): Promise<SynExportResult>; done: Promise<SynExportResult> };
 }
 
@@ -254,7 +271,22 @@ export async function decodePhotoNative(blob: Blob): Promise<HTMLCanvasElement> 
 
 /* ── the chain, one frame at a time ── */
 
-export interface OfflineNode { id: string; name: string; fx: SynFxApi }
+export interface OfflineNode {
+  id: string;
+  name: string;
+  fx: SynFxApi;
+  /** false = `fx` is no longer the one of the page in the node's iframe (removed, reloaded): it may never answer */
+  alive?: () => boolean;
+}
+
+/** how often a pending call checks that its node's page is still there */
+const ALIVE_POLL_MS = 500;
+/** end() never waits longer than this for one node: the EXPORT panel is released after it */
+const END_WAIT_MS = 3000;
+/** nodes still inside a call that a stopped export gave up: their end() comes after it */
+const leftBusy = new WeakSet<SynFxApi>();
+/** true = the node cannot take a new export yet */
+export const fxBusy = (fx: SynFxApi): boolean => leftBusy.has(fx);
 
 export class OfflineChain {
   /** nodes that began (end() runs on exactly these) */
@@ -262,13 +294,49 @@ export class OfflineChain {
   /** the input size each node was begun with */
   private sizes: { w: number; h: number }[] = [];
   private hops: HTMLCanvasElement[] = [];
+  private lost = window.SynExport?.lossWatch?.();
   /** the size of the chain's output */
   outW = 0;
   outH = 0;
 
-  constructor(private nodes: OfflineNode[]) {}
+  /** `signal`: STOP. An aborted chain rejects with an AbortError, whatever its nodes are doing. */
+  constructor(private nodes: OfflineNode[], private signal?: AbortSignal) {}
+
+  /** a node whose graphics context is gone gives a black picture without an error */
+  private stillDrawing(c: HTMLCanvasElement) {
+    if (this.lost?.(c)) throw new Error('The graphics card was reset — nothing was saved');
+  }
 
   get length() { return this.nodes.length; }
+
+  /** the call the nodes are busy with (one at a time) — it may outlive an export that was stopped */
+  private busy: { node: OfflineNode; call: Promise<unknown> } | null = null;
+
+  /** A node's answer — or a rejection as soon as the export is stopped or the node's page is gone. Either way the
+   *  answer may never come, and the export must not wait for it. */
+  private answer<T>(node: OfflineNode, ask: () => Promise<T> | T): Promise<T> {
+    const signal = this.signal;
+    return new Promise<T>((resolve, reject) => {
+      const stopped = () => new DOMException('export aborted', 'AbortError');
+      if (signal?.aborted) { reject(stopped()); return; }
+      const call = Promise.resolve(ask()); // a synchronous throw rejects the promise we return
+      const mine = { node, call };
+      this.busy = mine;
+      let poll = 0;
+      const settle = (act: () => void) => {
+        window.clearInterval(poll);
+        signal?.removeEventListener('abort', onStop);
+        act();
+      };
+      const onStop = () => settle(() => reject(stopped()));
+      signal?.addEventListener('abort', onStop);
+      poll = window.setInterval(() => {
+        if (node.alive?.() === false) settle(() => reject(new Error(`${node.name} was closed or reloaded during the export — nothing was saved`)));
+      }, ALIVE_POLL_MS);
+      const done = (act: () => void) => { if (this.busy === mine) this.busy = null; settle(act); };
+      call.then((v) => done(() => resolve(v)), (e) => done(() => reject(e)));
+    });
+  }
 
   /** begins every node: node 1 at (width × height), the next ones at the previous node's outSize.
    *  A throw leaves the nodes that began recorded: the caller's finally calls end(). */
@@ -279,7 +347,7 @@ export class OfflineChain {
       const opts: { mode: 'still' | 'lab'; width: number; height: number; fps?: number; audioFile?: Blob | null } = { mode, width: w, height: h };
       if (mode === 'lab') { opts.fps = fps; opts.audioFile = audioFile; }
       this.began.push(n); // recorded BEFORE the call: a begin that threw half-way still gets its end()
-      await n.fx.begin(opts);
+      await this.answer(n, () => n.fx.begin(opts));
       this.sizes.push({ w, h });
       const o = n.fx.outSize(w, h);
       w = Math.max(1, Math.round(o.w));
@@ -312,8 +380,9 @@ export class OfflineChain {
         g.drawImage(c, sx, sy, sw, sh, 0, 0, need.w, need.h);
         input = hop;
       }
-      const r = await this.began[k].fx.frame(input, i, t);
+      const r = await this.answer(this.began[k], () => this.began[k].fx.frame(input, i, t));
       if (!r || !r.canvas) throw new Error(`${this.began[k].name} returned no frame`);
+      this.stillDrawing(r.canvas);
       cur = { canvas: r.canvas, sx: r.sx, sy: r.sy, sw: r.sw, sh: r.sh, alphaRect: r.alphaRect };
     }
     return cur;
@@ -354,8 +423,9 @@ export class OfflineChain {
         hg.drawImage(colour, 0, 0, need.w, need.h);
         input = hop;
       }
-      const r = await node.fx.frame(input, i, t);
+      const r = await this.answer(node, () => node.fx.frame(input, i, t));
       if (!r || !r.canvas) throw new Error(`${node.name} returned no frame`);
+      this.stillDrawing(r.canvas);
       const sw = r.sw ?? r.canvas.width;
       const sh = r.sh ?? r.canvas.height;
       /* copy C NOW (same task: a WebGL canvas may lose its buffer), over black */
@@ -372,7 +442,7 @@ export class OfflineChain {
       const fxm = node.fx as SynFxApi & { matte?: (a: HTMLCanvasElement, i: number, t: number) => Promise<SynFxRegion> | SynFxRegion };
       if (typeof fxm.matte === 'function') {
         const a = alphaFor(plane, need.w, need.h);
-        const mr = await fxm.matte(a, i, t);
+        const mr = await this.answer(node, () => fxm.matte!(a, i, t));
         if (mr && mr.canvas) {
           const mc = document.createElement('canvas');
           mc.width = sw; mc.height = sh;
@@ -422,12 +492,19 @@ export class OfflineChain {
     return { colour, rgba: rgba && rgba.hasAlpha ? rgba : null };
   }
 
-  /** ALWAYS: end() on every node that began; every error is swallowed so all of them get their turn */
+  /** ALWAYS: end() on every node that began; every error is swallowed and every wait bounded, so all of them get
+   *  their turn and the caller is never held. A node still busy with a call the export stopped waiting for gets its
+   *  end() after that call: before it, the page would go back into its export state on its own. */
   async end(): Promise<void> {
     const list = this.began.splice(0);
+    const busy = this.busy;
     this.sizes = [];
     for (const n of list) {
-      try { await n.fx.end(); } catch { /* the page is gone: nothing to restore */ }
+      if (n.alive?.() === false) continue; // the page is gone: nothing to restore
+      leftBusy.add(n.fx);
+      const end = (busy?.node === n ? busy.call.catch(() => {}) : Promise.resolve())
+        .then(() => n.fx.end()).catch(() => { /* nothing to restore */ }).then(() => { leftBusy.delete(n.fx); });
+      await Promise.race([end, new Promise((r) => window.setTimeout(r, END_WAIT_MS))]);
     }
     this.hops.forEach((h) => { h.width = h.height = 0; });
     this.hops = [];

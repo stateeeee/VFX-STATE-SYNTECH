@@ -1,19 +1,20 @@
 import React, { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Trash2 } from 'lucide-react';
 import { AudioEngine, AudioMode } from '../engine/AudioEngine';
 import { VideoAnalyzer } from '../engine/VideoAnalyzer';
 import { ModuleId } from '../types';
 import {
-  AgentPlan, BeatGrid, ChainState, Cue, CueTimeline, LabHandle, MediaPart, ParamDesc, PlanUndo, SignalSummary, SourceKindT, Stat,
+  AgentPlan, BeatGrid, ChainState, Cue, CueTimeline, LabHandle, LabPanels, MediaPart, ParamDesc, PlanUndo, SignalSummary, SourceKindT, Stat,
   LOCKED_CONTROL_PATTERN, LOCKED_GROUPS, MAX_CUES, PARAM_FLOORS,
 } from '../ai/contract';
 import { elementToJpeg } from '../ai/capture';
 import { labFrameSrc } from '../effects-registry';
 import { EFFECT_META } from './NodalComposition';
-import { SynLabApi, SynLabParam, labPanelSrc, readEffectSettings, synFxOf, synLabOf } from '../lab/synlab';
+import { SynFxRegion, SynLabApi, SynLabParam, labPanelSrc, readEffectSettings, synFxOf, synLabOf } from '../lab/synlab';
 import { ChainPresetV2, StoredPreset, isV2, presetChain, readPresets, writePresets } from '../lab/presets';
 import { OutputTap, recordVideoClip } from '../lab/record';
-import { OfflineChain, OfflineNode, SynExportResult, decodePhotoNative, exportSize, loadSharedEngines, sourceBlob } from '../lab/offline';
+import { OfflineChain, OfflineNode, SynExportResult, decodePhotoNative, exportSize, fxBusy, loadSharedEngines, sourceBlob } from '../lab/offline';
 import { analyzeBeatGrid, withDuration } from '../lab/beatgrid';
 import { CUE_EPS, CueSegment, activeCueIndex, barLines, buildSegments, fmtCueTime, sanitizeGrid, stateAtIndex } from '../lab/cues';
 // the opened-effect look (top bar, framed stage, transport, the right column of blocks), scoped under .syn-fxlab
@@ -34,12 +35,16 @@ export interface ChainLabProps {
   onChainChange?: (chain: ModuleId[]) => void;
   /** a saved chain preset to load (Projects nav): applied on mount, and whenever `seq` changes */
   presetRequest?: { name: string; seq: number } | null;
+  /** the shell's Save, pressed with the Lab on screen: a change of this counter opens SAVE VFX CHAIN */
+  saveRequest?: number;
   /**
    * Source shared with the dashboard's Nodal Composition — a video or a still
    * photo. The Lab's INPUT plays exactly this source; picking a new file here
    * lifts it back up through onSourcePicked so the dashboard follows.
+   * With `file` the Lab reads it through an object URL of its own: the shell
+   * revokes `url` at the next pick.
    */
-  initialSource?: { url: string; name: string; kind?: 'video' | 'image' } | null;
+  initialSource?: { url: string; name: string; kind?: 'video' | 'image'; file?: File } | null;
   onSourcePicked?: (file: File) => void;
   /** filled with the Lab's AudioEngine, so the sidebar level meter can read it */
   audioEngineRef?: React.MutableRefObject<AudioEngine | null>;
@@ -110,6 +115,14 @@ const readExportQuality = (): number => {
 /** EXPORT MP4 of a photo: the animated photo's frame rate */
 const PHOTO_MP4_FPS = 30;
 type ExportKind = '' | 'video' | 'live' | 'still' | 'seq';
+const STORAGE_FAILED = "the browser's storage is full or blocked";
+/** what the operator reads when an offline export refuses something (offlineExport) */
+const EXPORT_BUSY = 'Export running: stop it first';
+/** STOP on an animated photo: a chain that takes longer than this over ONE frame is left behind, the rest is saved
+ *  (a slow chain may still have many frames to draw, and draws them all) */
+const STOP_ANSWER_MS = 30000;
+/** PNG / JPEG / PDF: a click on the lit button is a double click until then, STOP afterwards */
+const STOP_WAIT_MS = 5000;
 /** what owns the EXPORT panel while a job runs: its button is lit and carries the progress */
 type XpOwner = '' | 'png' | 'jpeg' | 'pdf' | 'video' | 'screen' | 'mp4';
 /** a node's iframe viewport is taller than its panel and grows in steps (its wrapper clips it to the
@@ -162,6 +175,13 @@ const LOCKED_RE = new RegExp(LOCKED_CONTROL_PATTERN, 'i');
 const isLockedParam = (p: SynLabParam) =>
   !!p.locked || LOCKED_GROUPS.includes((p.group ?? '').trim().toLowerCase()) || LOCKED_RE.test(p.key) || LOCKED_RE.test(p.label ?? '');
 const fxName = (id: ModuleId) => EFFECT_META[id]?.name ?? id.toUpperCase();
+/** Each effect's panel as it was when its node left the chain: the node comes back with it (this session only; the
+ *  standalone effect's own save, syntech.effectSettings.*, is not touched). */
+const keptPanels = new Map<ModuleId, { s: unknown; at: number }>();
+/** a node's panel now, as a plain copy: the page's own object would keep a removed iframe alive */
+const readPanel = (api: SynLabApi | null | undefined): unknown => {
+  try { const s = api?.getSettings(); return s == null ? null : JSON.parse(JSON.stringify(s)); } catch { return null; }
+};
 /** a control's value as a plan's undo / a cue's baseline records it (booleans as switches 0/1) */
 const valueOf = (p: SynLabParam) => (p.type === 'boolean' ? (p.value >= 0.5 ? 1 : 0) : p.value);
 const undoEntryOf = (key: string, p: SynLabParam): PlanUndo['entries'][number] =>
@@ -236,11 +256,14 @@ type BlockId = 'source' | 'laboratory' | ModuleId;
 
 interface TransportView { playing: boolean; t: number; dur: number; loop: boolean }
 
+/** the INPUT's file; `own` = the Lab made this object URL (from `file`) and releases it */
+interface FileSource { url: string; name: string; kind: 'video' | 'image'; file?: File; own?: boolean }
+
 type RvfcVideo = HTMLVideoElement & { requestVideoFrameCallback?: (cb: () => void) => number; cancelVideoFrameCallback?: (h: number) => void };
 type CaptureVideo = HTMLVideoElement & { captureStream?: () => MediaStream };
 
 const ChainLab = forwardRef<LabHandle, ChainLabProps>(function ChainLab(
-  { isDayMode, visible = true, chain: chainProp, onChainChange, presetRequest, initialSource, onSourcePicked, audioEngineRef },
+  { isDayMode, visible = true, chain: chainProp, onChainChange, presetRequest, saveRequest, initialSource, onSourcePicked, audioEngineRef },
   ref,
 ) {
   const audioRef = useRef<AudioEngine | null>(null);
@@ -249,7 +272,9 @@ const ChainLab = forwardRef<LabHandle, ChainLabProps>(function ChainLab(
   if (audioEngineRef) audioEngineRef.current = audioRef.current;
   if (!videoAnRef.current) videoAnRef.current = new VideoAnalyzer();
 
-  const chain = chainProp ?? [];
+  /** the chain an offline export is rendering: held as it was until the export ends (see AN OFFLINE EXPORT) */
+  const heldChainRef = useRef<ModuleId[] | null>(null);
+  const chain = heldChainRef.current ?? chainProp ?? [];
   const chainRef = useRef<ModuleId[]>(chain);
   chainRef.current = chain;
   const chainKey = chain.join('|');
@@ -276,13 +301,14 @@ const ChainLab = forwardRef<LabHandle, ChainLabProps>(function ChainLab(
   const sourceNameRef = useRef('');
   const [sourceName, setSourceName] = useState('');
   /** the file source last loaded (the webcam falls back to it when stopped) */
-  const fileSourceRef = useRef<{ url: string; name: string; kind: 'video' | 'image' } | null>(null);
+  const fileSourceRef = useRef<FileSource | null>(null);
   const loadSeqRef = useRef(0);
+  /** what the INPUT is, from the moment it changes: a file's URL, 'webcam', '' (none) — LabHandle.sourceKey */
+  const inputKeyRef = useRef('');
   /** the INPUT's frame rate (the nodes' budget in a 2+ node chain): LAB_FPS until it is known */
   const srcFpsRef = useRef(LAB_FPS);
   const aliveRef = useRef(true);
   const loopRef = useRef(true);
-  const ownUrlRef = useRef<string | null>(null);
 
   /* ── nodes ── */
   const nodesRef = useRef(new Map<ModuleId, NodeRec>());
@@ -317,15 +343,23 @@ const ChainLab = forwardRef<LabHandle, ChainLabProps>(function ChainLab(
   const raisedAtFrameRef = useRef(0);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
+  /** the last `tell` while the Lab is hidden: shown over what is on screen instead (Home, an open effect) */
+  const [away, setAway] = useState<string | null>(null);
+  const awayTimerRef = useRef(0);
+  const rootRef = useRef<HTMLDivElement | null>(null);
   const [audioMode, setAudioMode] = useState<AudioMode>('off');
   const [tp, setTp] = useState<TransportView>({ playing: false, t: 0, dur: 0, loop: true });
   const [presets, setPresets] = useState<StoredPreset[]>(readPresets);
   const [presetName, setPresetName] = useState('');
   /** LABORATORY: what opens under SAVE (the name field) or OPEN (the saved chains) */
   const [labPane, setLabPane] = useState<'save' | 'open' | null>(null);
+  /** the name typed is already in Projects: SAVE asks before it replaces that chain */
+  const [saveAsk, setSaveAsk] = useState<string | null>(null);
+  const [saveFailed, setSaveFailed] = useState(false);
   const [exporting, setExporting] = useState(false);
   const exportingRef = useRef(false);
   const exportStopRef = useRef(false);
+  const exportSinceRef = useRef(0);
   /** the job's button is lit (a take is really recording); REC SCREEN is unlit while the capture picker is open.
    *  Stopping an unlit job is a cancel: no save dialog (SynExport stop(userGesture=false)). */
   const exportLitRef = useRef(true);
@@ -393,7 +427,8 @@ const ChainLab = forwardRef<LabHandle, ChainLabProps>(function ChainLab(
       if (!rec || !api) continue;
       try {
         if (rec.video !== up) { api.setVideoStream(up); rec.video = up; }
-        if (rec.audio !== audioS) { api.setAudioStream(audioS); rec.audio = audioS; }
+        // offline, a node reacts to the file's own sound: the live one, on or off, reaches it again at the end
+        if (rec.audio !== audioS && !offlineExport()) { api.setAudioStream(audioS); rec.audio = audioS; }
         const out = api.captureStream();
         rec.out = out;
         if (out && out.getVideoTracks().length) up = out;
@@ -439,7 +474,18 @@ const ChainLab = forwardRef<LabHandle, ChainLabProps>(function ChainLab(
     });
   };
 
-  /** first contact with a node's SynLab: its saved panel (or the preset's), then plumb */
+  /** the panel a node opens with: a preset's; else its own when it last left the chain, unless the standalone
+   *  effect was saved after that; else the standalone save */
+  const openingPanel = (id: ModuleId): unknown => {
+    const pending = pendingSettingsRef.current;
+    if (pending.has(id)) return pending.get(id);
+    const saved = readEffectSettings(id);
+    const kept = keptPanels.get(id);
+    const savedAt = Number((saved as { savedAt?: unknown } | null)?.savedAt) || 0;
+    return kept && kept.at >= savedAt ? kept.s : saved;
+  };
+
+  /** first contact with a node's SynLab: its opening panel, then plumb */
   const initNode = (rec: NodeRec, api: SynLabApi) => {
     rec.api = api;
     rec.inited = true;
@@ -456,9 +502,8 @@ const ChainLab = forwardRef<LabHandle, ChainLabProps>(function ChainLab(
         if (d != null) defaultsRef.current.set(rec.id, d);
       } catch { /* no bridge: RESET skips this node */ }
     }
-    const pending = pendingSettingsRef.current;
-    const s = pending.has(rec.id) ? pending.get(rec.id) : readEffectSettings(rec.id);
-    pending.delete(rec.id);
+    const s = openingPanel(rec.id);
+    pendingSettingsRef.current.delete(rec.id);
     if (s != null) {
       try { api.applySettings(s); } catch { /* the effect keeps its defaults */ }
     }
@@ -533,6 +578,8 @@ const ChainLab = forwardRef<LabHandle, ChainLabProps>(function ChainLab(
           if (rec && rec.iframe === el) return;
           map.set(id, { id, iframe: el, win: null, loadedAt: 0, api: null, inited: false, readyAt: 0, refed: false, video: undefined, audio: undefined, out: null, budget: undefined, layout: '' });
         } else {
+          const s = readPanel(map.get(id)?.api); // React detaches the ref before it removes the iframe: the page still answers
+          if (s != null) keptPanels.set(id, { s, at: Date.now() });
           map.delete(id);
         }
       };
@@ -552,6 +599,36 @@ const ChainLab = forwardRef<LabHandle, ChainLabProps>(function ChainLab(
     postTheme(el);
     pollLinks();
   };
+
+  /* ═══ AN OFFLINE EXPORT OWNS ITS SOURCE AND ITS CHAIN ═════════════════
+     EXPORT MP4 of a file and PNG / JPEG / PDF read the INPUT and call the nodes' pages picture by picture.
+     Until they end, whatever would change either one is refused with one short message: a source (every way
+     in), a saved chain, nodes added / removed / re-ordered in the node graph, the transport, CUE AUTO, the
+     Gemini panel. The shell owns the wired chain and the shared source, so a change refused here is put back
+     there too. A realtime take (REC VIDEO, REC SCREEN, a webcam) records what happens: nothing is refused. */
+  const offlineExport = () => exportingRef.current && exportKindRef.current !== 'live';
+  /** a message the operator must see wherever he is */
+  const tell = (msg: string) => {
+    notify(msg);
+    if (visibleRef.current) return;
+    setAway(msg);
+    window.clearTimeout(awayTimerRef.current);
+    awayTimerRef.current = window.setTimeout(() => setAway(null), 6500);
+  };
+  /** true = refused, and said: an offline export is running */
+  const refused = (): boolean => {
+    if (!offlineExport()) return false;
+    tell(EXPORT_BUSY);
+    return true;
+  };
+  const wantedKey = (chainProp ?? []).join('|');
+  useLayoutEffect(() => { // before the paint: the node graph does not flash the refused chain
+    const held = heldChainRef.current;
+    if (!held || held.join('|') === wantedKey) return;
+    refused();
+    onChainChangeRef.current?.(held.slice());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wantedKey]);
 
   /* the wired chain changed: the blocks follow (A→Z, so a re-order moves no iframe — moving one in the
      DOM would reload it; a new node's block is inserted, a node that left goes with its iframe), re-plumb */
@@ -614,6 +691,13 @@ const ChainLab = forwardRef<LabHandle, ChainLabProps>(function ChainLab(
     return v ? `at ${v.currentTime.toFixed(1)}s` : '';
   };
 
+  /** the INPUT's file; the object URL the Lab made for the one before is released */
+  const setFileSource = (src: FileSource | null) => {
+    const old = fileSourceRef.current;
+    fileSourceRef.current = src;
+    if (old?.own && old.url !== src?.url) URL.revokeObjectURL(old.url);
+  };
+
   /** swap the INPUT stream (the old one's capture tracks are ours: stopped; the webcam's are not) */
   const setInputStream = (s: MediaStream | null) => {
     const old = inputStreamRef.current;
@@ -672,20 +756,21 @@ const ChainLab = forwardRef<LabHandle, ChainLabProps>(function ChainLab(
     await audioRef.current!.startClip(video);
     clipWantedRef.current = true;
     setAudioMode('clip');
-    setError(null);
     replumb(); // the effects get the Lab audio
   };
   /** a video just became the INPUT: its sound is heard (and drives the meter + the effects)
    *  unless the operator is on Track or Mic */
+  const autoClipNoteRef = useRef('');
   const autoClip = async () => {
     const audio = audioRef.current!;
     const v = inputVideoRef.current;
     if (kindRef.current !== 'video' || !v || audio.mode === 'mic' || audio.mode === 'file' || audio.mode === 'clip') return;
     try {
       await startClipOn(v);
-      setNote(null);
+      setNote((cur) => (cur === autoClipNoteRef.current ? null : cur));
     } catch (e) {
-      setNote((e as Error).message); // e.g. "This clip has no audio track"
+      autoClipNoteRef.current = (e as Error).message; // e.g. "This clip has no audio track"
+      setNote(autoClipNoteRef.current);
     }
   };
 
@@ -705,7 +790,23 @@ const ChainLab = forwardRef<LabHandle, ChainLabProps>(function ChainLab(
     timer = window.setTimeout(() => done(false), ms);
   });
 
-  const loadVideo = async (url: string, name: string): Promise<boolean> => {
+  /** a source that cannot be played: INPUT is empty again (never the old name over nothing), and it is said */
+  const inputFailed = (msg: string) => {
+    cueSourceChange(null);
+    releaseClip();
+    stopCam();
+    stopPhoto();
+    setInputStream(null);
+    const v = inputVideoRef.current;
+    if (v?.src) { v.removeAttribute('src'); v.load(); }
+    setFileSource(null);
+    nameSource('');
+    setKindBoth('none');
+    setError(msg);
+  };
+
+  const loadVideo = async (src: FileSource): Promise<boolean> => {
+    const { url, name } = src;
     const v = inputVideoRef.current;
     if (!v) return false;
     const seq = ++loadSeqRef.current;
@@ -722,10 +823,10 @@ const ChainLab = forwardRef<LabHandle, ChainLabProps>(function ChainLab(
     const ok = await waitMedia(v, 20000);
     if (seq !== loadSeqRef.current) return false; // a later pick owns the INPUT
     if (!ok) {
-      setError(`could not play ${name || 'this video'}`);
+      inputFailed(`could not play ${name || 'this video'}`);
       return false;
     }
-    fileSourceRef.current = { url, name, kind: 'video' };
+    setFileSource(src);
     nameSource(name);
     setKindBoth('video');
     setError(null);
@@ -738,18 +839,19 @@ const ChainLab = forwardRef<LabHandle, ChainLabProps>(function ChainLab(
     return true;
   };
 
-  const loadPhoto = async (url: string, name: string): Promise<boolean> => {
+  const loadPhoto = async (src: FileSource): Promise<boolean> => {
+    const { url, name } = src;
     const seq = ++loadSeqRef.current;
     const img = new Image();
     img.src = url;
     try { await img.decode(); } catch {
-      if (seq === loadSeqRef.current) setError(`could not read ${name || 'this photo'}`);
+      if (seq === loadSeqRef.current) inputFailed(`could not read ${name || 'this photo'}`);
       return false;
     }
     if (seq !== loadSeqRef.current) return false;
     const c = photoCanvasRef.current;
     if (!c) return false;
-    cueSourceChange(null);
+    cueSourceChange(url);
     releaseClip();
     stopCam();
     stopPhoto();
@@ -768,7 +870,7 @@ const ChainLab = forwardRef<LabHandle, ChainLabProps>(function ChainLab(
     photoImgRef.current = img;
     photoTimerRef.current = window.setInterval(draw, PHOTO_REDRAW_MS);
     srcFpsRef.current = LAB_FPS;
-    fileSourceRef.current = { url, name, kind: 'image' };
+    setFileSource(src);
     nameSource(name);
     setKindBoth('image');
     setError(null);
@@ -776,8 +878,20 @@ const ChainLab = forwardRef<LabHandle, ChainLabProps>(function ChainLab(
     return true;
   };
 
-  const loadFileSource = (src: { url: string; name: string; kind: 'video' | 'image' }) =>
-    src.kind === 'image' ? loadPhoto(src.url, src.name) : loadVideo(src.url, src.name);
+  /** sources on their way in (a file opening, the camera's permission prompt): an offline export waits for them */
+  const incomingRef = useRef(0);
+  const incoming = async <T,>(load: () => Promise<T>): Promise<T> => {
+    incomingRef.current++;
+    try { return await load(); } finally { incomingRef.current--; }
+  };
+  const loadFileSource = (src: FileSource) => incoming(() => (src.kind === 'image' ? loadPhoto(src) : loadVideo(src)));
+  /** A picked file becomes the INPUT through an object URL of the Lab's own: the shell revokes its URL at every
+   *  pick, even one refused here, while this INPUT (or the export reading it) still needs the file. */
+  const loadPicked = async (src: FileSource): Promise<void> => {
+    const own: FileSource = src.file ? { ...src, url: URL.createObjectURL(src.file), own: true } : src;
+    await loadFileSource(own);
+    if (own.own && fileSourceRef.current?.url !== own.url) URL.revokeObjectURL(own.url); // not playable, or another pick came first
+  };
 
   /* A video that reached its end (loop off) has ENDED captured tracks: the chain
      would stay frozen and the Clip silent after Play. On every (re)start the INPUT
@@ -813,34 +927,41 @@ const ChainLab = forwardRef<LabHandle, ChainLabProps>(function ChainLab(
     const url = initialSource?.url;
     if (!url || loadedUrlRef.current === url) return;
     loadedUrlRef.current = url;
-    void loadFileSource({ url, name: initialSource?.name ?? '', kind: initialSource?.kind === 'image' ? 'image' : 'video' });
+    const next: FileSource = { url, name: initialSource?.name ?? '', kind: initialSource?.kind === 'image' ? 'image' : 'video', file: initialSource?.file };
+    const held = fileSourceRef.current;
+    if (next.file && held?.file === next.file) return; // the very file the Lab holds (put back after a refusal): nothing to load
+    if (refused()) {
+      if (held?.file) onSourcePicked?.(held.file); // the shell shows the Lab's source again
+      else if (!held && next.file) setFileSource({ ...next, url: URL.createObjectURL(next.file), own: true }); // a webcam alone: this file follows it
+      return;
+    }
+    void loadPicked(next);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialSource?.url]);
 
-  const loadSourceFile = async (file: File | null) => {
-    if (!file) return;
+  const loadSourceFile = (file: File | null) => {
+    if (!file || refused()) return;
     if (onSourcePicked) { // embedded: the shell owns the shared source; it flows back through initialSource
       onSourcePicked(file);
       return;
     }
-    const url = URL.createObjectURL(file);
     const isImage = file.type ? file.type.startsWith('image/') : /\.(jpe?g|png|webp|gif|bmp|avif)$/i.test(file.name);
-    const ok = await loadFileSource({ url, name: file.name, kind: isImage ? 'image' : 'video' });
-    if (!ok) { URL.revokeObjectURL(url); return; }
-    if (ownUrlRef.current) URL.revokeObjectURL(ownUrlRef.current);
-    ownUrlRef.current = url;
+    void loadPicked({ url: '', name: file.name, kind: isImage ? 'image' : 'video', file });
   };
 
   const startWebcam = async () => {
     const seq = ++loadSeqRef.current;
     const stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 3840 }, height: { ideal: 2160 }, frameRate: { ideal: 30 } }, audio: false }); // the camera's NATIVE mode: the MP4 is as sharp as the camera
     if (seq !== loadSeqRef.current) { stream.getTracks().forEach((t) => t.stop()); return; }
-    cueSourceChange(null);
+    cueSourceChange('webcam');
     releaseClip();
     stopPhoto();
     parkFileVideo();
     stopCam();
     camStreamRef.current = stream;
+    stream.getVideoTracks()[0]?.addEventListener('ended', () => { // unplugged (our own stop() does not fire it)
+      void deviceLost('Webcam disconnected', () => camStreamRef.current === stream, stopWebcam);
+    });
     const cv = camVideoRef.current;
     if (cv) {
       cv.srcObject = stream;
@@ -855,19 +976,34 @@ const ChainLab = forwardRef<LabHandle, ChainLabProps>(function ChainLab(
     syncLoop(); // the Lab was hidden while the camera started: released again
   };
   /** webcam off: back to the file source if there is one, else no source */
-  const stopWebcam = () => {
+  const stopWebcam = async () => {
     ++loadSeqRef.current;
+    cueSourceChange(null);
     stopCam();
     setInputStream(null);
     setKindBoth('none');
     nameSource('');
     const f = fileSourceRef.current;
-    if (f) void loadFileSource(f);
+    if (f) await loadFileSource(f);
+  };
+  /** The camera or the microphone was unplugged: a take that is running is closed and saved, then the input goes off. */
+  const deviceLost = async (msg: string, still: () => boolean, release: () => void | Promise<void>) => {
+    if (exportingRef.current && exportKindRef.current === 'live' && !exportStopRef.current) {
+      exportStopRef.current = true;
+      void exportLiveRef.current?.stop(false); // no click here: no save dialog, a download
+      if (exportLitRef.current) setXpText('WRITING…');
+    }
+    while (exportingRef.current && still()) await new Promise((r) => window.setTimeout(r, 100));
+    if (!aliveRef.current || !still()) return;
+    await release();
+    setError(msg);
+    if (!visibleRef.current) tell(msg);
   };
   const toggleWebcam = async () => {
-    if (kindRef.current === 'webcam') { stopWebcam(); return; }
+    if (refused()) return;
+    if (kindRef.current === 'webcam') { void stopWebcam(); return; }
     try {
-      await startWebcam();
+      await incoming(startWebcam);
     } catch (e) {
       setError('Webcam: ' + (e as Error).message);
     }
@@ -978,7 +1114,7 @@ const ChainLab = forwardRef<LabHandle, ChainLabProps>(function ChainLab(
   };
   const parkMedia = () => {
     const audio = audioRef.current!;
-    if (kindRef.current === 'webcam') stopWebcam(); // camera released; back to the loaded file, if any
+    if (kindRef.current === 'webcam') void stopWebcam(); // camera released; back to the loaded file, if any
     if (audio.mode === 'mic') {
       audio.stop();
       setAudioMode('off');
@@ -1033,7 +1169,7 @@ const ChainLab = forwardRef<LabHandle, ChainLabProps>(function ChainLab(
   }, [visible]);
 
   // unmount (the shell never unmounts the Lab, but StrictMode / HMR do)
-  useEffect(() => { aliveRef.current = true; return () => { aliveRef.current = false; exportStopRef.current = true; try { takeCleanupRef.current?.(); } catch { /* */ } }; }, []);
+  useEffect(() => { aliveRef.current = true; return () => { aliveRef.current = false; exportStopRef.current = true; exportAbortRef.current?.abort(); try { takeCleanupRef.current?.(); } catch { /* */ } }; }, []);
   useEffect(() => () => {
     cancelAnimationFrame(rafRef.current);
     liveRef.current = false;
@@ -1043,7 +1179,7 @@ const ChainLab = forwardRef<LabHandle, ChainLabProps>(function ChainLab(
     inputStreamRef.current?.getTracks().forEach((t) => t.stop());
     inputStreamRef.current = null;
     loadedUrlRef.current = null;
-    if (ownUrlRef.current) { URL.revokeObjectURL(ownUrlRef.current); ownUrlRef.current = null; }
+    setFileSource(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -1054,7 +1190,7 @@ const ChainLab = forwardRef<LabHandle, ChainLabProps>(function ChainLab(
   const transportPausedTrackRef = useRef(false);
   const togglePlay = () => {
     const v = inputVideoRef.current;
-    if (!v || kindRef.current !== 'video') return;
+    if (!v || kindRef.current !== 'video' || refused()) return;
     const audio = audioRef.current!;
     if (v.paused || v.ended) {
       if (v.ended) v.currentTime = 0;
@@ -1068,11 +1204,12 @@ const ChainLab = forwardRef<LabHandle, ChainLabProps>(function ChainLab(
   };
   const scrub = (t: number) => {
     const v = inputVideoRef.current;
-    if (!v || !isFinite(t)) return;
+    if (!v || !isFinite(t) || refused()) return;
     v.currentTime = clamp(t, 0, isFinite(v.duration) ? v.duration : t);
     mirror();
   };
   const toggleLoop = () => {
+    if (refused()) return;
     const v = inputVideoRef.current;
     loopRef.current = !loopRef.current;
     if (v) v.loop = loopRef.current;
@@ -1141,6 +1278,9 @@ const ChainLab = forwardRef<LabHandle, ChainLabProps>(function ChainLab(
     }
     try {
       await audio.startMic();
+      audio.onMicLost = () => {
+        void deviceLost('Microphone disconnected', () => audio.mode === 'mic', () => { audio.stop(); mirror(); replumb(); });
+      };
       clipWantedRef.current = false;
       setError(null);
       mirror();
@@ -1153,7 +1293,7 @@ const ChainLab = forwardRef<LabHandle, ChainLabProps>(function ChainLab(
   const loadAudioFile = async (file: File | null) => {
     if (!file) return;
     try {
-      await audioRef.current!.startFile(file);
+      if (!(await audioRef.current!.startFile(file))) return; // another input was chosen meanwhile
       trackFileRef.current = file;
       trackDurRef.current = 0;
       {
@@ -1170,6 +1310,11 @@ const ChainLab = forwardRef<LabHandle, ChainLabProps>(function ChainLab(
       replumb();
       syncLoop();
     } catch (e) {
+      // the engine is off: no Track any more, for the export either; a Clip that was on comes back (reviveInput)
+      trackFileRef.current = null;
+      trackDurRef.current = 0;
+      mirror();
+      replumb();
       setError('Audio file: ' + (e as Error).message);
     }
   };
@@ -1187,7 +1332,7 @@ const ChainLab = forwardRef<LabHandle, ChainLabProps>(function ChainLab(
   /** the chain's file picker, narrowed to images / videos (the drop overlay's SOURCE takes both) */
   const pickSource = (accept: string) => {
     const el = fileRef.current;
-    if (!el) return;
+    if (!el || refused()) return;
     el.accept = accept;
     el.click();
   };
@@ -1204,31 +1349,35 @@ const ChainLab = forwardRef<LabHandle, ChainLabProps>(function ChainLab(
     if (!v) return;
     try {
       await startClipOn(v);
+      setError(null);
     } catch (e) {
       setError('Clip audio: ' + (e as Error).message);
     }
   };
 
   /* ═══ PRESETS (v2: chain + every node's own panel snapshot) ═══════════ */
-  const savePreset = () => {
+  const savePreset = (replace = false) => {
     const name = presetName.trim();
-    if (!name) return;
+    if (!name || !chainRef.current.length) return;
+    const saved = readPresets();
+    if (!replace && saved.some((x) => x.name === name)) { setSaveAsk(name); return; }
     const settings: ChainPresetV2['settings'] = {};
     chainRef.current.forEach((id) => {
       const api = nodesRef.current.get(id)?.api;
-      let s: unknown = null;
-      try { s = api ? api.getSettings() : pendingSettingsRef.current.get(id) ?? readEffectSettings(id); } catch { s = null; }
+      const s = api ? readPanel(api) : openingPanel(id);
       if (s != null) settings[id] = s;
     });
     const p: ChainPresetV2 = { v: 2, name, chain: chainRef.current.slice(), settings, savedAt: Date.now() };
-    const next = [...presets.filter((x) => x.name !== name), p];
+    const next = [...saved.filter((x) => x.name !== name), p];
+    setSaveAsk(null);
+    if (!writePresets(next)) { setSaveFailed(true); return; } // the pane stays open, with the name
     setPresets(next);
-    writePresets(next);
     setPresetName('');
     setLabPane(null);
     setNote(`"${name}" saved to Projects (${p.chain.length} effects)`);
   };
   const loadPreset = (p: StoredPreset) => {
+    if (refused()) return;
     const list = presetChain(p);
     const pending = pendingSettingsRef.current;
     pending.clear();
@@ -1252,7 +1401,7 @@ const ChainLab = forwardRef<LabHandle, ChainLabProps>(function ChainLab(
   /** RESET: every node of the chain back to its panel as it booted (before any saved settings / preset).
    *  A cue timeline would put its values back at its next cue: it goes too. */
   const resetChain = () => {
-    if (exportingRef.current) { setNote('reset: a Master export is running'); return; }
+    if (exportingRef.current) { tell(EXPORT_BUSY); return; }
     const done: string[] = [];
     const skipped: string[] = [];
     if (cueRef.current) dropCues();
@@ -1268,10 +1417,24 @@ const ChainLab = forwardRef<LabHandle, ChainLabProps>(function ChainLab(
       : chainRef.current.length ? `reset: no effect ready yet (${skipped.join(', ')})` : 'reset: the chain is empty');
   };
   const deletePreset = (name: string) => {
-    const next = presets.filter((p) => p.name !== name);
+    const next = readPresets().filter((p) => p.name !== name);
+    if (!writePresets(next)) { setError(`"${name}" was not deleted: ${STORAGE_FAILED}`); return; }
     setPresets(next);
-    writePresets(next);
   };
+  // another name or a closed pane: the question and the failure belong to the click before
+  useEffect(() => { setSaveAsk(null); setSaveFailed(false); }, [presetName, labPane]);
+  // the shell's Save while the Lab is on screen (a counter, as presetRequest: the mount opens nothing)
+  const saveNameRef = useRef<HTMLInputElement | null>(null);
+  const saveSeqRef = useRef(saveRequest);
+  useEffect(() => {
+    if (saveSeqRef.current === saveRequest) return;
+    saveSeqRef.current = saveRequest;
+    if (!chainRef.current.length) { notify('nothing to save: the chain is empty'); return; }
+    setOpenBlocks((prev) => (prev.has('laboratory') ? prev : new Set(prev).add('laboratory')));
+    setLabPane('save');
+    requestAnimationFrame(() => { saveNameRef.current?.scrollIntoView({ block: 'nearest' }); saveNameRef.current?.focus(); });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [saveRequest]);
   const presetSeqRef = useRef<number | null>(null);
   useEffect(() => {
     if (!presetRequest || presetSeqRef.current === presetRequest.seq) return;
@@ -1316,7 +1479,7 @@ const ChainLab = forwardRef<LabHandle, ChainLabProps>(function ChainLab(
     return () => window.removeEventListener('storage', on);
   }, []);
   const fmtEta = (s: number) => { const n = Math.max(0, Math.round(s)); return `${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')}`; };
-  const exportBase = () => (sourceNameRef.current || 'lab').replace(/\.[^.]+$/, '').replace(/[^\w.-]+/g, '_') || 'lab';
+  const exportBase = () => window.SynExport?.safeName?.(sourceNameRef.current, 'lab') ?? ((sourceNameRef.current || 'lab').replace(/\.[^.]+$/, '').replace(/[^\w.-]+/g, '_') || 'lab');
   const describeResult = (r: SynExportResult) =>
     `${r.width}×${r.height} · ${Math.round((r.fps ?? 0) * 1000) / 1000} fps · ${r.frames} fr · ${String(r.codec ?? '').split(' (')[0]}`
     + `${r.audioCodec && r.audioCodec !== 'none' ? ` + ${r.audioCodec.split(' ')[0]}` : ' (no audio)'} · ${((r.bytes ?? 0) / 1048576).toFixed(1)} MB`;
@@ -1348,7 +1511,9 @@ const ChainLab = forwardRef<LabHandle, ChainLabProps>(function ChainLab(
       }
       const fx = synFxOf(rec.iframe);
       if (!fx) return { error: `${fxName(id)} has no frame-by-frame export (a stale cached page) — reload the app (Ctrl+Shift+R); nothing was saved` };
-      nodes.push({ id, name: fxName(id), fx });
+      if (fxBusy(fx)) return { error: `${fxName(id)} is still finishing the export you stopped — try again in a moment` };
+      const frame = rec.iframe;
+      nodes.push({ id, name: fxName(id), fx, alive: () => synFxOf(frame) === fx });
     }
     return { nodes };
   };
@@ -1376,15 +1541,18 @@ const ChainLab = forwardRef<LabHandle, ChainLabProps>(function ChainLab(
   const beginExport = (kind: ExportKind, offline: boolean, owner: XpOwner, text: string) => {
     exportingRef.current = true;
     exportStopRef.current = false;
+    exportSinceRef.current = performance.now();
     exportKindRef.current = kind;
     exportLitRef.current = true;
     offlineRef.current = offline;
+    heldChainRef.current = offlineExport() ? chainRef.current.slice() : null;
     setExportKind(kind);
     setExporting(true);
     setXp(owner, text);
     syncLoop();
   };
   const endExport = () => {
+    heldChainRef.current = null;
     exportingRef.current = false;
     exportStopRef.current = false;
     exportKindRef.current = '';
@@ -1407,7 +1575,7 @@ const ChainLab = forwardRef<LabHandle, ChainLabProps>(function ChainLab(
     const src = fileSourceRef.current;
     if (!src || src.kind !== 'video') { notify('✗ the video source is not a file (nothing to render frame by frame)'); return; }
     if (!eng.isSupported()) { notify('✗ EXPORT MP4 needs WebCodecs (Chrome / Edge) — nothing was saved'); return; }
-    if (!isFinite(v.duration) || !v.duration) { notify('✗ the video has no readable duration yet'); return; }
+    if (v.src !== src.url || v.readyState < 1) { notify('✗ the video is still loading — try again in a moment'); return; } // no duration in its header: the engine finds it
     const found = offlineNodes();
     if ('error' in found) { notify('✗ ' + found.error); return; }
     /* audio: the Track when it is the Lab audio (looped under the video), the INPUT's own sound otherwise;
@@ -1458,17 +1626,19 @@ const ChainLab = forwardRef<LabHandle, ChainLabProps>(function ChainLab(
       signal: ac.signal,
       useFilePicker: !noPicker(),
       filename: name,
+      onNotice: (text) => notify(text),
       prepare: () => {
         v.loop = false;
         v.pause();
       },
       ready: async (info) => {
-        const c = new OfflineChain(found.nodes);
+        const c = new OfflineChain(found.nodes, ac.signal);
         chain = c;
         let audioBlob: Blob | null = trackFile;
         if (!audioBlob && mode !== 'mic') audioBlob = await filePromise;
         const tz = exportSize(info.width, info.height); // at least 1920 on the long side (13-EXPORT-PANEL §9)
-        await c.begin('lab', tz.w, tz.h, info.fps, audioBlob);
+        try { await c.begin('lab', tz.w, tz.h, info.fps, audioBlob); }
+        catch (e) { if (ac.signal.aborted) return; throw e; } // STOP: the engine sees the signal
         work = document.createElement('canvas');
         work.width = tz.w;
         work.height = tz.h;
@@ -1481,7 +1651,8 @@ const ChainLab = forwardRef<LabHandle, ChainLabProps>(function ChainLab(
         const g = w.getContext('2d');
         if (!g) throw new Error('could not allocate the source frame');
         g.drawImage(v, 0, 0, w.width, w.height);
-        return c.frame(w, i, t);
+        try { return await c.frame(w, i, t); }
+        catch (e) { if (ac.signal.aborted) return { canvas: w }; throw e; } // STOP: the engine drops this frame and ends
       },
       finish: () => cleanup(),
       onProgress: (i, total, phase) => {
@@ -1496,7 +1667,7 @@ const ChainLab = forwardRef<LabHandle, ChainLabProps>(function ChainLab(
       await cleanup();
       if (r.error) { notify('✗ ' + r.error); return; }
       if (r.stopped) { notify(r.cancelled ? '✗ Export cancelled — nothing saved' : '✗ Export stopped — nothing saved'); return; }
-      const warn = [...(r.warnings ?? []), noAudioNote].filter((x) => /audio|Opus|scaled|fallback|microphone/i.test(x));
+      const warn = [...(r.notes ?? r.warnings ?? []), noAudioNote].filter(Boolean);
       rememberExport(r, name);
       notify(`✓ ${r.filename ?? name} · ${describeResult(r)}${warn.length ? ' — ' + warn.join('; ') : ''}`);
     }).catch(async (e: unknown) => {
@@ -1534,11 +1705,21 @@ const ChainLab = forwardRef<LabHandle, ChainLabProps>(function ChainLab(
     const frames = trackFile && trackDur > 0 ? Math.max(1, Math.round(trackDur * PHOTO_MP4_FPS)) : null;
     const q = qualityRef.current;
     const name = `${exportBase()}_LAB_Q${q}.mp4`;
+    const ac = new AbortController(); // STOP draws the frames still missing; it aborts only a node that does not answer (tick)
+    exportAbortRef.current = ac;
     beginExport('seq', true, 'mp4', frames ? '■ 0%' : '■ 0:00');
     let chain: OfflineChain | null = null;
+    let last: SynFxRegion | null = null;
     let pic: HTMLCanvasElement | null = null;
     let cleaned = false;
     let t0w = 0;
+    let askedAt = 0; // the chain was asked for something at this time (0 = nothing under way)
+    let stoppedAt = 0;
+    let frozen = 0; // frames that repeat the last picture: the chain stopped answering
+    const asked = async <T,>(call: Promise<T>): Promise<T> => {
+      askedAt = performance.now();
+      try { return await call; } finally { askedAt = 0; }
+    };
     const cleanup = async () => {
       if (cleaned) return;
       cleaned = true;
@@ -1550,7 +1731,14 @@ const ChainLab = forwardRef<LabHandle, ChainLabProps>(function ChainLab(
     };
     /* the button's clock: wall time since the click (the engine's own progress comes in bursts) */
     const tick = window.setInterval(() => {
-      if (!frames && t0w && !exportStopRef.current) setXpText(`■ ${fmtEta((performance.now() - t0w) / 1000)}`);
+      const now = performance.now();
+      if (!exportStopRef.current) {
+        if (!frames && t0w) setXpText(`■ ${fmtEta((now - t0w) / 1000)}`);
+        return;
+      }
+      stoppedAt ||= now;
+      // the limit is for ONE answer, never for all the frames STOP still has to draw
+      if (askedAt && now - Math.max(askedAt, stoppedAt) > STOP_ANSWER_MS) ac.abort();
     }, 500);
     const ctl = eng.renderSequence({
       fps: PHOTO_MP4_FPS,
@@ -1560,20 +1748,28 @@ const ChainLab = forwardRef<LabHandle, ChainLabProps>(function ChainLab(
       audioLoop: false,
       useFilePicker: !noPicker(),
       filename: name,
+      onNotice: (text) => notify(text),
       prepare: async () => {
         t0w = performance.now();
         const blob = await sourceBlob(src.url);
         pic = await decodePhotoNative(blob); // the ORIGINAL photo, native size, over black
         pic = fitToExport(pic); // …enlarged to the 1920 minimum
-        const c = new OfflineChain(found.nodes);
+        const c = new OfflineChain(found.nodes, ac.signal);
         chain = c;
-        await c.begin('lab', pic.width, pic.height, PHOTO_MP4_FPS, trackFile);
+        try { await asked(c.begin('lab', pic.width, pic.height, PHOTO_MP4_FPS, trackFile)); }
+        catch (e) { if (!ac.signal.aborted) throw e; void ctl.abort(); } // no picture yet: nothing to save
       },
       getFrame: async (i, t) => {
         const c = chain;
         const p = pic;
         if (!c || !p) throw new Error('the chain is not ready');
-        return c.frame(p, i, t);
+        try { last = await asked(c.frame(p, i, t)); }
+        catch (e) {
+          if (!ac.signal.aborted) throw e;
+          frozen++;
+          if (!last) void ctl.abort();
+        }
+        return last ?? { canvas: p }; // after an abort: the last good picture once more, and the file closes
       },
       finish: () => cleanup(),
       onProgress: (done, total, phase, info) => {
@@ -1588,9 +1784,10 @@ const ChainLab = forwardRef<LabHandle, ChainLabProps>(function ChainLab(
       await cleanup();
       if (r.error) { notify('✗ ' + r.error); return; }
       if (r.stopped) { notify(r.cancelled ? '✗ Export cancelled — nothing saved' : '✗ Export stopped — nothing saved'); return; }
-      const warn = (r.warnings ?? []).filter((x) => /audio|Opus|scaled|fallback/i.test(x));
+      const warn = [...(r.notes ?? r.warnings ?? [])];
+      if (frozen) warn.unshift(`an effect did not answer: the last ${(frozen / PHOTO_MP4_FPS).toFixed(1)} s are a still picture`);
       rememberExport(r, name);
-      notify(`✓ ${r.filename ?? name} · ${describeResult(r)}${warn.length ? ' — ' + warn.join('; ') : ''}`);
+      notify(`${frozen ? '⚠' : '✓'} ${r.filename ?? name} · ${describeResult(r)}${warn.length ? ' — ' + warn.join('; ') : ''}`);
     }).catch(async (e: unknown) => {
       await cleanup();
       notify('✗ ' + ((e as Error)?.message || String(e)));
@@ -1700,10 +1897,12 @@ const ChainLab = forwardRef<LabHandle, ChainLabProps>(function ChainLab(
       }
       return !exportStopRef.current;
     };
+    /** the file the dialog made is still empty: a take that never started leaves none */
+    const dropFile = () => void (fileHandle as { remove?: () => Promise<void> } | null)?.remove?.().catch(() => {});
     void begin().then((go) => {
-      if (!go) { restoreLayout(); notify('✗ Export cancelled — nothing saved'); endExport(); return; }
+      if (!go) { dropFile(); restoreLayout(); notify('✗ Export cancelled — nothing saved'); endExport(); return; }
       runTake();
-    }).catch((e: Error) => { restoreLayout(); notify('✗ ' + e.message); endExport(); });
+    }).catch((e: Error) => { dropFile(); restoreLayout(); notify('✗ ' + e.message); endExport(); });
     const runTake = () => {
       const tap = new OutputTap(ov);
       const vid = k === 'video' ? inputVideoRef.current : null;
@@ -1713,7 +1912,11 @@ const ChainLab = forwardRef<LabHandle, ChainLabProps>(function ChainLab(
          the OUTPUT frame (no black bars; the sequence format is the picture's, like Premiere). The node reports
          the band in its canvas pixels; the tap holds the OUTPUT frame at (nearly) the same size. */
       lastNodePicture(true); // a new take: the node unlatches the band's aspect of the previous one
+      /* the tap is a canvas of the shell: a node whose graphics context is gone is seen only on its own page */
+      const lost = eng.lossWatch?.();
+      const pages = chainRef.current.map((id) => nodesRef.current.get(id)?.iframe?.contentWindow).filter((w): w is Window => !!w);
       const pictureRegion = (): HTMLCanvasElement | { canvas: HTMLCanvasElement; sx: number; sy: number; sw: number; sh: number } => {
+        if (lost && pages.some((w) => lost(w))) throw new Error('the graphics card was reset'); // the take ends, saved up to here
         const c = tap.region();
         const r = lastNodePicture();
         const vw = ov.videoWidth;
@@ -1732,6 +1935,7 @@ const ChainLab = forwardRef<LabHandle, ChainLabProps>(function ChainLab(
         const sh = Math.min(c.height - sy, Math.round(r.h * fy));
         return sw >= 2 && sh >= 2 ? { canvas: c, sx, sy, sw, sh } : c;
       };
+      let t0 = 0; // the first recorded picture
       const ctl = eng.recordLive({
         getCanvas: pictureRegion,
         fps: Math.round(budgetFps()), // same rate as the nodes' budget: no duplicated frames in the take
@@ -1739,22 +1943,24 @@ const ChainLab = forwardRef<LabHandle, ChainLabProps>(function ChainLab(
         quality: q,
         useFilePicker: pickP ? false : !noPicker(), // the dialog was already shown in the click
         ...(fileHandle ? { fileHandle } : {}),
+        removeHandle: true,
         filename: name,
+        onNotice: (text) => notify(text),
+        onState: (_state, notes) => { t0 = performance.now(); if (notes[0]) notify('⚠ ' + notes[0]); },
       });
       exportLiveRef.current = ctl;
       const stopOnEnd = () => { if (!stopped) { stopped = true; setXpText('WRITING…'); void ctl.stop(); } };
       if (vid && !vid.loop) vid.addEventListener('ended', stopOnEnd, { once: true });
-      /* the button's clock: wall time since the click (the encoder's own progress comes in bursts) */
-      const t0 = performance.now();
-      const tick = window.setInterval(() => { if (!exportStopRef.current && !stopped) setXpText(`■ ${fmtEta((performance.now() - t0) / 1000)}`); }, 500);
+      /* the button's clock: wall time since the first picture (the encoder's own progress comes in bursts) */
+      const tick = window.setInterval(() => { if (t0 && !exportStopRef.current && !stopped) setXpText(`■ ${fmtEta((performance.now() - t0) / 1000)}`); }, 500);
       void ctl.done.then((r) => {
         tap.dispose();
         if (r.error) notify('✗ ' + r.error);
         else if (r.stopped) notify(r.cancelled ? '✗ Export cancelled — nothing saved' : '✗ Export stopped — nothing saved');
         else {
-          const warn = (r.warnings ?? []).filter((x) => /audio|Opus|scaled|fallback/i.test(x));
+          const warn = r.notes ?? r.warnings ?? [];
           rememberExport(r, name);
-          notify(`✓ ${r.filename ?? name} · ${describeResult(r)}${r.dropped ? ` · ${r.dropped} dropped` : ''}${warn.length ? ' — ' + warn.join('; ') : ''}`);
+          notify(`${r.broken ? '⚠' : '✓'} ${r.filename ?? name} · ${describeResult(r)}${r.dropped ? ` · ${r.dropped} dropped` : ''}${warn.length ? ' — ' + warn.join('; ') : ''}`);
         }
       }).finally(() => {
         window.clearInterval(tick);
@@ -1785,11 +1991,12 @@ const ChainLab = forwardRef<LabHandle, ChainLabProps>(function ChainLab(
         quality: q,
         filename: name,
         useFilePicker: !noPicker(),
-        onState: (st: unknown) => {
+        onState: (st: unknown, notes?: string[]) => {
           if (st === 'recording' && !exportLitRef.current) {
             exportLitRef.current = true;
             t0 = performance.now();
             setXpText('■ 0:00');
+            if (notes?.[0]) notify('⚠ ' + notes[0]);
             tick = window.setInterval(() => { if (!exportStopRef.current) setXpText(`■ ${fmtEta((performance.now() - t0) / 1000)}`); }, 500);
           } else if (st === 'finishing' && exportLitRef.current) setXpText('WRITING…');
         },
@@ -1800,9 +2007,9 @@ const ChainLab = forwardRef<LabHandle, ChainLabProps>(function ChainLab(
       if (r.error) notify('✗ ' + r.error);
       else if (r.stopped) notify(r.cancelled ? '✗ Export cancelled — nothing saved' : '✗ Export stopped — nothing saved');
       else {
-        const warn = (r.warnings ?? []).filter((x) => /audio|Opus|scaled|fallback/i.test(x));
+        const warn = r.notes ?? r.warnings ?? [];
         rememberExport(r, name);
-        notify(`✓ ${r.filename ?? name} · ${describeResult(r)}${warn.length ? ' — ' + warn.join('; ') : ''}`);
+        notify(`${r.broken ? '⚠' : '✓'} ${r.filename ?? name} · ${describeResult(r)}${warn.length ? ' — ' + warn.join('; ') : ''}`);
       }
     }).catch((e: unknown) => notify('✗ ' + ((e as Error)?.message || String(e)))).finally(() => {
       if (tick) window.clearInterval(tick);
@@ -1822,15 +2029,19 @@ const ChainLab = forwardRef<LabHandle, ChainLabProps>(function ChainLab(
     if (!still) { notify('loading the export engine — click again in a moment'); void loadSharedEngines().catch((e: Error) => notify('✗ ' + e.message)); return; }
     const found = offlineNodes();
     if ('error' in found) { notify('✗ ' + found.error); return; }
+    const ac = new AbortController();
+    exportAbortRef.current = ac;
     beginExport('still', false, format, 'WRITING…');
-    const chain = new OfflineChain(found.nodes);
+    const chain = new OfflineChain(found.nodes, ac.signal);
     const q = qualityRef.current;
     const ext = format === 'jpeg' ? 'jpg' : format;
     const name = `${exportBase()}_LAB.${ext}`;
     let work: HTMLCanvasElement | null = null;
+    const free = window.SynExport?.hold?.({ notice: false });
+    let saved = false;
+    let handle: unknown = null;
     void (async () => {
       /* the save dialog first: still inside the click's user activation */
-      let handle: unknown = null;
       if (!noPicker()) {
         handle = await still.pickFile(name, format);
         if (handle === 'cancel') { notify('✗ Export cancelled — nothing saved'); return; }
@@ -1883,7 +2094,9 @@ const ChainLab = forwardRef<LabHandle, ChainLabProps>(function ChainLab(
         blob = format === 'png' ? await still.encodePNG(data, cw, ch, { alpha: hasAlpha }) : await still.encodePDF(data, cw, ch, { alpha: hasAlpha });
       }
       res.colour.width = res.colour.height = 0;
+      if (ac.signal.aborted) throw new DOMException('export aborted', 'AbortError');
       await still.save(blob, filename, handle);
+      saved = true;
       const mode = format === 'jpeg' ? `RGB · q${q}` : hasAlpha ? 'RGBA (transparent)' : 'RGB';
       notify(`✓ ${filename} · ${cw}×${ch} · ${mode} · ${(blob.size / 1048576).toFixed(1)} MB · ${((performance.now() - t0) / 1000).toFixed(1)}s`);
     })().catch((e: unknown) => {
@@ -1891,15 +2104,16 @@ const ChainLab = forwardRef<LabHandle, ChainLabProps>(function ChainLab(
       notify(/abort/i.test(m) ? '✗ Export cancelled — nothing saved' : '✗ ' + m);
     }).finally(async () => {
       await chain.end(); // ALWAYS: every node that began gets its end()
+      if (!saved && handle && handle !== 'cancel') void (handle as { remove?: () => Promise<void> }).remove?.().catch(() => {}); // the dialog's empty file
+      free?.();
       if (work) { work.width = work.height = 0; work = null; }
       endExport();
     });
   };
 
-  /** a click on one of the five panel buttons: start its job, or stop it (a still cannot be stopped) */
+  /** a click on one of the five panel buttons: start its job, or stop it */
   const stopExport = () => {
     exportStopRef.current = true;
-    exportAbortRef.current?.abort();
     const lit = exportLitRef.current;
     void exportLiveRef.current?.stop(lit); // an unlit job (REC SCREEN with the picker open) is a cancel: no save dialog
     if (lit) setXpText('WRITING…');
@@ -1907,12 +2121,15 @@ const ChainLab = forwardRef<LabHandle, ChainLabProps>(function ChainLab(
   const xpClick = (owner: XpOwner) => {
     const cur = xpRef.current.owner;
     if (cur) {
-      if (cur === owner && owner !== 'png' && owner !== 'jpeg' && owner !== 'pdf' && !exportStopRef.current) {
-        if (exportKindRef.current === 'video') { exportStopRef.current = true; exportAbortRef.current?.abort(); setXpText('STOPPING…'); }
-        else stopExport();
-      }
+      if (cur !== owner || exportStopRef.current) return;
+      const kind = exportKindRef.current;
+      if (kind === 'still' && performance.now() - exportSinceRef.current < STOP_WAIT_MS) return;
+      if (kind === 'video' || kind === 'still') { exportStopRef.current = true; exportAbortRef.current?.abort(); setXpText('STOPPING…'); }
+      else stopExport();
       return;
     }
+    const live = owner === 'screen' || owner === 'video' || (owner === 'mp4' && kindRef.current === 'webcam');
+    if (!live && incomingRef.current > 0) { notify('✗ the source is still loading — try again in a moment'); return; }
     if (owner === 'png' || owner === 'jpeg' || owner === 'pdf') { runStill(owner); return; }
     const k = kindRef.current;
     if (k === 'none' && owner !== 'screen') { notify('✗ needs a source (photo, video or webcam)'); return; }
@@ -2164,6 +2381,7 @@ const ChainLab = forwardRef<LabHandle, ChainLabProps>(function ChainLab(
   };
   /** a new INPUT: a timeline written for another video goes, and so does that video's beat grid */
   const cueSourceChange = (url: string | null) => {
+    inputKeyRef.current = url ?? '';
     if (cueRef.current && cueRef.current.src !== url) dropCues('the INPUT changed');
     const c = gridCacheRef.current;
     if (c && c.url !== url) {
@@ -2294,6 +2512,19 @@ const ChainLab = forwardRef<LabHandle, ChainLabProps>(function ChainLab(
       }),
 
       sourceKind: () => kindRef.current,
+      sourceKey: () => inputKeyRef.current,
+      exporting: () => (!exportingRef.current ? null : offlineExport() ? 'offline' : 'live'),
+
+      panels: () => {
+        const all: LabPanels = {};
+        chainRef.current.forEach((id) => { const s = readPanel(readyApi(id)); if (s != null) all[id] = s; });
+        return all;
+      },
+      keepPanels: (panels: LabPanels) => {
+        for (const [id, s] of Object.entries(panels) as [ModuleId, unknown][]) {
+          if (s != null && !chainRef.current.includes(id)) keptPanels.set(id, { s, at: Date.now() });
+        }
+      },
 
       // SOURCE = the INPUT element; OUTPUT = the OUTPUT <video> (the last node's captureStream —
       // read there, not from a WebGL canvas that may not keep its drawing buffer)
@@ -2473,6 +2704,19 @@ const ChainLab = forwardRef<LabHandle, ChainLabProps>(function ChainLab(
           skipped.push(`${String(r?.key)}: signal routes do not exist in the Lab — each effect reacts through its own controls`);
         }
         if (!undo.size) return { applied, skipped, undo: null };
+        /* a control may move others (a style loads its own values): they are recorded too, in front, so the
+           undo — newest first — writes them last */
+        const moved: PlanUndo['entries'] = [];
+        const after = paramsCache();
+        for (const id of new Set([...undo.keys()].map((k) => splitKey(k)!.id))) {
+          const api = readyApi(id);
+          if (!api) continue;
+          const now = new Map(after(id, api).map((p) => [p.key, valueOf(p)] as [string, number]));
+          for (const p of paramsOf(id, api)) {
+            const key = `${id}.${p.key}`;
+            if (!undo.has(key) && !isLockedParam(p) && now.has(p.key) && now.get(p.key) !== valueOf(p)) moved.push(undoEntryOf(key, p));
+          }
+        }
         /* A key the installed timeline drives would be overwritten at its next cue: the new value is folded
            in — it becomes that key's value for the whole timeline (its baseline; the cues stop changing it;
            a cue left empty goes). The undo carries the timeline as it was, so reverting puts it back. */
@@ -2501,30 +2745,45 @@ const ChainLab = forwardRef<LabHandle, ChainLabProps>(function ChainLab(
             run.dirty = true;
             setCueView(cueViewOf(run, cueLaneDur(run.timeline)));
           }
-          return { applied, skipped, undo: { cues: true, prevCues: before, entries: [...undo.values()] } };
+          return { applied, skipped, undo: { cues: true, prevCues: before, entries: [...moved, ...undo.values()] } };
         }
-        return { applied, skipped, undo: { entries: [...undo.values()] } };
+        return { applied, skipped, undo: { entries: [...moved, ...undo.values()] } };
       },
 
       revertPlan: (u: PlanUndo) => {
-        if (exportingRef.current || !Array.isArray(u?.entries)) return { reverted: 0 };
+        if (exportingRef.current) return { reverted: 0, refused: 'export' };
+        const entries = Array.isArray(u?.entries) ? u.entries.filter((e) => typeof e?.key === 'string') : [];
+        const ids = [...new Set(entries.map((e) => e.key.slice(0, e.key.indexOf('.')) as ModuleId))];
+        const gone = ids.filter((id) => !chainRef.current.includes(id));
+        const loading = (id: ModuleId) => {
+          const rec = nodesRef.current.get(id);
+          return !!rec && !rec.api && !(rec.loadedAt > 0 && performance.now() - rec.loadedAt > LINK_TIMEOUT_MS);
+        };
+        if (ids.some((id) => !gone.includes(id) && loading(id))) return { reverted: 0, refused: 'loading' };
         let reverted = 0;
         // a timeline's undo: the timeline it installed goes first, then the values, then the one it replaced
         if (u.cues === true && cueRef.current) { dropCues(); reverted++; }
         /* newest first: a control that resets its siblings is undone before them */
-        for (const e of [...u.entries].reverse()) {
-          const where = typeof e?.key === 'string' ? splitKey(e.key) : null;
+        const putBack = (e: PlanUndo['entries'][number], only?: ReturnType<typeof paramsCache>): boolean => {
+          const where = splitKey(e.key);
           const api = where ? readyApi(where.id) : null;
-          if (!where || !api) continue;
+          if (!where || !api) return false;
           const v = typeof e.bool === 'number' ? e.bool : typeof e.base === 'number' ? e.base : NaN;
-          if (!Number.isFinite(v)) continue;
-          let ok = false;
-          try { ok = api.setParam(where.pkey, v); } catch { ok = false; }
-          if (ok) reverted++;
-        }
-        cueForget(u.entries.map((e) => e?.key).filter((k): k is string => typeof k === 'string'));
+          if (!Number.isFinite(v)) return false;
+          if (only) {
+            const p = only(where.id, api).find((x) => x.key === where.pkey);
+            if (!p || Math.abs(valueOf(p) - v) <= (p.step || 0) / 2 + 1e-9) return false;
+          }
+          try { return api.setParam(where.pkey, v); } catch { return false; }
+        };
+        const back = [...entries].reverse();
+        for (const e of back) if (putBack(e)) reverted++;
+        /* once more, only what is not right yet: a control put back late may have moved one put back before it */
+        const now = paramsCache();
+        for (const e of back) putBack(e, now);
+        cueForget(entries.map((e) => e.key));
         if (u.prevCues && reinstallCues(u.prevCues)) reverted++;
-        return { reverted };
+        return { reverted, gone };
       },
 
       // Agent / Optimizer on a music video: they must hear the music. True when audio is on now.
@@ -2639,7 +2898,7 @@ const ChainLab = forwardRef<LabHandle, ChainLabProps>(function ChainLab(
       setCuesEnabled: (on: boolean) => {
         const run = cueRef.current;
         const want = !!on;
-        if (!run || run.enabled === want) return;
+        if (!run || run.enabled === want || refused()) return;
         run.enabled = want;
         if (want) {
           cueResync(); // every key: the operator may have moved some by hand meanwhile
@@ -2801,7 +3060,7 @@ const ChainLab = forwardRef<LabHandle, ChainLabProps>(function ChainLab(
     e.preventDefault();
     setDragOver(false);
     const f = [...(e.dataTransfer?.files ?? [])].find((x) => /^(video|image)\//.test(x.type) || /\.(mp4|webm|mov|m4v|mkv|jpe?g|png|webp|gif|bmp|avif)$/i.test(x.name));
-    if (f) void loadSourceFile(f);
+    if (f) loadSourceFile(f);
   };
 
   /* ═══ render ══════════════════════════════════════════════════════════ */
@@ -2872,7 +3131,17 @@ const ChainLab = forwardRef<LabHandle, ChainLabProps>(function ChainLab(
     );
   };
   return (
-    <div className="syn-fxlab" data-testid="chain-lab" data-theme={theme}>
+    <div ref={rootRef} className="syn-fxlab" data-testid="chain-lab" data-theme={theme}>
+      {away && !visible && createPortal(
+        <div
+          role="alert"
+          data-testid="lab-away-note"
+          className={`absolute bottom-4 left-1/2 -translate-x-1/2 z-20 max-w-[80%] px-4 py-2 rounded border border-violet-500 font-mono text-[11px] text-center ${isDayMode ? 'bg-white text-neutral-900' : 'bg-ink-900 text-neutral-100'}`}
+        >
+          {away}
+        </div>,
+        rootRef.current?.closest('.syn-hole') ?? document.body, // the hero: over Home or the open effect
+      )}
       {/* ── the effects' top bar: the chain's names · INPUT · ENGINE · timer · FPS ── */}
       <div className="fxl-topbar">
         <div className="fxl-logo" data-testid="lab-title" title={chain.length ? `Processing order: ${chain.map(fxName).join(' → ')}` : undefined}>{title}</div>
@@ -3037,7 +3306,7 @@ const ChainLab = forwardRef<LabHandle, ChainLabProps>(function ChainLab(
 
         {/* ── right: one column, one scroll — SOURCE · the nodes A→Z · LABORATORY ── */}
         <div className="fxl-col" ref={columnRef} data-testid="lab-column">
-          <input ref={fileRef} type="file" accept="video/*,image/*" data-testid="chain-file" className="fxl-file" onChange={(e) => { void loadSourceFile(e.target.files?.[0] ?? null); e.target.value = ''; }} />
+          <input ref={fileRef} type="file" accept="video/*,image/*" data-testid="chain-file" className="fxl-file" onChange={(e) => { loadSourceFile(e.target.files?.[0] ?? null); e.target.value = ''; }} />
           <input ref={audioFileRef} type="file" accept="audio/*" data-testid="audio-file" className="fxl-file" onChange={(e) => { void loadAudioFile(e.target.files?.[0] ?? null); e.target.value = ''; }} />
 
           <section className={`fxl-blk${openBlocks.has('source') ? ' open' : ''}`} data-testid="lab-block-source">
@@ -3112,22 +3381,31 @@ const ChainLab = forwardRef<LabHandle, ChainLabProps>(function ChainLab(
                 >
                   SAVE VFX CHAIN TO PROJECTS
                 </button>
-                {labPane === 'save' && (
+                {labPane === 'save' && (<>
                   <div className="fxl-seg-row">
                     <input
+                      ref={saveNameRef}
                       type="text"
                       className="fxl-input"
                       data-testid="preset-name"
                       value={presetName}
                       onChange={(e) => setPresetName(e.target.value)}
-                      onKeyDown={(e) => { if (e.key === 'Enter') savePreset(); if (e.key === 'Escape') setLabPane(null); }}
+                      onKeyDown={(e) => { if (e.key === 'Enter') savePreset(); if (e.key === 'Escape') { if (saveAsk) setSaveAsk(null); else setLabPane(null); } }}
                       placeholder="name"
                       aria-label="Name of the chain"
                       autoFocus
                     />
-                    <button type="button" className="fxl-seg fxl-seg-fit" onClick={savePreset} data-testid="preset-save" disabled={!presetName.trim() || chain.length === 0} title="Save">SAVE</button>
+                    <button type="button" className="fxl-seg fxl-seg-fit" onClick={() => savePreset()} data-testid="preset-save" disabled={!presetName.trim() || chain.length === 0} title="Save">SAVE</button>
                   </div>
-                )}
+                  {saveAsk && (<>
+                    <p className="fxl-lab-msg" role="alert" data-testid="preset-replace-ask">"{saveAsk}" is already in Projects. Replace it?</p>
+                    <div className="fxl-seg-row">
+                      <button type="button" className="fxl-seg" data-testid="preset-replace" onClick={() => savePreset(true)}>REPLACE</button>
+                      <button type="button" className="fxl-seg" data-testid="preset-replace-cancel" onClick={() => setSaveAsk(null)}>CANCEL</button>
+                    </div>
+                  </>)}
+                  {saveFailed && <p className="fxl-lab-msg err" role="alert" data-testid="preset-save-error">Not saved: {STORAGE_FAILED}</p>}
+                </>)}
                 <button
                   type="button"
                   className={`fxl-seg fxl-lab-btn${labPane === 'open' ? ' on' : ''}`}

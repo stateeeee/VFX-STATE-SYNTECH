@@ -308,6 +308,7 @@ export default function App() {
     window.clearTimeout(saveFlashTimer.current);
     saveFlashTimer.current = window.setTimeout(() => setSaveFlash(null), 1800);
   };
+  const [labSaveRequest, setLabSaveRequest] = useState(0);
   const handleSaveSession = () => {
     // Single-effect mode: Save = persist that effect's settings via the
     // bridge (03-SPEC-SHELL §4) — no session snapshot, no video export.
@@ -315,6 +316,8 @@ export default function App() {
       effectHostRef.current?.requestSave().then(flashSave);
       return;
     }
+    // the Lab on screen: Save opens its own SAVE VFX CHAIN pane, which asks for the name
+    if (labVisible) { setLabSaveRequest((n) => n + 1); return; }
     try {
       localStorage.setItem(SESSION_KEY, JSON.stringify({ activeModule, isDayMode, savedAt: Date.now() }));
       flashSave(true);
@@ -1170,6 +1173,7 @@ export default function App() {
                             chain={graphChain}
                             onChainChange={setChainTo}
                             presetRequest={chainPresetToOpen}
+                            saveRequest={labSaveRequest}
                             initialSource={compSource}
                             onSourcePicked={onSourceFile}
                             audioEngineRef={labAudioRef}

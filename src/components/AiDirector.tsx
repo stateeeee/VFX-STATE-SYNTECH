@@ -48,6 +48,7 @@ import {
   type OptimizerRequest,
   type OptimizerResult,
   type ParamDesc,
+  type LabPanels,
   type PlanUndo,
   type RunMeta,
   type SignalSummary,
@@ -117,11 +118,12 @@ import { GEMINI_FLOOR_BELOW_SCROLL, HOLES } from '../cage/cage';
    newest Agent run still on that stack, and only while the chain order is
    the one the run was made for.
 
-   A Master export makes the Lab refuse grabs and plans. The panel sees it
-   only through those refusals (a grab with no picture on a ready Lab, a
-   refused apply or undo): it then stops before any upload or request,
-   turns Run / Apply / Undo off, and polls with a tiny grab until the
-   export is over.
+   An export owns the Lab (LabHandle.exporting): "Use this chain", Run,
+   Apply and Undo are refused with one message until it is over, and a run
+   that meets one stops before any upload or request.
+
+   A run also belongs to the source it was started on (LabHandle.sourceKey):
+   with another one in INPUT it stops ("The source changed — run again").
 
    Capture happens only on a button press, once, downscaled (D10). The
    three tabs stay mounted and are only hidden, so a result survives a
@@ -165,8 +167,9 @@ interface UndoEntry {
   run?: LastAgentRun;
   /** Optimizer: the issue index whose fix it is */
   fix?: number;
-  /** Agent: the chain before the run, when the run changed it (Undo puts it back) */
+  /** Agent: the chain before the run and its panels, when the run changed it (Undo puts them back) */
   chainFrom?: ModuleId[];
+  panelsFrom?: LabPanels;
 }
 type NewUndoEntry = Omit<UndoEntry, 'id'>;
 
@@ -256,6 +259,13 @@ const keyErrorText = (kind: string | null, model: string): string | null =>
 const MODE_TITLE: Record<GeminiMode, string> = { art_director: 'Art Director', agent: 'Agent', optimizer: 'Optimizer' };
 
 const LAB_CHANGED = 'The Lab changed — run again';
+const SOURCE_CHANGED = 'The source changed — run again';
+/** true = the INPUT is no longer what a run was started on. A webcam that went off (a hidden Lab releases it) is not
+ *  another source: the plan waits for it. */
+const sourceMoved = (lab: LabHandle, from: string) => {
+  const now = lab.sourceKey();
+  return now !== from && !(from === 'webcam' && !now);
+};
 const CLIP_ON_NOTE = 'Clip audio switched on so Gemini can hear the music';
 const SILENT_CLIP_NOTE = 'This clip has no soundtrack: Gemini gets the picture only. Start Track or Mic for music.';
 const NO_TAP_NOTE = "This browser cannot play the clip's audio into the Lab (Chrome can): the effects' music reactions wait for Track or Mic.";
@@ -263,8 +273,16 @@ const NO_TAP_NOTE = "This browser cannot play the clip's audio into the Lab (Chr
  *  has none, Firefox only mozCaptureStream). Where it is missing, a failed
  *  Clip start says nothing about the clip, so it is never marked silent. */
 const canTapClipAudio = () => typeof (HTMLMediaElement.prototype as { captureStream?: unknown }).captureStream === 'function';
-const EXPORT_TEXT = 'A Master export is running — run again after it';
+const EXPORT_TEXT = 'Export running: stop it first';
+const FORGOT_TEXT = 'Key removed. Clips already sent to Google expire there by themselves within 48 hours.';
 const STALE_LAB_TEXT = 'Earlier run — on a Lab that has closed';
+const UNDO_EXPORT_TEXT = 'Nothing was undone — a Master export is running; undo again after it';
+const UNDO_LOADING_TEXT = 'Nothing was undone — an effect is still loading; undo again in a moment';
+/** an Undo whose controls are (partly) gone: `some` = the rest of it was put back */
+const undoLostText = (gone: ModuleId[], some: boolean) => {
+  const why = gone.length ? `${gone.map(effectName).join(', ')} left the chain` : 'its controls are not there any more';
+  return some ? `Undone, except what is gone: ${why}` : `Nothing left to undo: ${why}`;
+};
 /** ChainLab's applyPlan refusal while a Master export runs */
 const isExportRefusal = (skipped: string[]) => skipped.some((s) => /master export/i.test(s));
 const KEY_CHARS_TEXT = 'The key contains invalid characters — copy it again';
@@ -753,36 +771,13 @@ export default function AiDirector(props: AiDirectorProps) {
     setUndoState((prev) => ({ ...prev, stack: prev.stack.filter((e) => !ids.includes(e.id)) }));
   };
 
-  // a Master export, seen through a refusal; polled with a tiny grab until
-  // the Lab answers again (or closes)
+  // the Lab an export was seen running on, until that export is over (or the Lab closes)
   const [exportLab, setExportLab] = useState<LabHandle | null>(null);
   const { labRef } = props;
   useEffect(() => {
     if (!exportLab) return;
-    let alive = true;
-    let timer = 0;
-    const tick = async () => {
-      let over = labRef.current !== exportLab;
-      if (!over) {
-        try {
-          if (exportLab.sourceKind() === 'none') over = true;
-          else {
-            const p = await exportLab.grabPair(16);
-            over = !!(p.source || p.output);
-          }
-        } catch {
-          over = true;
-        }
-      }
-      if (!alive) return;
-      if (over) setExportLab(null);
-      else timer = window.setTimeout(tick, 1500);
-    };
-    timer = window.setTimeout(tick, 1500);
-    return () => {
-      alive = false;
-      window.clearTimeout(timer);
-    };
+    const timer = window.setInterval(() => { if (labRef.current !== exportLab || !exportLab.exporting()) setExportLab(null); }, 500);
+    return () => window.clearInterval(timer);
   }, [exportLab, labRef]);
 
   // source videos whose Clip audio would not start: they have no soundtrack
@@ -813,6 +808,11 @@ export default function AiDirector(props: AiDirectorProps) {
     }
     return e instanceof Error && e.message ? e.message : 'Something went wrong';
   };
+
+  // "Forget key": said once, wherever the panel lands (the key form, or the card again with a server key)
+  const [forgot, setForgot] = useState(false);
+  const forget = () => { setForgot(true); onForgetKey(); };
+  const submitKey = (key: string) => { setForgot(false); return onSubmitKey(key); };
 
   const shared = {
     ...props, k, reportError, desk: labShared,
@@ -860,9 +860,9 @@ export default function AiDirector(props: AiDirectorProps) {
         </div>
       </div>
 
-      {!active && <KeyForm k={k} status={status} error={error} errorMessage={props.errorMessage ?? null} model={model} onSubmitKey={onSubmitKey} />}
+      {!active && <KeyForm k={k} status={status} error={error} errorMessage={props.errorMessage ?? null} model={model} onSubmitKey={submitKey} note={forgot ? FORGOT_TEXT : null} />}
 
-      {active && !mode && <ActiveCard k={k} isDay={!!isDayMode} model={model} warning={props.modelWarning ?? null} source={source} onForgetKey={onForgetKey} onChoice={props.onChoice} />}
+      {active && !mode && <ActiveCard k={k} isDay={!!isDayMode} model={model} warning={props.modelWarning ?? null} source={source} note={forgot ? FORGOT_TEXT : null} onForgetKey={forget} onChoice={props.onChoice} />}
 
       {/* the three roles: always mounted, only hidden (D11) */}
       <ArtDirectorTab {...shared} visible={mode === 'art_director'} onChooseDirection={(d, from) => { setDirection(d); setDirectionFrom(from); }} />
@@ -1007,7 +1007,7 @@ function RoleChat({ role, visible, turns, boxRef, composer, detail, children }: 
 
 /* ── the key form (any status but 'active') ──────────────────── */
 
-function KeyForm({ k, status, error, errorMessage, model, onSubmitKey }: { k: Ink; status: GeminiStatus; error: string | null; errorMessage: string | null; model: string; onSubmitKey: (key: string) => Promise<boolean> }) {
+function KeyForm({ k, status, error, errorMessage, model, onSubmitKey, note }: { k: Ink; status: GeminiStatus; error: string | null; errorMessage: string | null; model: string; onSubmitKey: (key: string) => Promise<boolean>; note: string | null }) {
   const [value, setValue] = useState('');
   const [show, setShow] = useState(false);
   // a key that cannot even travel in a header (a curly quote, a non-ASCII
@@ -1094,6 +1094,7 @@ function KeyForm({ k, status, error, errorMessage, model, onSubmitKey }: { k: In
         >
           Free key: aistudio.google.com/apikey
         </a>
+        {note && <p data-testid="ai-key-forgot" role="status" className={k.sub}>{note}</p>}
       </form>
     </div>
   );
@@ -1236,7 +1237,7 @@ function EffortSlider({ k, isDay, efforts, value, onChange }: { k: Ink; isDay: b
   );
 }
 
-function ActiveCard({ k, isDay, model, warning, source, onForgetKey, onChoice }: { k: Ink; isDay: boolean; model: string; warning: string | null; source: 'browser' | 'server' | null; onForgetKey: () => void; onChoice?: (c: GeminiChoice) => void }) {
+function ActiveCard({ k, isDay, model, warning, source, note, onForgetKey, onChoice }: { k: Ink; isDay: boolean; model: string; warning: string | null; source: 'browser' | 'server' | null; note: string | null; onForgetKey: () => void; onChoice?: (c: GeminiChoice) => void }) {
   const [show, setShow] = useState(false);
   const [picking, setPicking] = useState(!!warning);
   useEffect(() => { if (warning) setPicking(true); }, [warning]);
@@ -1390,6 +1391,7 @@ function ActiveCard({ k, isDay, model, warning, source, onForgetKey, onChoice }:
           >
             Free key: aistudio.google.com/apikey
           </a>
+          {note && <p data-testid="ai-key-forgot" role="status" className={k.sub}>{note}</p>}
           {lockedLine}
         </div>
       ) : (
@@ -1562,6 +1564,10 @@ function ArtDirectorTab({ k, visible, surface, labRef, compSource, graphChain, o
   const meta = compSource?.kind === 'video' ? uploadMetaOf(compSource) : null;
   const cached = useCachedUpload(meta, `${b.busy}|${visible}`);
   const hasSource = webcam || !!compSource || labKind !== 'none';
+  const exporting = !!desk.exportLab && desk.exportLab === labRef.current;
+  useEffect(() => {
+    if (!exporting) setErr((e) => (isExportText(e) ? null : e));
+  }, [exporting]);
   const silent = compSource?.kind === 'video' && desk.silentClips.has(compSource.url);
   const current = sourceIdOf(compSource, webcam, labKind);
   // a read of another source than the one loaded now: readable, never usable
@@ -1656,6 +1662,12 @@ function ArtDirectorTab({ k, visible, surface, labRef, compSource, graphChain, o
    *  the Optimizer receive (not just its module ids), the chain is wired and
    *  the Lab opens — and the panel moves on to the Agent, the operator. */
   const use = (o: AdOut, idx: number, chain: ModuleId[]) => {
+    const l = labRef.current;
+    if (l?.exporting() === 'offline') { // the Lab would refuse the chain
+      desk.onExport(l);
+      setErr(EXPORT_TEXT);
+      return;
+    }
     const p = o.result.proposals[idx];
     const d: ArtDirection = { title: p.title, chain, why: p.why, audioIdea: p.audioIdea, music: o.result.read.music ?? null };
     setChosen({ out: o, idx, direction: d });
@@ -1725,7 +1737,7 @@ function ArtDirectorTab({ k, visible, surface, labRef, compSource, graphChain, o
       <div className="flex flex-col gap-2.5">
         {b.busy && <div ref={busyRef}><BusyLine label={b.label} elapsed={b.elapsed} /></div>}
         {note && <span className={k.amber}>{note}</span>}
-        {err && <span className={k.error}>{err}</span>}
+        {err && <span data-testid="ai-ad-error" className={k.error}>{err}</span>}
         <DirectionLine k={k} direction={direction} from={directionFrom} onClear={onClearDirection} testid="ai-ad-direction" onNext={() => onPickMode('agent')} />
         {sends ? (
           <div className="flex flex-col gap-0.5">
@@ -1825,7 +1837,7 @@ function labVideo(lab: LabHandle, src: CompSource | null): CompSource | null {
 
 /** An error line that only says a Master export blocked something: it goes
  *  once the export is over. */
-const isExportText = (e: string | null) => !!e && /Master export/.test(e);
+const isExportText = (e: string | null) => !!e && /Master export|Export running/.test(e);
 
 /* ── AGENT ───────────────────────────────────────────────────── */
 
@@ -1905,6 +1917,7 @@ function AgentTab({ k, visible, surface, labRef, compSource, onUseChain, reportE
   /** Rewires the Lab to `chain` (the Art Director's path, without its tab switch or direction) and
    *  waits for it: the order matches and the OUTPUT has a picture. False after REWIRE_WAIT_MS. */
   const rewire = async (lab: LabHandle, chain: ModuleId[], guard: () => void): Promise<boolean> => {
+    if (lab.exporting()) throw new Error('a Master export started');
     onUseChain(chain);
     const deadline = performance.now() + REWIRE_WAIT_MS;
     while (performance.now() < deadline) {
@@ -1919,7 +1932,10 @@ function AgentTab({ k, visible, surface, labRef, compSource, onUseChain, reportE
 
   const run = async () => {
     const lab = labRef.current;
-    if (!inLab || !lab || desk.exportLab === lab || !b.start('Waiting for the Lab…')) return;
+    if (!inLab || !lab || desk.exportLab === lab) return;
+    if (lab.exporting()) { desk.onExport(lab); return; }
+    if (!b.start('Waiting for the Lab…')) return;
+    const from = lab.sourceKey();
     setErr(null);
     setNote(null);
     const requestIntent = chat.begin(intent, 'Tune the Lab chain.', compSource?.url ?? lab.sourceKind(), lab);
@@ -1929,17 +1945,21 @@ function AgentTab({ k, visible, surface, labRef, compSource, onUseChain, reportE
     const choice = getStoredChoice();
     const ctrl = new AbortController();
     runCtrlRef.current = ctrl;
-    const watch = window.setInterval(() => { if (labRef.current !== lab) ctrl.abort(); }, 500);
+    const watch = window.setInterval(() => { if (labRef.current !== lab || sourceMoved(lab, from)) ctrl.abort(); }, 500);
     const post = <T,>(path: string, body: unknown) => aiPost<T>(path, body, { choice, signal: ctrl.signal });
     // a clip already found silent is not tapped again
     const video0 = labVideo(lab, compSource);
     const knownSilent = !!video0 && desk.silentClips.has(video0.url);
     // before ANY await: the click's gesture is what lets the audio start
     const clipOn = knownSilent ? null : autoClipAudio(lab);
-    const guard = () => { if (labRef.current !== lab) { ctrl.abort(); throw new Error(LAB_CHANGED); } };
+    const guard = () => {
+      if (labRef.current === lab && !sourceMoved(lab, from)) return;
+      ctrl.abort();
+      throw new Error(labRef.current !== lab ? LAB_CHANGED : SOURCE_CHANGED);
+    };
     let fileUri: string | undefined;
-    /** set once the Lab was rebuilt for the Agent: a failure after it puts the chain (and timeline) back */
-    let rewired: { from: ModuleId[]; to: ModuleId[]; pre: PlanUndo | null } | null = null;
+    /** set once the Lab was rebuilt for the Agent: a failure after it puts the chain, its panels and the timeline back */
+    let rewired: { from: ModuleId[]; to: ModuleId[]; pre: PlanUndo | null; panels: LabPanels } | null = null;
     try {
       let clipFailed = knownSilent;
       if (clipOn) {
@@ -2040,8 +2060,13 @@ function AgentTab({ k, visible, surface, labRef, compSource, onUseChain, reportE
         // the Agent wants other effects: the timeline playing now comes off first, on the record (the
         // rebuild would drop it unrecorded), then the Lab is rewired, looked at again, and asked once more
         const to = [...result.chain];
+        if (lab.exporting()) {
+          desk.onExport(lab);
+          throw new Error('Gemini answered, but a Master export started meanwhile: nothing was applied — run again after it');
+        }
+        const panels = lab.panels();
         const pre = wantCues ? lab.setCues({ cues: [], grid: null }).undo : null;
-        rewired = { from: [...chain.order], to, pre };
+        rewired = { from: [...chain.order], to, pre, panels };
         b.step(`Chain: ${chainLabel(to)} (the Agent's choice) — rebuilding the Lab…`);
         if (!(await rewire(lab, to, guard))) throw new Error(`the Lab did not finish rebuilding it within ${REWIRE_WAIT_MS / 1000} s`);
         finalChain = lab.chainState();
@@ -2101,11 +2126,13 @@ function AgentTab({ k, visible, surface, labRef, compSource, onUseChain, reportE
         }
         return;
       }
+      const panelsFrom = rewired?.panels;
       rewired = null; // the run landed: its Undo now owns the chain change
       const id = ++resultSeq;
       const at = new Date().toISOString();
       const installed = c?.installed ? lab.cues() : null;
       if (c && !c.installed && planCues.length && isExportRefusal(c.skipped)) setNote('A Master export started meanwhile: the timeline was not installed — run again after it');
+      else if (installed?.cues.length && !grid) setNote('The beat of this clip could not be read: the timeline is not synced to the music');
       chat.finish(result.plan.summary || "I checked the Lab chain.");
       setOut({
         id, result, chain: finalChain, rows: describePlan(finalChain, result.plan), applied: r.applied, skipped, lab, pushed: !!undo,
@@ -2114,7 +2141,7 @@ function AgentTab({ k, visible, surface, labRef, compSource, onUseChain, reportE
       if (undo) {
         desk.push([{
           role: 'agent', lab, undo, outId: id, label: `the Agent's run of ${clockOf(at)}`,
-          ...(chainChange ? { chainFrom: chainChange.from } : {}),
+          ...(chainChange ? { chainFrom: chainChange.from, panelsFrom } : {}),
           // the Optimizer is told the plan with the cues that really play (OptimizerTab reads lab.cues())
           run: { intent: intent.trim(), plan: result.plan, at, lab, order: [...finalChain.order] },
         }]);
@@ -2122,13 +2149,19 @@ function AgentTab({ k, visible, surface, labRef, compSource, onUseChain, reportE
     } catch (e) {
       if (fileUri && isUnusableUpload(e)) forgetUpload(fileUri);
       const changed = labRef.current !== lab;
-      const why = changed ? LAB_CHANGED : reportError(e);
+      const why = changed ? LAB_CHANGED : sourceMoved(lab, from) ? SOURCE_CHANGED : reportError(e);
       if (rewired && !changed) {
         // the chain was already changed for the Agent: put it back (and the timeline it took off)
         const back = rewired;
-        b.step(`Putting the chain back to ${chainLabel(back.from)}…`);
+        const sameLab = () => { if (labRef.current !== lab) throw new Error(LAB_CHANGED); };
         let restored = false;
-        try { restored = await rewire(lab, back.from, () => { if (labRef.current !== lab) throw new Error(LAB_CHANGED); }); } catch { restored = false; }
+        try {
+          if (lab.exporting()) b.step(`Export running: the chain goes back to ${chainLabel(back.from)} after it`);
+          while (lab.exporting()) { await wait(500); sameLab(); }
+          b.step(`Putting the chain back to ${chainLabel(back.from)}…`);
+          lab.keepPanels(back.panels);
+          restored = await rewire(lab, back.from, sameLab);
+        } catch { restored = false; }
         if (restored && back.pre) lab.revertPlan(back.pre);
         setErr(`The Agent changed the chain to ${chainLabel(back.to)}, but ${why}: ${restored
           ? `the chain is back to ${chainLabel(back.from)} — nothing else was applied`
@@ -2167,15 +2200,18 @@ function AgentTab({ k, visible, surface, labRef, compSource, onUseChain, reportE
     const chainBack = target.chainFrom && !sameOrder(order, target.chainFrom) ? target.chainFrom : null;
     // with a chain to put back, the earlier timeline returns only once its effects are there again
     const { prevCues, ...first } = u;
-    const { reverted } = lab.revertPlan(chainBack ? first : u);
-    if (!reverted && expects) {
-      desk.onExport(lab);
-      setErr('Nothing was undone — a Master export is running; undo again after it');
+    const { reverted, refused, gone = [] } = lab.revertPlan(chainBack ? first : u);
+    if (refused) {
+      if (refused === 'export') desk.onExport(lab);
+      setErr(refused === 'export' ? UNDO_EXPORT_TEXT : UNDO_LOADING_TEXT);
       return;
     }
-    setErr(null);
+    // an entry that cannot apply any more goes too: it must not block the ones below it
+    const lost = gone.filter((id) => !chainBack?.includes(id));
+    setErr(!chainBack && expects && (lost.length || !reverted) ? undoLostText(lost, reverted > 0) : null);
     // off the stack: the Optimizer now judges the run below it, if any
     desk.drop([target.id]);
+    if (chainBack && target.panelsFrom) lab.keepPanels(target.panelsFrom);
     if (!chainBack || !b.start(`Putting the chain back to ${chainLabel(chainBack)}…`)) return;
     try {
       const ok = await rewire(lab, chainBack, () => { if (labRef.current !== lab) throw new Error(LAB_CHANGED); });
@@ -2309,7 +2345,10 @@ function OptimizerTab({ k, visible, surface, labRef, compSource, reportError, di
 
   const run = async () => {
     const lab = labRef.current;
-    if (!inLab || !lab || desk.exportLab === lab || !b.start('Waiting for the Lab…')) return;
+    if (!inLab || !lab || desk.exportLab === lab) return;
+    if (lab.exporting()) { desk.onExport(lab); return; }
+    if (!b.start('Waiting for the Lab…')) return;
+    const from = lab.sourceKey();
     setErr(null);
     setNote(null);
     const requestIntent = chat.begin(intent, 'Check the Lab output.', compSource?.url ?? lab.sourceKind(), lab);
@@ -2318,7 +2357,10 @@ function OptimizerTab({ k, visible, surface, labRef, compSource, reportError, di
     const knownSilent = !!video0 && desk.silentClips.has(video0.url);
     // before ANY await: the click's gesture is what lets the audio start
     const clipOn = knownSilent ? null : autoClipAudio(lab);
-    const guard = () => { if (labRef.current !== lab) throw new Error(LAB_CHANGED); };
+    const guard = () => {
+      if (labRef.current !== lab) throw new Error(LAB_CHANGED);
+      if (sourceMoved(lab, from)) throw new Error(SOURCE_CHANGED);
+    };
     try {
       let clipFailed = knownSilent;
       if (clipOn) {
@@ -2445,15 +2487,21 @@ function OptimizerTab({ k, visible, surface, labRef, compSource, reportError, di
       return;
     }
     const done: UndoEntry[] = [];
+    const lost = new Set<ModuleId>();
+    let failed = 0;
+    let stop: string | null = null;
     for (const e of list) {
-      if (!e.lab.revertPlan(e.undo).reverted) {
-        desk.onExport(e.lab);
-        setErr('Nothing was undone — a Master export is running; undo again after it');
+      const { reverted, refused, gone = [] } = e.lab.revertPlan(e.undo);
+      if (refused) {
+        if (refused === 'export') desk.onExport(e.lab);
+        stop = refused === 'export' ? UNDO_EXPORT_TEXT : UNDO_LOADING_TEXT;
         break;
       }
-      done.push(e);
+      gone.forEach((id) => lost.add(id));
+      if (!reverted) failed++;
+      done.push(e); // one that cannot apply any more goes too: it must not block the ones below it
     }
-    if (done.length === list.length) setErr(null);
+    setErr(stop ?? (lost.size || failed ? undoLostText([...lost], failed < done.length) : null));
     desk.drop(done.map((e) => e.id));
     setFixNotes((prev) => {
       const next = { ...prev };

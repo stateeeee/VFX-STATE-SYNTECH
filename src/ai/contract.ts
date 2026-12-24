@@ -599,10 +599,22 @@ export type KeyResponse =
 
 /* ── the Lab's handle, used by the Gemini panel ─────────────── */
 
+/** The panels of a chain's effects, each as its own getSettings gives it (Lab-internal record). */
+export type LabPanels = Partial<Record<ModuleId, unknown>>;
+
 export interface LabHandle {
   /** Resolves true once the engine is built and the source has a frame. */
   whenReady(timeoutMs?: number): Promise<boolean>;
   sourceKind(): SourceKindT;
+  /** What the INPUT is: a file's URL, 'webcam', '' (none). It changes as soon as another source comes in. */
+  sourceKey(): string;
+  /** The export running now. 'offline' (frame by frame) owns the source and the chain: the Lab refuses to change
+   *  them. 'live' is a realtime take. Plans, undos and cues are refused during both. */
+  exporting(): 'offline' | 'live' | null;
+  /** The chain's panels now: what a rebuild of the chain needs to be undone exactly. */
+  panels(): LabPanels;
+  /** The effects of `panels` that are out of the chain open with them when they come back. */
+  keepPanels(panels: LabPanels): void;
   /** Frame-aligned SOURCE + OUTPUT JPEGs (long side ≤ maxSide). */
   grabPair(maxSide?: number): Promise<{ source: MediaPart | null; output: MediaPart | null }>;
   /** n SOURCE frames: webcam over ~2s, video around the playhead, image once. */
@@ -622,7 +634,7 @@ export interface LabHandle {
   applyPlan(plan: AgentPlan): { applied: number; skipped: string[]; undo: PlanUndo | null };
   /** Puts back exactly the keys a plan touched — never the operator's other
    *  edits, never chain order or enabled. Refused while a Master export runs. */
-  revertPlan(undo: PlanUndo): { reverted: number };
+  revertPlan(undo: PlanUndo): PlanRevert;
   /** Switches on the Clip audio (the source video's own soundtrack) when the
    *  source is a video and no audio is on. Resolves true when audio is now on. */
   startClipAudio(): Promise<boolean>;
@@ -641,7 +653,15 @@ export interface LabHandle {
   setCuesEnabled(on: boolean): void;
 }
 
-/** The previous state of each key a plan touched (see LabHandle.applyPlan). */
+export interface PlanRevert {
+  reverted: number;
+  /** nothing was done, try again later: an export is running, or one of the effects is still loading */
+  refused?: 'export' | 'loading';
+  /** effects of the plan that are not in the chain any more: theirs cannot be put back */
+  gone?: ModuleId[];
+}
+
+/** The previous state of each key a plan touched, and of the controls those moved (see LabHandle.applyPlan). */
 export interface PlanUndo {
   /** true for a cue timeline's undo: reverting it also removes the timeline */
   cues?: boolean;

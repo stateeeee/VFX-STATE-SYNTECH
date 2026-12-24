@@ -46,8 +46,8 @@ copia in `dist/`. Nessuna dipendenza nuova. Nessuna funzione cambia per l'utente
   produzione, salvo `GEMINI_KEY_LOCAL=1`. Nei messaggi d'errore viene coperta.
   Resta salvata **in chiaro sul computer di chi la incolla** finché non la dimentica dal pannello, come fanno quasi tutti i programmi: chi
   usa quel computer con lo stesso utente può leggerla. Su un computer condiviso va dimenticata a fine lavoro.
-- **Effetti e Lab.** Accettano messaggi solo dalla pagina dell'app; dati salvati rovinati non bloccano l'avvio; negli effetti
-  ogni file che non si apre lo dice e uscire durante un export chiede conferma. Lo stesso nel Lab: prossimo pacchetto.
+- **Effetti e Lab.** Accettano messaggi solo dalla pagina dell'app; dati salvati rovinati non bloccano l'avvio; ogni file che non si
+  apre lo dice; uscire durante un export chiede conferma.
 - **MCP remoto.** Accesso con codice, limiti per cliente su spazio, tempo e memoria (`mcp/SECURITY.md`).
 - **Filiera.** Versioni bloccate, `npm ci --ignore-scripts`, GitHub Actions fissate al commit e con il permesso minimo; la chiave della
   firma la vede un solo passaggio, in una macchina che non installa niente.
@@ -106,19 +106,21 @@ Stato: ✅ corretto e provato · ◐ corretto in parte · ⏸ aspetta l'operator
 |---|---|---|---|
 | UI-01 | A | Il misuratore audio ridisegnava tutta l'app 57 volte al secondo nel Lab | ✅ 1 volta |
 | UI-02 | M | Passando da un effetto all'altro le impostazioni dell'uno finivano nell'altro | ✅ |
-| UI-03 | M | Nel Lab il tasto Save rispondeva "Saved" ma teneva solo il tema: le regolazioni dei pannelli andavano perse | ◐ in lavorazione |
+| UI-03 | M | Nel Lab il tasto Save rispondeva "Saved" ma teneva solo il tema: le regolazioni dei pannelli andavano perse | ✅ |
 | UI-04 | M | Un errore in un punto qualsiasi lasciava lo schermo nero | ✅ schermata che spiega e riapre |
 | SIL-05 | M | Home: una foto HEIC o un video ProRes/HEVC lasciavano lo sfondo nero, con il nome del file come se fosse aperto | ✅ |
 | UI-05…10 | B | Messaggi di salvataggio falsi, tasti nella guida MCP, file trascinati nel posto sbagliato che chiudevano l'app, codice morto | ✅ (UI-09 negli effetti) |
-| LAB-01 | A | Cambiando sorgente durante un export usciva un file misto, con "fatto" | ◐ in lavorazione |
-| LAB-02 | A | Le impostazioni di un effetto si perdevano togliendolo dalla catena, anche se lo toglieva l'Agent; Annulla non le riportava | ◐ in lavorazione |
-| LAB-03 | A | Catene salvate distrutte o mai scritte, con un messaggio di successo | ◐ in lavorazione |
-| LAB-04 | M | Una risposta dell'Agent nata su un video veniva applicata a un altro | ◐ in lavorazione |
-| LAB-05 | M | Annulla restava bloccato e dava la colpa all'export | ◐ in lavorazione |
-| LAB-06 | M | Webcam o microfono staccati: nessun avviso | ◐ in lavorazione |
-| LAB-07 | M | Aprire una catena salvata cambiava l'aspetto a metà export | ◐ in lavorazione |
-| LAB-08 | M | Togliere un effetto durante l'export non era previsto | ◐ in lavorazione |
-| LAB-09…12 | B | Musica illeggibile, sorgente che non si apre, video senza durata, tracce della chiave dopo "Forget" | ◐ in lavorazione |
+| LAB-01 | A | Cambiando sorgente durante un export usciva un file misto, con "fatto" | ✅ |
+| LAB-02 | A | Le impostazioni di un effetto si perdevano togliendolo dalla catena, anche se lo toglieva l'Agent; Annulla non le riportava | ✅ |
+| LAB-03 | A | Catene salvate distrutte o mai scritte, con un messaggio di successo | ✅ |
+| LAB-04 | M | Una risposta dell'Agent nata su un video veniva applicata a un altro | ✅ |
+| LAB-05 | M | Annulla restava bloccato e dava la colpa all'export | ✅ |
+| LAB-06 | M | Webcam o microfono staccati: nessun avviso | ✅ |
+| LAB-07 | M | Aprire una catena salvata cambiava l'aspetto a metà export | ✅ |
+| LAB-08 | M | Togliere un effetto durante l'export non era previsto | ✅ |
+| LAB-09…12 | B | Musica illeggibile, sorgente che non si apre, video senza durata, tracce della chiave dopo "Forget" | ✅ |
+| SIL-08 | M | Dopo un riavvio della scheda video un effetto nel Lab chiedeva di essere ricaricato, ma il comando non c'era | ✅ dice cosa fare |
+| SIL-09 | B | Una timeline dell'Agent non agganciata alla musica non lo diceva | ✅ |
 
 ### Export (EXP)
 
@@ -128,7 +130,7 @@ Stato: ✅ corretto e provato · ◐ corretto in parte · ⏸ aspetta l'operator
 | EXP-02 | A | Fotogrammi al secondo sbagliati con i file di OBS e di alcuni telefoni | ✅ |
 | EXP-03 | A | Se la scheda video si riavvia, il resto del file è nero o fermo, con un "✓" | ✅ |
 | EXP-04 | A | Registrazioni dal vivo: l'errore si scopriva allo STOP e tutto era perso | ✅ si ferma subito e lo dice; tiene il già registrato se si blocca l'encoder, non se il disco è pieno (Chrome rifiuta tutto dopo il primo errore) |
-| EXP-05 | M | Un clic su HOME, o chiudere la finestra, uccideva l'export senza chiedere | ✅ negli effetti; nel Lab: prossimo pacchetto |
+| EXP-05 | M | Un clic su HOME, o chiudere la finestra, uccideva l'export senza chiedere | ✅ |
 | EXP-06 | M | Il computer si addormentava durante un export lungo | ✅ |
 | EXP-07 | M | Nel browser, una scheda nascosta esporta circa un fotogramma al secondo | ✅ |
 | EXP-08, 09, 12 | M | Audio: canali persi nel surround, suono che parte tardi spostato all'inizio, suono mancante senza avviso | ✅ |
@@ -147,6 +149,7 @@ Stato: ✅ corretto e provato · ◐ corretto in parte · ⏸ aspetta l'operator
 | FXB-01, 03…06 | A/M | Quadtree e Time Machine: gli stessi difetti di preset e sessioni | ✅ |
 | FXB-02 | A | Blob Reveal: spento l'audio, il microfono restava acceso | ✅ |
 | FXA-05 | M | Bokeh: l'effetto LIQUID non faceva niente | ✅ |
+| FXA-31 | A | Bokeh e Blob Reveal: una foto o un video aperti mentre il rilevatore della persona si avviava facevano chiudere tutta la pagina (Bokeh nel Lab: una volta su due) | ✅ |
 | SIL-01, 04 | M | Analog: un video HEVC suonava su un quadro nero; Blob Reveal: microfono negato ma scritto "ACTIVE" | ✅ |
 | SIL-06 | B | Con lo spazio del browser pieno: "PRESET SAVED" anche se non era salvato (Quadtree, Time Machine), o nessun messaggio (Analog, Blob Tracker) | ✅ |
 | BT-22 | M | Blob Tracker: svuotando il nome di un preset per riscriverlo, il preset veniva cancellato | ✅ si cancella solo dal menu del tasto destro |
@@ -165,6 +168,7 @@ Stato: ✅ corretto e provato · ◐ corretto in parte · ⏸ aspetta l'operator
 | MCP-04, 05 | A | File piccoli costruiti apposta riempivano la memoria del server | ✅ |
 | MCP-06…16 | M | Un cliente poteva rallentare o bloccare gli altri; codici revocati ancora validi per i file; accesso chiuso a tutti da sei indirizzi; installazioni locali senza correzioni | ✅ |
 | MCP-17…25 | B | Revoche perse, filigrana mancante in due strumenti, crediti non restituiti, versioni non bloccate | ✅ |
+| SIL-11 | B | Con il disco pieno al primo avvio dopo l'aggiornamento, i preset salvati sparivano dall'elenco | ✅ si riprova all'avvio dopo |
 
 ## 5. Protezione anti-clonazione
 
@@ -203,6 +207,7 @@ Regole per chi aggiunge codice:
 - Testo che arriva da fuori (nomi di file, preset, risposte dell'AI, messaggi) mai in `innerHTML`: `textContent`.
 - Ogni nuova rotta `/api` passa dai controlli già in `server.ts`; niente codice del server, prompt o chiavi in `dist/`.
 - Un file che non si apre, un permesso negato o un export fallito lo dicono sempre a chi usa l'app.
+- Rilevatore della persona (MediaPipe): nessun fotogramma prima che `initialize()` sia finito, e un solo avvio alla volta (FXA-31).
 - Una libreria o una Action nuova: versione bloccata, licenza compatibile con un'app chiusa in vendita, voce in `THIRD_PARTY_NOTICES.txt`
   (`node tools/build/notices.mjs`).
 

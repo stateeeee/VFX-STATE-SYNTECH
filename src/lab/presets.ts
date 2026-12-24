@@ -14,6 +14,8 @@ import type { ModuleId } from '../types';
 import { MODULE_IDS } from '../ai/contract';
 
 export const PRESETS_KEY = 'syntech.chainPresets';
+/** a list that could not be read (whole or in part), put aside as it was before the first write over it */
+export const PRESETS_DAMAGED_KEY = 'syntech.chainPresets.damaged';
 
 export interface ChainPresetV2 {
   v: 2;
@@ -45,15 +47,33 @@ export function presetChain(p: StoredPreset): ModuleId[] {
   return order.filter((id) => enabled.includes(id)).filter(isModule);
 }
 
-export function readPresets(): StoredPreset[] {
+const parsePresets = (raw: string): { list: StoredPreset[]; whole: boolean } => {
   try {
-    const raw = JSON.parse(localStorage.getItem(PRESETS_KEY) ?? '[]');
-    return Array.isArray(raw) ? raw.filter((p) => p && typeof p.name === 'string') : [];
+    const all: unknown = JSON.parse(raw);
+    if (!Array.isArray(all)) return { list: [], whole: false };
+    const list = all.filter((p) => p && typeof p.name === 'string');
+    return { list, whole: list.length === all.length };
   } catch {
-    return [];
+    return { list: [], whole: false };
   }
+};
+
+export function readPresets(): StoredPreset[] {
+  try { return parsePresets(localStorage.getItem(PRESETS_KEY) ?? '[]').list; } catch { return []; }
 }
 
-export function writePresets(list: StoredPreset[]): void {
-  try { localStorage.setItem(PRESETS_KEY, JSON.stringify(list)); } catch { /* private mode / quota */ }
+/** false = nothing was written (the storage is full or blocked): what was saved before is still there */
+export function writePresets(list: StoredPreset[]): boolean {
+  try {
+    const old = localStorage.getItem(PRESETS_KEY);
+    if (old !== null && !parsePresets(old).whole) {
+      localStorage.setItem(PRESETS_DAMAGED_KEY, old);
+      if (localStorage.getItem(PRESETS_DAMAGED_KEY) !== old) return false;
+    }
+    const next = JSON.stringify(list);
+    localStorage.setItem(PRESETS_KEY, next);
+    return localStorage.getItem(PRESETS_KEY) === next;
+  } catch {
+    return false;
+  }
 }

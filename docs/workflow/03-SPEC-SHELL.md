@@ -137,9 +137,10 @@ effect side.
   element, and the effects get `AudioEngine.getOutputStream()` through every
   node's `SynLab.setAudioStream()` (their own analysers, never to the
   speakers). The sidebar meter reads `AudioEngine.meterTap()` as before.
-- **Saved settings**: a node coming up gets `applySettings` of its saved
-  standalone settings (`syntech.effectSettings.<id>`) unless a preset is
-  being loaded. QUADTREE / TIME MACHINE restore a standalone session video
+- **Saved settings**: a node opens with the preset's settings; else with its
+  own panel as it was when it last left the chain in this session, unless the
+  standalone effect was saved after that; else with
+  `syntech.effectSettings.<id>`. QUADTREE / TIME MACHINE restore a standalone session video
   ~600 ms after load: if a node reports `state().external === false` within
   4 s of its link, it is re-fed the Lab stream once; a source the operator
   picks inside the effect later is respected.
@@ -147,6 +148,14 @@ effect side.
   { <id>: SynLab.getSettings() }, savedAt }` — the exact standalone save
   format per node. Old v1 presets (SynEngine params) load their chain order
   only and say "old preset: chain loaded — effect settings not restored".
+  Saving under a name already used asks REPLACE / CANCEL in the pane. A failed
+  write says "Not saved" and keeps the name. A damaged list is copied to
+  `syntech.chainPresets.damaged` before the first write.
+- **An offline export owns the source and the chain** (2026-12-24): any change,
+  from the Lab, Home, Projects or the Gemini panel, is refused with "Export
+  running: stop it first" and the shell is put back. STOP always answers; a
+  node whose page closes or reloads ends the export with its name. The sliders
+  inside the node panels stay usable. Realtime takes refuse nothing.
 - **Master export** (`src/lab/record.ts`): realtime — rewind, play once to
   the end, record the OUTPUT through a fixed-size canvas plus the Lab audio
   (a dropped Clip is re-tapped first). 1920 px wide when the chain output is
@@ -246,8 +255,9 @@ mockup rounds (screenshots before any code). Supersedes the §3.1 layout.
   bridge (§5). A brief "Saved" flash on the nav button confirms it. No video
   export here — exporting stays inside each effect's own UI, and chain export
   belongs to the Lab's Master MP4 (later phase).
-- **Save, elsewhere** = current behavior (session snapshot) plus, when the
-  Lab is armed, saving the chain preset flow already in ChainLab.
+- **Save, with the Lab on screen** = opens SAVE VFX CHAIN TO PROJECTS with
+  the name field focused, and writes nothing by itself (2026-12-24).
+- **Save, on Home** = the session snapshot.
 - **Projects** lists saved chain presets (existing behavior; keep).
 
 ## 5. Shell ⇄ effect bridge (permitted edit #1 to effect HTMLs)
@@ -564,6 +574,8 @@ writes back (reads, proposals, summaries, findings) is in Italian.
   It opens the picker (§9.14). The three role buttons are gone: roles are
   picked only in the left rail. The header icon is the original full-colour
   Gemini logo (`GeminiMark`, `public/assets/gemini.png`, operator 2026-12-07).
+- **Forget key** also removes `syntech.geminiFiles` and says that clips
+  already sent expire at Google within 48 hours.
 - A role call that comes back `invalid_key` or `no_key` (key revoked
   mid-session) drops the panel back to STANDBY and locks the rail again.
 
@@ -934,6 +946,10 @@ the music through its own reactive controls, which are ordinary parameters.
   (orchestrator decision 2026-11-19: "one Undo" means back to before the
   run). The undo stack and the Lab always agree: every Agent run on a video
   replaces the timeline (with its cues, or with none).
+- **A run belongs to the source it started on**: another source stops it. Undo
+  restores the chain with its panels; an entry whose effect has left the chain
+  is dropped with a message. A timeline installed without a beat grid says that
+  it is not synced to the music (2026-12-24).
 - **Lane** (`cue-lane`) above the scrub track: one block per stretch between
   cues (same labels merged; high energy amber), faint bar lines, a diamond
   per cue (`cue-mark-<i>`) with a tooltip of its changes in the panel's own

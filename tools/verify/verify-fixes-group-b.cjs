@@ -1,6 +1,7 @@
 /*
  * Regression test of the audited fixes in BLOB REVEAL, PAINTING, POINTCLOUD, INVISIBLE (FXB-02/07/09/10/12/13/14/15/17/19)
- * and of the shared notice (R10 / FXB-20, shared/syn-extras.js). Needs the dev server and ffmpeg. About one minute.
+ * and of the shared notice (R10 / FXB-20, shared/syn-extras.js), and of the start of the subject detector in BOKEH and
+ * BLOB REVEAL (FXA-31, ONLY=detector). Needs the dev server and ffmpeg. About one minute.
  * Run: BASE=http://localhost:3000 NODE_PATH=/opt/node22/lib/node_modules node tools/verify/verify-fixes-group-b.cjs
  * OVERRIDE=<dir with <effect>.html and / or syn-extras.js> tests those files instead (to see the old code fail).
  */
@@ -326,12 +327,45 @@ async function shared(browser) {
   await ctx.close();
 }
 
+/* FXA-31: no frame may reach MediaPipe while it starts (it ran a graph that was not loaded, and the page crashed).
+   The detector's files are held back, so that the start is always slower than the first frames. */
+async function detector(browser) {
+  for (const [id, model] of [['bokeh', false], ['blob_reveal', true]]) {
+    const errors = [];
+    const { ctx, page } = await newPage(browser, errors);
+    let crashed = false;
+    page.on('crash', () => { crashed = true; });
+    await page.route(/selfie_segmentation\/.*\.(tflite|binarypb|data)$/, async (r) => { await sleep(2500); await r.continue().catch(() => {}); });
+    await page.addInitScript(() => {
+      const st = window.__seg = { starting: 0, starts: 0, early: 0, sends: 0, results: 0 };
+      let real;
+      Object.defineProperty(window, 'SelfieSegmentation', { configurable: true, get: () => real, set: (C) => {
+        real = class extends C {
+          initialize() { st.starts++; st.starting++; const p = super.initialize(); const end = () => { st.starting--; }; p.then(end, end); return p; }
+          send(x) { st.sends++; if (st.starting) st.early++; return super.send(x); }
+          onResults(fn) { return super.onResults((r) => { st.results++; return fn(r); }); }
+        };
+      } });
+    });
+    try {
+      await page.goto(`${BASE}/effects/${id}/index.html`, { waitUntil: 'domcontentloaded' });
+      if (model) await page.evaluate(() => document.getElementById('btn-model').click()); // what saved settings do at the start
+      await drop(page, 'a', id === 'bokeh' ? '#canvas-area' : undefined);
+      await page.waitForFunction(() => window.__seg.results > 2, null, { timeout: 60000 });
+    } catch (e) { errors.push(String(e.message).split('\n')[0]); }
+    const st = crashed ? 'the page crashed' : await page.evaluate(() => window.__seg).catch((e) => e.message);
+    check(`FXA-31 ${id}: no frame reaches the detector while it starts${model ? ' (MODEL clicked meanwhile)' : ''}`, !crashed && st.starts > 0 && st.early === 0, st);
+    check(`FXA-31 ${id}: the subject is found once it has started`, !crashed && st.results > 2 && !errors.length, [st, errors]);
+    await ctx.close();
+  }
+}
+
 (async () => {
   const browser = await chromium.launch({ args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-  const only = (process.env.ONLY || 'blob_reveal,pointcloud,painting,invisible,shared').split(',');
+  const only = (process.env.ONLY || 'blob_reveal,pointcloud,painting,invisible,shared,detector').split(',');
   try {
     for (const id of only) {
-      try { if (id === 'shared') await shared(browser); else await effect(browser, id); }
+      try { if (id === 'shared') await shared(browser); else if (id === 'detector') await detector(browser); else await effect(browser, id); }
       catch (e) { check(`[${id}] the test ran to the end`, false, String(e.message).split('\n')[0]); }
     }
   } finally {

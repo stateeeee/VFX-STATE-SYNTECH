@@ -1,6 +1,7 @@
 /* Presets: one file per owner, lazy migration of the old shared file, guest cap. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -38,6 +39,17 @@ test('the old shared presets.json is split once and kept as .bak', async () => {
   assert.equal(fs.existsSync(path.join(dir, 'presets.json.bak')), true);
   await ps.save('alice', 'New', chain);
   assert.equal((await new PresetStore(dir).list('alice')).length, 3);
+});
+
+test('an owner\'s file that cannot be read keeps the old presets.json for the next start (SIL-11)', async () => {
+  const dir = path.join(tmp, 'b2');
+  const blocked = path.join(dir, 'presets', `${crypto.createHash('sha256').update('alice').digest('hex').slice(0, 32)}.json`);
+  fs.mkdirSync(blocked, { recursive: true }); // a folder where the file should be: neither readable nor writable as one
+  fs.writeFileSync(path.join(dir, 'presets.json'), JSON.stringify({ version: 1, owners: { alice: { Old: { chain: [{ effect: 'bokeh' }], updated: new Date(2026, 0, 1).toISOString() } } } }));
+  await new PresetStore(dir).list('bob');
+  assert.equal(fs.existsSync(path.join(dir, 'presets.json')), true);
+  fs.rmdirSync(blocked);
+  assert.deepEqual((await new PresetStore(dir).list('alice')).map((x) => x.name), ['Old']);
 });
 
 test('caps: 200 per owner, 20 per guest; replacing at the cap is allowed', async () => {
