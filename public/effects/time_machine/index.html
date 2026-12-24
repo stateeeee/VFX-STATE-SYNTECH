@@ -1672,6 +1672,14 @@ let currentURL=null;
 let activeImage=null;
 let webcamStream=null;
 let cameraStream=null;
+/* SYNTECH-FIX (2026-12-23, FXB-05): the file SAVE SESSION stores; set by loadVideoFile, so browse, drop and restore all count */
+let _sessionFile=null;
+/* SYNTECH-FIX (2026-12-23, FXB-08/FXB-11): one counter per source pick, so a late webcam / image never replaces a newer source */
+let _srcReq=0, _camPending=0;
+/* SYNTECH-FIX (2026-12-23, FXB-08/FXB-11): source errors go to #bb-warn; the shared notice (syn-extras.js) shows it on the frame */
+function _srcError(msg){
+  const w=document.getElementById('bb-warn'); if(w)w.textContent=msg;
+}
 /* SYNTECH-FIX: set when play() of a file was refused with audio and fell back to muted (see loadedmetadata) */
 let _autoMuted=false;
 function _unmuteOnGesture(){ if(_autoMuted&&STATE.srcMode==='video'&&!video.srcObject){ video.muted=false; } _autoMuted=false; }
@@ -1680,7 +1688,21 @@ function _unmuteOnGesture(){ if(_autoMuted&&STATE.srcMode==='video'&&!video.srcO
 video.addEventListener('playing',()=>{STATE.isPlaying=true;document.getElementById('play-overlay').classList.remove('show');updatePlayUI();});
 video.addEventListener('pause',()=>{STATE.isPlaying=false;updatePlayUI();});
 video.addEventListener('ended',()=>{if(!STATE.isLooping)STATE.isPlaying=false;updatePlayUI();});
+/* SYNTECH-FIX (2026-12-23, FXB-12): a video that cannot be decoded left a hidden drop screen over a black picture:
+   back to "no source", with the reason (R4) */
+function _videoBroken(){return STATE.srcMode==='video'&&!video.srcObject&&!!currentURL&&video.getAttribute('src')===currentURL;}
+function _videoFailed(){
+  stopVideoPlayback(); _sessionFile=null;
+  STATE.hasVideo=false; STATE.srcMode='none';
+  setPillLive(false);
+  document.getElementById('drop-overlay').style.display='flex';
+  document.getElementById('play-overlay').classList.remove('show');
+  document.getElementById('info-res').textContent='--';
+  setSourceUI('','--'); clearFeedback(); updatePlayUI();
+  _srcError('! Cannot open this video. Use an MP4 (H.264) or WebM file.');
+}
 video.addEventListener('loadedmetadata',()=>{
+  if(_videoBroken()&&!video.videoWidth){_videoFailed();return;} /* SYNTECH-FIX (2026-12-23, FXB-12): sound only = codec not supported */
   document.getElementById('info-res').textContent=video.videoWidth+'x'+video.videoHeight;
   setPillLive(true);
   /* SYNTECH-FIX: a loaded FILE plays with its audio. Only if the browser refuses audible autoplay (NotAllowedError) it
@@ -1694,7 +1716,7 @@ video.addEventListener('loadedmetadata',()=>{
   });
   updatePlayUI();
 });
-video.addEventListener('error',()=>{document.getElementById('bb-warn').textContent='! VIDEO ERROR';});
+video.addEventListener('error',()=>{if(_videoBroken())_videoFailed();else document.getElementById('bb-warn').textContent='! VIDEO ERROR';}); /* SYNTECH-FIX (2026-12-23, FXB-12) */
 
 /* ── Source-mode helpers (video file / immagine / webcam / camera) ── */
 const mirrorCanvas=document.createElement('canvas');
@@ -1747,6 +1769,7 @@ function stopVideoPlayback(){
 
 function loadVideoFile(file){
   if(!file)return;
+  _srcReq++; _sessionFile=file; _srcError(''); /* SYNTECH-FIX (2026-12-23, FXB-05): remember the loaded video for SAVE SESSION */
   stopWebcamStream();stopCameraStream();activeImage=null;
   if(currentURL)URL.revokeObjectURL(currentURL);
   video.srcObject=null;
@@ -1762,10 +1785,15 @@ function loadVideoFile(file){
 
 function loadImageFile(file){
   if(!file)return;
-  stopWebcamStream();stopCameraStream();stopVideoPlayback();
+  /* SYNTECH-FIX (2026-12-23, FXB-11): the current source was torn down before the decode, and a late image beat a newer pick */
+  const req=++_srcReq, obj0=video.srcObject;
+  _srcError('');
   const url=URL.createObjectURL(file);
   const img=new Image();
   img.onload=()=>{
+    if(req!==_srcReq||(STATE.srcMode==='lab'&&video.srcObject!==obj0)){URL.revokeObjectURL(url);return;} /* SYNTECH-FIX (2026-12-23, FXB-11): a newer source was picked while decoding */
+    stopWebcamStream();stopCameraStream();stopVideoPlayback();
+    img._synFile=file; /* SYNTECH-FIX (2026-12-23, FXB-11): the photo export reads the file of the image on screen, not of a failed pick */
     activeImage=img; STATE.hasVideo=true; STATE.srcMode='image';
     document.getElementById('info-res').textContent=img.width+'x'+img.height;
     document.getElementById('drop-overlay').style.display='none';
@@ -1774,23 +1802,38 @@ function loadImageFile(file){
     setPillLive(true);
     clearFeedback();
   };
-  img.onerror=()=>{document.getElementById('bb-warn').textContent='! IMAGE ERROR';};
+  img.onerror=()=>{URL.revokeObjectURL(url);if(req===_srcReq)_srcError('! Cannot open this image');}; /* SYNTECH-FIX (2026-12-23, FXB-11): keep the current source and say why */
   img.src=url;
 }
 
+/* SYNTECH-FIX (2026-12-23, FXB-08): WEBCAM OFF, shared with the camera-unplugged path */
+function _webcamOff(){
+  stopWebcamStream();
+  video.srcObject=null;
+  STATE.hasVideo=false; STATE.srcMode='none';
+  setPillLive(false);
+  document.getElementById('drop-overlay').style.display='flex';
+  setSourceUI('','--');
+}
 function loadWebcam(){
   if(STATE.srcMode==='webcam'){
-    stopWebcamStream();
-    video.srcObject=null;
-    STATE.hasVideo=false; STATE.srcMode='none';
-    setPillLive(false);
-    document.getElementById('drop-overlay').style.display='flex';
-    setSourceUI('','--');
+    _srcReq++; _webcamOff();
     return;
   }
+  /* SYNTECH-FIX (2026-12-23, FXB-08): a second press while the prompt is open opened a second stream; a late stream replaced a newer source */
+  if(_camPending&&_camPending===_srcReq)return;
+  const req=++_srcReq, obj0=video.srcObject; _camPending=req;
+  _srcError('');
   navigator.mediaDevices.getUserMedia({video:{width:1280,height:720},audio:false}).then(stream=>{
+    if(_camPending===req)_camPending=0;
+    if(req!==_srcReq||(STATE.srcMode==='lab'&&video.srcObject!==obj0)){stream.getTracks().forEach(t=>t.stop());return;}
+    stopWebcamStream();
     stopCameraStream();stopVideoPlayback();activeImage=null;
     webcamStream=stream;
+    stream.getVideoTracks().forEach(t=>t.addEventListener('ended',()=>{ /* SYNTECH-FIX (2026-12-23, FXB-08): camera unplugged = WEBCAM OFF, with a message */
+      if(webcamStream!==stream||STATE.srcMode!=='webcam')return;
+      _webcamOff(); _srcError('! Webcam disconnected');
+    }));
     video.srcObject=stream; video.muted=true; _autoMuted=false; /* SYNTECH-FIX */
     STATE.hasVideo=true; STATE.srcMode='webcam';
     document.getElementById('drop-overlay').style.display='none';
@@ -1798,11 +1841,14 @@ function loadWebcam(){
     document.getElementById('bb-warn').textContent='';
     clearFeedback();
   }).catch(err=>{
-    document.getElementById('bb-warn').textContent='! Webcam: '+err.message;
+    if(_camPending===req)_camPending=0;
+    if(req!==_srcReq)return;
+    _srcError('! Webcam: '+err.message); /* SYNTECH-FIX (2026-12-23, FXB-08): a denied or missing camera was reported in the hidden bar only */
   });
 }
 
 async function loadCamera(){
+  const req=++_srcReq; /* SYNTECH-FIX (2026-12-23, FXB-08): a camera pick also supersedes a pending webcam / image, and a source picked while the camera starts wins over it */
   if(STATE.srcMode==='camera'){
     stopCameraStream();
     video.srcObject=null;
@@ -1815,6 +1861,7 @@ async function loadCamera(){
   try{
     const probe=await navigator.mediaDevices.getUserMedia({video:true,audio:false});
     probe.getTracks().forEach(t=>t.stop());
+    if(req!==_srcReq)return;
     const devices=await navigator.mediaDevices.enumerateDevices();
     const cams=devices.filter(d=>d.kind==='videoinput');
     const builtinRe=/facetime|built.?in|integrated|internal|isight|front\s*camera|laptop|notebook|pc\s*camera/i;
@@ -1822,6 +1869,7 @@ async function loadCamera(){
     const target=external||cams[cams.length-1];
     if(!target){document.getElementById('bb-warn').textContent='! No camera found';return;}
     const stream=await navigator.mediaDevices.getUserMedia({video:{deviceId:{exact:target.deviceId},width:{ideal:1920},height:{ideal:1080}},audio:false});
+    if(req!==_srcReq){stream.getTracks().forEach(t=>t.stop());return;}
     stopWebcamStream();stopVideoPlayback();activeImage=null;
     cameraStream=stream;
     video.srcObject=stream; video.muted=true;
@@ -1831,7 +1879,8 @@ async function loadCamera(){
     document.getElementById('bb-warn').textContent='';
     clearFeedback();
   }catch(err){
-    document.getElementById('bb-warn').textContent='! Camera: '+err.message;
+    if(req!==_srcReq)return;
+    _srcError('! Camera: '+err.message);
   }
 }
 
@@ -2311,7 +2360,10 @@ function stopRec(){
    KEYBOARD
    ========================================= */
 document.addEventListener('keydown',e=>{
-  if(e.target.tagName==='INPUT')return;
+  /* SYNTECH-FIX (2026-12-23, FXB-14): Ctrl/Cmd/Alt combos (Ctrl+R, Ctrl+S) and typing fields triggered shortcuts */
+  if(e.ctrlKey||e.metaKey||e.altKey)return;
+  const t=e.target;
+  if(t.isContentEditable||t.tagName==='TEXTAREA'||t.tagName==='SELECT'||(t.tagName==='INPUT'&&!/^(range|checkbox|radio|button|submit|reset|color|file)$/.test(t.type)))return;
   switch(e.code){
     case 'Space': e.preventDefault(); togglePlay(); break;
     case 'KeyF':  goFullscreen(); break;
@@ -2392,17 +2444,17 @@ const LS_KEY = 'tm_presets_v1';
 const LS_SES = 'tm_session_v1';
 
 // ── Toast minimale su #bb-warn ────────────────────────────
-function toast(msg){
+function toast(msg){ /* SYNTECH-FIX (2026-12-23, SIL-06): a save that failed stays long enough to be read */
   const el=document.getElementById('bb-warn');
   if(!el)return;
   el.textContent=msg;
   clearTimeout(toast._t);
-  toast._t=setTimeout(()=>{el.textContent='';},2500);
+  toast._t=setTimeout(()=>{el.textContent='';},/^Not saved|not stored|without the video/.test(msg)?6000:2500);
 }
 
 // ── IndexedDB per video blob ──────────────────────────────
 function _idb(){return new Promise((ok,err)=>{const r=indexedDB.open('TMv1',1);r.onupgradeneeded=e=>e.target.result.createObjectStore('store');r.onsuccess=e=>ok(e.target.result);r.onerror=err;});}
-async function idbSet(k,v){const db=await _idb();return new Promise((ok,er)=>{const t=db.transaction('store','readwrite');t.objectStore('store').put(v,k);t.oncomplete=ok;t.onerror=er;});}
+async function idbSet(k,v){const db=await _idb();return new Promise((ok,er)=>{const t=db.transaction('store','readwrite');t.objectStore('store').put(v,k);t.oncomplete=ok;t.onerror=er;t.onabort=er;});} /* SYNTECH-FIX (2026-12-23, SIL-06): a full disk aborts the transaction: the promise never settled */
 async function idbGet(k){const db=await _idb();return new Promise((ok,er)=>{const t=db.transaction('store','readonly');const r=t.objectStore('store').get(k);r.onsuccess=()=>ok(r.result);r.onerror=er;});}
 
 // ── Capture stato completo ────────────────────────────────
@@ -2431,7 +2483,7 @@ function capture(){
 function applyState(s){
   if(!s)return;
   // Knobs
-  if(s.knobs)Object.entries(s.knobs).forEach(([id,val])=>syncKnob(id,val));
+  if(s.knobs)Object.entries(s.knobs).forEach(([id,val])=>{if(Number.isFinite(val))syncKnob(id,val);}); /* SYNTECH-FIX (2026-12-23, FXB-18): a damaged number is skipped */
   // Sliders
   if(s.sl)Object.entries(s.sl).forEach(([id,v])=>{
     const el=document.getElementById(id);
@@ -2447,12 +2499,16 @@ function applyState(s){
   if(s.map!==undefined)setMapMode(s.map);
   if(s.res!==undefined)setCacheRes(s.res);
   // XY pad
-  if(s.xy){PAD.targetX=s.xy[0];PAD.targetY=s.xy[1];PAD.animating=true;}
+  /* SYNTECH-FIX (2026-12-23, FXB-01): the pad is placed silently; animating it rewrote the two axis knobs just restored */
+  if(s.xy&&Number.isFinite(s.xy[0])&&Number.isFinite(s.xy[1])){PAD.x=PAD.targetX=s.xy[0];PAD.y=PAD.targetY=s.xy[1];PAD.animating=false;updatePadCursor();}
 }
 
 // ── Storage helpers ───────────────────────────────────────
-function getAll(){try{return JSON.parse(localStorage.getItem(LS_KEY)||'[]');}catch(e){return[];}}
-function setAll(arr){try{localStorage.setItem(LS_KEY,JSON.stringify(arr));}catch(e){}} /* SYNTECH-FIX: storage may be blocked */
+/* SYNTECH-FIX (2026-12-23, FXB-18): "{}" or "[null]" in storage threw in render() at start-up */
+function getAll(){try{const a=JSON.parse(localStorage.getItem(LS_KEY)||'[]');return Array.isArray(a)?a.filter(p=>p&&typeof p==='object'&&!Array.isArray(p)):[];}catch(e){return[];}}
+/* SYNTECH-FIX (2026-12-23, SIL-06): a full or blocked storage still said SAVED */
+const NOT_SAVED="Not saved: the browser's storage is full or blocked";
+function setAll(arr){try{localStorage.setItem(LS_KEY,JSON.stringify(arr));return true;}catch(e){return false;}}
 
 function fmtDate(ts){
   const d=new Date(ts);
@@ -2515,14 +2571,13 @@ function enterEditMode(row,p,nm){
   row.style.borderColor='var(--amber)';row.style.color='var(--t4)';
   nm.replaceWith(inp);inp.focus();inp.select();
   let _done=false;
-  const saveRename=()=>{if(_done)return;_done=true;const nv=inp.value.trim()||cur;const all=getAll();const idx=all.findIndex(x=>x.id===p.id);if(idx>=0){all[idx].name=nv;setAll(all);}render();};
-  const deletePreset=()=>{if(_done)return;_done=true;setAll(getAll().filter(x=>x.id!==p.id));render();toast('✕ DELETED');};
+  const saveRename=()=>{if(_done)return;_done=true;const nv=inp.value.trim()||cur;const all=getAll();const idx=all.findIndex(x=>x.id===p.id);if(idx>=0){all[idx].name=nv;if(!setAll(all))toast(NOT_SAVED);}render();};
   const cancelRename=()=>{if(_done)return;_done=true;render();};
   inp.addEventListener('blur',saveRename);
   inp.addEventListener('keydown',e=>{
     if(e.key==='Enter'){e.preventDefault();saveRename();}
     else if(e.key==='Escape'){e.preventDefault();cancelRename();}
-    else if(e.key==='Delete'||( e.key==='Backspace'&&inp.value==='')){e.preventDefault();e.stopPropagation();deletePreset();}
+    /* SYNTECH-FIX (2026-12-23, FXB-04): Delete / Backspace while typing deleted the whole preset; delete stays in the right-click menu */
   });
 }
 
@@ -2539,21 +2594,23 @@ document.addEventListener('click',hideCtx);
 document.addEventListener('keydown',e=>{if(e.key==='Escape')hideCtx();});
 
 document.getElementById('pctx-rename').addEventListener('click',()=>{
-  if(!_ctxId)return;
-  const all=getAll();const p=all.find(x=>x.id===_ctxId);if(!p)return;
-  const row=document.querySelector(`.preset-item[data-id="${_ctxId}"]`);if(!row)return;
+  const id=_ctxId; /* SYNTECH-FIX (2026-12-23, FXB-03): this click reaches document > hideCtx(), which nulls _ctxId before the name is saved */
+  if(!id)return;
+  const p=getAll().find(x=>x.id===id);if(!p)return;
+  const row=document.querySelector(`.preset-item[data-id="${id}"]`);if(!row)return;
   const nm=row.querySelector('span');const cur=nm.textContent;
   const inp=document.createElement('input');inp.value=cur;
   inp.style.cssText='flex:1;background:transparent;border:none;border-bottom:1px solid var(--border-hi);color:var(--t4);font-family:var(--mono);font-size:7.5px;letter-spacing:.8px;outline:none;width:100%;';
   nm.replaceWith(inp);inp.focus();inp.select();
-  const confirm=()=>{const nv=inp.value.trim()||cur;const idx=all.findIndex(x=>x.id===_ctxId);if(idx>=0){all[idx].name=nv;setAll(all);}render();};
+  let _done=false; /* SYNTECH-FIX (2026-12-23, FXB-03): removing the focused input fires blur again */
+  const confirm=()=>{if(_done)return;_done=true;const nv=inp.value.trim()||cur;const all=getAll();const idx=all.findIndex(x=>x.id===id);if(idx>=0){all[idx].name=nv;if(!setAll(all))toast(NOT_SAVED);}render();};
   inp.addEventListener('blur',confirm);
   inp.addEventListener('keydown',e=>{if(e.key==='Enter')inp.blur();if(e.key==='Escape'){inp.value=cur;inp.blur();}});
 });
 
 document.getElementById('pctx-delete').addEventListener('click',()=>{
   if(!_ctxId)return;
-  setAll(getAll().filter(p=>p.id!==_ctxId));render();toast('✕ DELETED');
+  const ok=setAll(getAll().filter(p=>p.id!==_ctxId));render();toast(ok?'✕ DELETED':NOT_SAVED);
 });
 
 // ── Salva Preset ──────────────────────────────────────────
@@ -2562,32 +2619,33 @@ document.getElementById('btn-save-preset').addEventListener('click',()=>{
   const name='Preset '+fmtDate(ts);
   const all=getAll();
   all.unshift({id:'p_'+ts,name,savedAt:ts,state:capture()});
-  setAll(all);render();toast('✓ PRESET SAVED');
+  const ok=setAll(all);render();toast(ok?'✓ PRESET SAVED':NOT_SAVED);
 });
 
 // ── Salva Session (knob+video) ────────────────────────────
-let _sessionFile=null;
-document.getElementById('file-input').addEventListener('change',e=>{
-  if(e.target.files[0])_sessionFile=e.target.files[0];
-},{capture:true});
-
 document.getElementById('btn-save-session').addEventListener('click',async()=>{
   const ses={savedAt:Date.now(),state:capture(),vt:0,vName:null,hasBlob:false};
-  if(STATE.hasVideo&&video.currentTime)ses.vt=video.currentTime;
-  if(_sessionFile){ses.vName=_sessionFile.name;try{await idbSet('tm_ses_blob',_sessionFile);ses.hasBlob=true;}catch(e){}}
-  try{localStorage.setItem(LS_SES,JSON.stringify(ses));}catch(e){} /* SYNTECH-FIX */
-  toast('✓ SESSION SAVED'+(ses.hasBlob?' + VIDEO':''));
+  let noVideo=false; /* SYNTECH-FIX (2026-12-23, SIL-06): a video that could not be stored was only left out of the toast */
+  const isVid=STATE.hasVideo&&STATE.srcMode==='video'; /* SYNTECH-FIX (2026-12-23, FXB-05): an image / webcam session stored the previous video */
+  if(isVid&&video.currentTime)ses.vt=video.currentTime;
+  if(isVid&&_sessionFile){ses.vName=_sessionFile.name;try{await idbSet('tm_ses_blob',_sessionFile);ses.hasBlob=true;}catch(e){noVideo=true;}}
+  let saved=true;
+  try{localStorage.setItem(LS_SES,JSON.stringify(ses));}catch(e){saved=false;} /* SYNTECH-FIX (2026-12-23, SIL-06): storage may be full or blocked */
+  toast(!saved?NOT_SAVED:noVideo?"Session saved without the video: the browser's storage is full or blocked":'✓ SESSION SAVED'+(ses.hasBlob?' + VIDEO':''));
 });
 
 // ── Ripristina Session ────────────────────────────────────
 async function tryRestore(){
+  /* SYNTECH-FIX (2026-12-23, FXB-06): in a Lab node the saved session overwrote the knobs the Lab had set */
+  if(/[?&]synlayout=panel/.test(location.search))return;
   try{
     const raw=localStorage.getItem(LS_SES);if(!raw)return;
     const ses=JSON.parse(raw);if(!ses)return;
-    applyState(ses.state);
+    /* SYNTECH-FIX (2026-12-23, FXB-06): newer settings replayed by the shell win over the session's control values */
+    if(!(window.__synShellSavedAt>(+ses.savedAt||0)))applyState(ses.state);
     if(ses.hasBlob&&ses.vName){
       const file=await idbGet('tm_ses_blob');
-      if(file){
+      if(file&&!_srcReq){ /* SYNTECH-FIX (2026-12-23, FXB-05): a source picked before the restore finished wins */
         loadVideoFile(file);
         if(ses.vt>0)video.addEventListener('loadeddata',()=>{video.currentTime=ses.vt;},{once:true});
         toast('▶ SESSION: '+ses.vName);
@@ -2644,7 +2702,8 @@ if(presetHead)presetHead.addEventListener('click',()=>setTimeout(render,50));
       el.dispatchEvent(new Event('change',{bubbles:true}));}}}
   function ledGet(ids){var o={};for(var i=0;i<ids.length;i++){var el=document.getElementById(ids[i]);
     if(el)o[ids[i]]=el.classList.contains('on');}return o;}
-  function ledApply(o){if(!o)return;for(var id in o){var el=document.getElementById(id);
+  /* SYNTECH-FIX (2026-12-23, FXB-17): clicked any element id found in the message */
+  function ledApply(o){if(!o)return;for(var id in o){if(LEDS.indexOf(id)<0)continue;var el=document.getElementById(id);
     if(el&&el.classList.contains('on')!==!!o[id])el.click();}}
   var LEDS=['btn-interp','btn-invert','btn-freeze','btn-react'];
   function knobGet(){var o={};var ks=document.querySelectorAll('.knob[data-id]');
@@ -2672,16 +2731,19 @@ if(presetHead)presetHead.addEventListener('click',()=>setTimeout(render,50));
     axesApply(s.axes);xyApply(s.xy);knobApply(s.knobs);}
   window.__synBridge={collect:collect,apply:apply}; /* SYNTECH-LAB */
   window.addEventListener('message',function(ev){
+    /* SYNTECH-FIX (2026-12-23, FXB-17): only the shell that frames this page may talk to it */
+    if(!ev||ev.source!==window.parent||ev.origin!==location.origin)return;
     var d=ev&&ev.data;
     if(!d||typeof d!=='object'||typeof d.type!=='string')return;
     if(d.type==='syn:get-settings'){
       var p={};try{p=collect()||{};}catch(e){}
-      try{window.parent.postMessage({type:'syn:settings',payload:p},'*');}catch(e){}
+      try{window.parent.postMessage({type:'syn:settings',payload:p},location.origin);}catch(e){} /* SYNTECH-FIX (2026-12-23, FXB-17): was '*' */
     }else if(d.type==='syn:apply-settings'){
+      window.__synShellSavedAt=+(d.payload&&d.payload.savedAt)||0; /* SYNTECH-FIX (2026-12-23, FXB-06): tryRestore compares it with the session date */
       try{apply(d.payload||{});}catch(e){}
     }
   });
-  function announce(){try{window.parent.postMessage({type:'syn:ready',payload:{id:MODULE_ID}},'*');}catch(e){}}
+  function announce(){try{window.parent.postMessage({type:'syn:ready',payload:{id:MODULE_ID}},location.origin);}catch(e){}} /* SYNTECH-FIX (2026-12-23, FXB-17): was '*' */
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',announce);
   else announce();
 })();
@@ -3200,8 +3262,9 @@ if(presetHead)presetHead.addEventListener('click',()=>setTimeout(render,50));
     toast:function(m,d){ warn(m,d); },
     statusId:'render-status',
     hasStill:function(){ return STATE.srcMode==='image'&&!!activeImage; },
-    getStillFile:function(){ return stillFile; },
-    sourceName:function(){ var f=$('info-file'); return stillFile&&stillFile.name?stillFile.name:(f?f.textContent:'image'); },
+    /* SYNTECH-FIX (2026-12-23, FXB-11): after a failed pick the previous image stays: export its file, not the broken one */
+    getStillFile:function(){ return (activeImage&&activeImage._synFile)||stillFile; },
+    sourceName:function(){ var f=$('info-file'), sf=(activeImage&&activeImage._synFile)||stillFile; return sf&&sf.name?sf.name:(f?f.textContent:'image'); },
     beforeStill:function(){ return SynFx.begin({mode:'still', width:activeImage.naturalWidth, height:activeImage.naturalHeight}); },
     renderStill:function(){ return SynFx.frame(activeImage,0,(performance.now()-STATE.startTime)/1000); },
     afterStill:function(){ return SynFx.end(); }

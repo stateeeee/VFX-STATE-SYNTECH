@@ -1,0 +1,12 @@
+# The copy of the desktop app that the automatic tests drive (never published).
+#
+#   npx electron-builder --config electron-builder.test.yml --mac dir | --win dir | --linux dir
+#
+# Same code, same Electron, but not sealed: Playwright works through a debugger, which the published app refuses
+# (electronFuses). Build it with SYNTECH_TEST_KEY set (tools/desktop/stamp-build.cjs): it then trusts only that
+# throw-away key for its updates. The published app has its own test, tools/verify/verify-sealed.cjs.
+extends: electron-builder.yml
+directories:
+  output: release-test
+  buildResources: desktop
+electronFuses: null

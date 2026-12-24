@@ -1,0 +1,4 @@
+/* The texts macOS shows when it asks for a permission, on a Mac in Italian (electron-builder.yml, extendInfo). */
+"NSCameraUsageDescription" = "VFX SYNTECH usa la webcam come sorgente video per gli effetti.";
+"NSMicrophoneUsageDescription" = "VFX SYNTECH usa il microfono per rendere gli effetti reattivi all'audio.";
+"NSScreenCaptureUsageDescription" = "VFX SYNTECH registra lo schermo quando premi REC SCREEN.";

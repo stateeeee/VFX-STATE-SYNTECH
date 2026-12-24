@@ -15,13 +15,13 @@ import {
   Lightbulb,
   Settings
 } from 'lucide-react';
-import { ModuleConfig, ModuleId, ActiveTab, SignalSource } from './types';
-import { EffectTelemetry, ParamSchema, ShellMessage } from './bridge/types';
+import { ModuleConfig, ModuleId, SignalSource } from './types';
 import { EFFECTS_REGISTRY, hasRealEffect } from './effects-registry';
 import LabFlaskIcon from './components/LabFlaskIcon';
 import VfxCanvas from './components/VfxCanvas';
 import EffectHost, { EffectHostHandle } from './components/EffectHost';
 import ChainLab from './components/ChainLab';
+import ErrorBoundary from './components/ErrorBoundary';
 import { presetChain, readPresets } from './lab/presets';
 import StatePet from './components/StatePet';
 import McpGuide from './components/McpGuide';
@@ -84,7 +84,10 @@ interface SavedSession { activeModule?: ModuleId; isDayMode?: boolean; savedAt?:
 type FsDoc = Document & { webkitFullscreenElement?: Element | null; webkitExitFullscreen?: () => Promise<void> | void };
 type FsEl = HTMLElement & { webkitRequestFullscreen?: () => Promise<void> | void };
 const readSession = (): SavedSession => {
-  try { return JSON.parse(localStorage.getItem(SESSION_KEY) ?? '{}') ?? {}; } catch { return {}; }
+  try {
+    const s = JSON.parse(localStorage.getItem(SESSION_KEY) ?? '{}');
+    return s && typeof s === 'object' && !Array.isArray(s) ? s : {}; // damaged value → as if never saved
+  } catch { return {}; }
 };
 
 
@@ -246,16 +249,19 @@ function FullscreenIcon({ exit, className }: { exit: boolean; className?: string
 export default function App() {
   // App initialization & Stream engine active state
   const [isStreaming, setIsStreaming] = useState(false);
-  const [activeTab, setActiveTab] = useState<ActiveTab>('PARAMETERS');
   const [activeModule, setActiveModule] = useState<ModuleId | null>(null); // no effect is selected at startup (the saved session's module is not restored)
-  const [signalSource, setSignalSource] = useState<SignalSource>('L_INPUT_CHANNEL_01');
-  const [bufferSize, setBufferSize] = useState<number>(8192);
-  const [globalSyncLocked, setGlobalSyncLocked] = useState(true);
-  const [isAiDrawerOpen, setIsAiDrawerOpen] = useState(false);
+  const signalSource: SignalSource = 'L_INPUT_CHANNEL_01';
   const [isDayMode, setIsDayMode] = useState(() => !!readSession().isDayMode);
+  // the theme is kept as soon as it changes (no Save needed)
+  useEffect(() => {
+    const session = readSession();
+    if (!!session.isDayMode === isDayMode) return;
+    try { localStorage.setItem(SESSION_KEY, JSON.stringify({ ...session, isDayMode })); } catch { /* private mode */ }
+  }, [isDayMode]);
 
   // SAVE / PROJECTS nav actions (phase 6: placeholders become minimal features)
-  const [savedFlash, setSavedFlash] = useState(false);
+  const [saveFlash, setSaveFlash] = useState<'saved' | 'failed' | null>(null);
+  const saveFlashTimer = useRef<number | undefined>(undefined);
   const [projectsOpen, setProjectsOpen] = useState(false);
   // a saved chain asked for from Projects; `seq` makes every pick a new request,
   // so a Lab that is already mounted (shown or hidden) loads it too
@@ -297,21 +303,22 @@ export default function App() {
     } catch { /* synchronous throw on very old engines */ }
   };
 
-  const flashSaved = () => {
-    setSavedFlash(true);
-    setTimeout(() => setSavedFlash(false), 1800);
+  const flashSave = (ok: boolean) => {
+    setSaveFlash(ok ? 'saved' : 'failed');
+    window.clearTimeout(saveFlashTimer.current);
+    saveFlashTimer.current = window.setTimeout(() => setSaveFlash(null), 1800);
   };
   const handleSaveSession = () => {
     // Single-effect mode: Save = persist that effect's settings via the
     // bridge (03-SPEC-SHELL §4) — no session snapshot, no video export.
     if (openEffectId) {
-      effectHostRef.current?.requestSave().then((ok) => { if (ok) flashSaved(); });
+      effectHostRef.current?.requestSave().then(flashSave);
       return;
     }
     try {
       localStorage.setItem(SESSION_KEY, JSON.stringify({ activeModule, isDayMode, savedAt: Date.now() }));
-      flashSaved();
-    } catch { /* private mode */ }
+      flashSave(true);
+    } catch { flashSave(false); /* storage full or blocked */ }
   };
   /** the Lab's saved chains (src/lab/presets.ts): v2 { chain, settings } and old v1 { order, enabled } alike */
   const savedChains = (): Array<{ name: string; savedAt: number; count: number }> =>
@@ -441,8 +448,22 @@ export default function App() {
      layer — see the note in gelTexture.ts about why this must not be split up. */
   const gelMaterial = useMemo(() => gelMaterialTile({ size: GEL_TILE, count: 300, seed: 0x5f3a7c1d }), []);
   const pickSource = () => sourceInputRef.current?.click();
+  // a file the browser cannot show (a HEIC photo, a ProRes or HEVC clip) is said, and leaves INPUT
+  const [sourceError, setSourceError] = useState<string | null>(null);
+  useEffect(() => {
+    if (!sourceError) return;
+    const t = window.setTimeout(() => setSourceError(null), 10_000);
+    return () => window.clearTimeout(t);
+  }, [sourceError]);
+  const rejectSource = (bad: CompSource) => {
+    if (compSource !== bad) return; // already replaced
+    URL.revokeObjectURL(bad.url);
+    setCompSource(null);
+    setSourceError(bad.kind === 'image' ? 'Cannot open this image. Use a JPEG, PNG or WebP file.' : 'Cannot open this video. Use an MP4 (H.264) or WebM file.');
+  };
   const onSourceFile = (file: File | null) => {
     if (!file) return;
+    setSourceError(null);
     // some platforms hand over a photo with an empty type: fall back to the extension
     const isImage = file.type ? file.type.startsWith('image/') : /\.(jpe?g|png|webp|gif|bmp|avif)$/i.test(file.name);
     setCompSource((prev) => {
@@ -459,8 +480,6 @@ export default function App() {
     });
   };
   useEffect(() => () => { if (compSource?.url) URL.revokeObjectURL(compSource.url); }, []); // eslint-disable-line
-
-  const [effectTelemetry, setEffectTelemetry] = useState<EffectTelemetry | null>(null);
 
   /* The sidebar level meter follows what is ON SCREEN: the video file inside an
      open effect, the Lab's audio, or the Home clip. Effects load and swap their
@@ -490,9 +509,15 @@ export default function App() {
     return () => window.clearInterval(t);
   }, [openEffectId, labVisible, compSource]);
 
+  // Closing an effect removes its iframe, and an export or a take running in it is lost: ask first.
+  // (The Lab stays mounted: it goes on exporting while hidden.)
+  const mayLeaveEffect = () =>
+    !effectHostRef.current?.busy() || window.confirm('This effect is still exporting. Leave it and lose the file?');
+
   // Selects the module in the dashboard and, when a real effect build is
   // registered for it, opens it full-terminal (PLAN.md decision #1)
   const handleModuleOpen = (id: ModuleId) => {
+    if (id !== openEffectId && !mayLeaveEffect()) return;
     setActiveModule(id);
     if (hasRealEffect(id)) {
       setOpenEffectId(id);
@@ -500,53 +525,21 @@ export default function App() {
     }
   };
 
+  /** false: the user chose to stay with the export running in the effect. Same for openLab. */
   const handleEffectClose = () => {
+    if (!mayLeaveEffect()) return false;
     setOpenEffectId(null);
-    setEffectTelemetry(null);
+    return true;
   };
 
   const openLab = () => {
-    handleEffectClose();
+    if (!handleEffectClose()) return false;
     setChainOpen(true);
+    return true;
   };
 
   const toggleLab = () => {
-    handleEffectClose();
-    setChainOpen((prev) => !prev);
-  };
-
-  // The effect declared its real ParamSchema: swap the module's placeholder
-  // parameters for the real ones so Gemini and the shell operate on truth.
-  const handleEffectParams = (effectId: ModuleId, params: ParamSchema[]) => {
-    if (params.length === 0) return;
-    setModules((prev) =>
-      prev.map((m) => {
-        if (m.id !== effectId) return m;
-        const parameters: ModuleConfig['parameters'] = {};
-        for (const p of params) {
-          if (p.type === 'number') {
-            parameters[p.key] = {
-              label: p.label,
-              value: Number(p.value) || 0,
-              min: p.min ?? 0,
-              max: p.max ?? 100,
-              step: p.step ?? 1,
-              hint: p.aiHint,
-            };
-          } else if (p.type === 'boolean') {
-            parameters[p.key] = {
-              label: p.label,
-              value: p.value ? 1 : 0,
-              min: 0,
-              max: 1,
-              step: 1,
-              hint: `(on/off switch) ${p.aiHint ?? ''}`.trim(),
-            };
-          }
-        }
-        return Object.keys(parameters).length > 0 ? { ...m, parameters } : m;
-      })
-    );
+    if (handleEffectClose()) setChainOpen((prev) => !prev);
   };
 
   // ── GEMINI (src/ai/contract.ts) ──
@@ -712,18 +705,11 @@ export default function App() {
     if (!geminiActive) setActiveGeminiMode(null);
   }, [geminiActive]);
 
-  // Dynamic ticking metrics
-  const [frameCount, setFrameCount] = useState(84491820);
-  const [uptimeSeconds, setUptimeSeconds] = useState(15132);
   const [sessionSeconds, setSessionSeconds] = useState(() => Math.floor(readAppTimerMs() / 1000));
   const [currentTime, setCurrentTime] = useState(new Date());
-  const [simulatedLatency, setSimulatedLatency] = useState(1.2);
-  const [fpsDisplay, setFpsDisplay] = useState(120);
-  const frameCountRef = useRef(frameCount);
-  frameCountRef.current = frameCount;
 
   // Modules setup with their reactive parameter configurations
-  const [modules, setModules] = useState<ModuleConfig[]>([
+  const [modules] = useState<ModuleConfig[]>([
     {
       id: 'blob_tracker',
       name: 'BLOB TRACKER',
@@ -790,30 +776,6 @@ export default function App() {
 
   const currentModule = modules.find((m) => m.id === activeModule) || modules[0]; // fallback only: nothing reads it as a selection
 
-  // Handle ticking counters
-  useEffect(() => {
-    let frameTimer: number;
-    let clockTimer: number;
-    if (isStreaming) {
-      frameTimer = window.setInterval(() => {
-        setFrameCount((prev) => prev + Math.floor(Math.random() * 2) + 1);
-      }, 16);
-      clockTimer = window.setInterval(() => {
-        setUptimeSeconds((prev) => prev + 1);
-        setFpsDisplay(116 + Math.floor(Math.random() * 8));
-        setSimulatedLatency((prev) => {
-          const jitter = (Math.random() - 0.5) * 0.12;
-          const base = bufferSize === 4896 ? 1.2 : bufferSize === 2048 ? 0.6 : 2.4;
-          return Math.max(0.3, Math.min(5.0, Number((base + jitter).toFixed(1))));
-        });
-      }, 1000);
-    }
-    return () => {
-      clearInterval(frameTimer);
-      clearInterval(clockTimer);
-    };
-  }, [isStreaming, bufferSize]);
-
   // SESSION work timer + wall clock: always on (not only while the Lab streams)
   useEffect(() => {
     let workMs = readAppTimerMs();
@@ -833,13 +795,6 @@ export default function App() {
     return () => window.clearInterval(id);
   }, []);
 
-  const formatUptime = (totalSecs: number) => {
-    const hrs = Math.floor(totalSecs / 3600);
-    const mins = Math.floor((totalSecs % 3600) / 60);
-    const secs = totalSecs % 60;
-    return [hrs, mins, secs].map((n) => n.toString().padStart(2, '0')).join(':');
-  };
-
   const formatSessionTime = (totalSecs: number) => {
     const days = Math.floor(totalSecs / 86400);
     const hrs = Math.floor((totalSecs % 86400) / 3600);
@@ -847,27 +802,6 @@ export default function App() {
     const secs = totalSecs % 60;
     return [days, hrs, mins, secs].map((n) => n.toString().padStart(2, '0')).join(':');
   };
-  const formatFrames = (frames: number) => frames.toLocaleString('en-US');
-
-  const toggleModuleStatus = (id: ModuleId, e: React.MouseEvent) => {
-    e.stopPropagation();
-    setModules((prev) =>
-      prev.map((m) => (m.id === id ? { ...m, status: m.status === 'ACTIVE' ? 'STANDBY' : 'ACTIVE' } : m))
-    );
-  };
-
-  const handleParameterChange = (moduleId: ModuleId, paramKey: string, newValue: number) => {
-    setModules((prev) =>
-      prev.map((m) =>
-        m.id === moduleId
-          ? { ...m, parameters: { ...m.parameters, [paramKey]: { ...m.parameters[paramKey], value: newValue } } }
-          : m
-      )
-    );
-  };
-
-  const handleBufferSizeChange = (size: number) => setBufferSize(size);
-
   const isHome = !labVisible && !openEffectId;
 
   // ── left-sidebar navigation (the real commands, re-skinned per reference) ──
@@ -875,8 +809,8 @@ export default function App() {
     // Home leaves whatever covers the hero — an open effect AND the Lab —
     // and closes the Gemini mode. The Lab is only hidden: it keeps its params
     // and comes back as it was on the next Lab click (03-SPEC-SHELL §3)
-    { key: 'home', label: 'Home', Icon: null /* the brand logo, rendered by the rail */, active: isHome, onClick: () => { handleEffectClose(); setChainOpen(false); setActiveGeminiMode(null); } },
-    { key: 'save', label: savedFlash ? 'Saved' : 'Save', Icon: SaveIcon, active: savedFlash, onClick: handleSaveSession, title: 'Save the current session (module, theme) to this browser' },
+    { key: 'home', label: 'Home', Icon: null /* the brand logo, rendered by the rail */, active: isHome, onClick: () => { if (!handleEffectClose()) return; setChainOpen(false); setActiveGeminiMode(null); } },
+    { key: 'save', label: saveFlash === 'saved' ? 'Saved' : saveFlash === 'failed' ? 'Not saved' : 'Save', Icon: SaveIcon, active: saveFlash === 'saved', onClick: handleSaveSession, title: 'Save the current session (module, theme) to this browser' },
     { key: 'projects', label: 'Projects', Icon: FolderIcon, active: projectsOpen, onClick: () => setProjectsOpen(true), title: 'Saved effect chains' },
     // the key stays 'ailab' (nav-ailab): the verify suites address it by testid
     { key: 'ailab', label: 'Lab', Icon: LabFlaskIcon, active: labVisible, onClick: toggleLab },
@@ -887,13 +821,11 @@ export default function App() {
   const geminiSurface: 'home' | 'lab' | 'effect' = openEffectId ? 'effect' : labVisible ? 'lab' : 'home';
   /** "Use this chain": the Art Director's proposal becomes the wired chain, in the Lab */
   const applyGeminiChain = (list: ModuleId[]) => {
-    setChainTo(list);
-    openLab();
+    if (openLab()) setChainTo(list);
   };
   /** "Open in Lab": a standalone effect carries over as a one-node chain */
   const openGeminiLab = () => {
-    if (openEffectId && isLabModule(openEffectId)) setChainTo([openEffectId]);
-    openLab();
+    if (openLab() && openEffectId && isLabModule(openEffectId)) setChainTo([openEffectId]);
   };
 
   const heroBox = cageBox(HOLES.hero);
@@ -1099,7 +1031,7 @@ export default function App() {
                   <span className={key === 'home' ? 'p-0.5' : `p-2 rounded-xl transition-colors ${active ? 'bg-violet-500/12 shadow-[0_0_12px_rgba(139,92,246,0.12)]' : 'group-hover:bg-white/5'}`}>
                     {key === 'home' ? <HomeLogo isDayMode={isDayMode} /> : <Icon className="w-[18px] h-[18px]" />}
                   </span>
-                  <span className="text-[8.5px] uppercase tracking-[0.12em] font-medium">{label}</span>
+                  <span className="text-[8.5px] uppercase tracking-[0.12em] font-medium whitespace-nowrap">{label}</span>
                 </button>
               </li>
             ))}
@@ -1181,7 +1113,7 @@ export default function App() {
                       <li
                         key={`${c.name}|${c.savedAt}`}
                         className={`flex items-center justify-between p-3 rounded border cursor-pointer group ${isDayMode ? 'border-neutral-200 hover:border-violet-500 hover:bg-violet-500/5' : 'border-ink-700 hover:border-violet-500/50 hover:bg-violet-500/10'}`}
-                        onClick={() => { setChainPresetToOpen((prev) => ({ name: c.name, seq: (prev?.seq ?? 0) + 1 })); openLab(); setProjectsOpen(false); }}
+                        onClick={() => { if (!openLab()) return; setChainPresetToOpen((prev) => ({ name: c.name, seq: (prev?.seq ?? 0) + 1 })); setProjectsOpen(false); }}
                       >
                         <div className="flex flex-col">
                           <span className="font-bold text-sm tracking-wide">{c.name}</span>
@@ -1230,21 +1162,24 @@ export default function App() {
                         style={labVisible ? undefined : { zIndex: -1 }}
                         aria-hidden={labVisible ? undefined : true}
                       >
-                        <ChainLab
-                          ref={labRef}
-                          isDayMode={isDayMode}
-                          visible={labVisible}
-                          chain={graphChain}
-                          onChainChange={setChainTo}
-                          presetRequest={chainPresetToOpen}
-                          initialSource={compSource}
-                          onSourcePicked={onSourceFile}
-                          audioEngineRef={labAudioRef}
-                        />
+                        <ErrorBoundary area="lab" onRestart={() => setChainPresetToOpen(null)}>
+                          <ChainLab
+                            ref={labRef}
+                            isDayMode={isDayMode}
+                            visible={labVisible}
+                            chain={graphChain}
+                            onChainChange={setChainTo}
+                            presetRequest={chainPresetToOpen}
+                            initialSource={compSource}
+                            onSourcePicked={onSourceFile}
+                            audioEngineRef={labAudioRef}
+                          />
+                        </ErrorBoundary>
                       </div>
                     )}
                     {openEffectId ? (
                       <EffectHost
+                        key={openEffectId} /* one iframe per effect: never navigate one effect's frame to another */
                         ref={effectHostRef}
                         module={modules.find((m) => m.id === openEffectId) || currentModule}
                         iframeSrc={EFFECTS_REGISTRY[openEffectId]?.iframeSrc || ''}
@@ -1262,6 +1197,7 @@ export default function App() {
                             src={compSource.url}
                             alt=""
                             draggable={false}
+                            onError={() => rejectSource(compSource)}
                             data-testid="hero-image"
                             className="absolute inset-0 w-full h-full object-cover"
                           />
@@ -1274,6 +1210,9 @@ export default function App() {
                             muted
                             loop
                             playsInline
+                            // no picture at all; an error half way through a good clip is another matter
+                            onError={(e) => { if (!e.currentTarget.videoWidth) rejectSource(compSource); }}
+                            onLoadedMetadata={(e) => { if (!e.currentTarget.videoWidth) rejectSource(compSource); }}
                             data-testid="hero-video"
                             className="absolute inset-0 w-full h-full object-cover"
                           />
@@ -1298,6 +1237,15 @@ export default function App() {
                             INPUT the hero shows that source, and the big "VFX Syntech" goes */}
                         {!compSource && (
                           <HeroWordmark />
+                        )}
+                        {sourceError && (
+                          <div
+                            role="alert"
+                            data-testid="source-error"
+                            className={`absolute bottom-4 left-1/2 -translate-x-1/2 z-20 max-w-[80%] px-4 py-2 rounded border border-violet-500 font-mono text-[11px] text-center ${isDayMode ? 'bg-white text-neutral-900' : 'bg-ink-900 text-neutral-100'}`}
+                          >
+                            {sourceError}
+                          </div>
                         )}
                       </>
                     )}
@@ -1356,28 +1304,30 @@ export default function App() {
                         className={`syn-hole ${isDayMode ? 'bg-white' : 'bg-ink-900'} flex flex-col relative overflow-hidden`}
                         style={geminiBleedBox()}
                       >
-                        <AiDirector
-                          isDayMode={isDayMode}
-                          activeGeminiMode={activeGeminiMode}
-                          status={geminiStatus}
-                          error={geminiError}
-                          errorMessage={geminiErrorMsg}
-                          source={geminiSource}
-                          onSubmitKey={submitGeminiKey}
-                          onForgetKey={forgetGeminiKey}
-                          onAiError={handleGeminiError}
-                          surface={geminiSurface}
-                          openEffectId={openEffectId}
-                          labRef={labRef}
-                          compSource={compSource}
-                          graphChain={graphChain}
-                          onUseChain={applyGeminiChain}
-                          onOpenLab={openGeminiLab}
-                          onPickMode={setActiveGeminiMode}
-                          model={geminiModel}
-                          modelWarning={geminiModelWarn}
-                          onChoice={(c: GeminiChoice) => { setGeminiModel(c.model); setGeminiModelWarn(null); }}
-                        />
+                        <ErrorBoundary area="gemini">
+                          <AiDirector
+                            isDayMode={isDayMode}
+                            activeGeminiMode={activeGeminiMode}
+                            status={geminiStatus}
+                            error={geminiError}
+                            errorMessage={geminiErrorMsg}
+                            source={geminiSource}
+                            onSubmitKey={submitGeminiKey}
+                            onForgetKey={forgetGeminiKey}
+                            onAiError={handleGeminiError}
+                            surface={geminiSurface}
+                            openEffectId={openEffectId}
+                            labRef={labRef}
+                            compSource={compSource}
+                            graphChain={graphChain}
+                            onUseChain={applyGeminiChain}
+                            onOpenLab={openGeminiLab}
+                            onPickMode={setActiveGeminiMode}
+                            model={geminiModel}
+                            modelWarning={geminiModelWarn}
+                            onChoice={(c: GeminiChoice) => { setGeminiModel(c.model); setGeminiModelWarn(null); }}
+                          />
+                        </ErrorBoundary>
                       </div>
                     </Panel>
                   </PanelGroup>

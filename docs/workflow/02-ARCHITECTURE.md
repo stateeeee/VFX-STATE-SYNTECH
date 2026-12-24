@@ -103,8 +103,7 @@ effect's audio response is tuned through its own panel controls).
   (SynEngine params) load their chain order only.
 - `VfxCanvas.tsx` (brain graph) can chain hubs by drag; that calls back into
   the same composition state.
-- Save nav button currently stores `{activeModule, isDayMode}` to
-  `syntech.session` — Phase 1 extends save semantics (see 03-SPEC-SHELL §4).
+- What the Save button stores depends on what is on screen: 03-SPEC-SHELL §4.
 
 ## Gemini layer (panel ⇄ our server ⇄ Google)
 
@@ -134,7 +133,8 @@ Key: pasted in the panel (normal way), or `GEMINI_API_KEY` in `.env.local`
 (see `.env.example`) — used only by a browser on this machine talking to the
 server directly (loopback socket, no `Forwarded` / `X-Forwarded-*` /
 `X-Real-IP` header, `Host` localhost / `*.localhost` / a loopback address),
-so a LAN client, or anyone through a proxy or tunnel, must paste its own.
+so a LAN client, or anyone through a proxy or tunnel, must paste its own. The
+built server (`npm start`) never lends it, unless `GEMINI_KEY_LOCAL=1`.
 `/api` answers only on a `localhost` / `*.localhost`, IP-literal or `*.local`
 `Host`, plus the names in `ALLOWED_HOSTS` (`*` disables the check) — the
 DNS-rebinding guard; any other name gets a 403 whose message says what to
@@ -149,25 +149,17 @@ use; `SynEngine`, `nodes/*`, `ParamBus` and `PersonMask` are kept but unused.
 
 ## Known gaps and traps (verified by inspection)
 
-1. **Effect HTMLs load CDNs at runtime**: three.js r128 (blob_tracker),
-   MediaPipe SelfieSegmentation (blob_reveal, bokeh, anamorphic_lab), Google
-   Fonts. Dev/prod need network; vendoring locally is a polish-phase task.
-2. **Master export vendor files are missing**: `ChainLab.runMasterExport`
-   loads `/effects/vendor/mp4-muxer.min.js` and
-   `/effects/vendor/syntech-export.js`, which do not exist yet. The "Master
-   MP4" button fails until the export phase implements them.
-3. **Leftover one-off codemod scripts** in the repo root (`fix_*.cjs`,
-   `replace_*.cjs`, `close_div.cjs`, `revert_borders.cjs`,
-   `update_vfxcanvas.cjs`, `fix_colors.js`, `recover_git.py`) are dead weight —
-   delete in Phase 0.
-4. **EffectHost props are placeholders**: `onTelemetry/onParams/onSendReady`
-   exist but nothing is wired; the bridge (03-SPEC-SHELL §5) gives them
-   meaning.
-5. **iframe permissions**: `allow="camera; microphone"` is already set on the
-   effect iframe — keep it.
-6. The old `public/effects/blob_tracker/index.html` was replaced by the
-   operator's current official build (2026-07-17). The five HTMLs now in the
-   repo are the authoritative versions.
+The gaps listed here in July 2026 are closed: every library is vendored (the
+app works offline and its page policy refuses any other host), the one-off
+codemod scripts are gone, the bridge is wired. What stays true:
+
+1. **iframe permissions**: `allow="camera; microphone"` on the effect iframe is
+   needed — keep it.
+2. **`onTelemetry/onParams/onSendReady`** are still in EffectHost's props but
+   nothing calls them.
+3. **What visitors may download is `dist/`**, and only that: the server's own
+   bundle goes to `dist-server/`, and `tools/build/protect.mjs` rewrites the
+   pages of `dist/` (never `public/effects/`). See `16-SECURITY.md` §5.
 
 ## Naming
 

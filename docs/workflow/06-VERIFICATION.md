@@ -185,14 +185,35 @@ For the effect being ported, prove equivalence between the standalone HTML
 
 ## 6. Desktop app
 
+The commands are in `DESKTOP.md`, "Verifica". Two packages come out of the same
+code (`electron-builder.yml` closed, `electron-builder.test.yml` open to the
+debugger the tests work through):
+
+- `verify-desktop.cjs` (test copy): window + title, every asset served from
+  inside the app, Gemini /status with no key, all ten effects open, H.264
+  decode, export against the original, localStorage across a relaunch, single
+  instance, port-busy fallback.
+- `verify-update.cjs <key folder>` (test copy): a good signed update installs
+  by itself; unsigned, forged, altered, broken and empty ones never run.
+- `verify-sealed.cjs` (the app people download): nothing of ours in the clear,
+  no debugger, nobody but its own window gets an answer from its server.
+
+They share port 47291: one at a time. The same scripts run in
+`.github/workflows/desktop.yml` on real Windows and macOS machines — the only
+place the .exe and the Mac .zip can actually be opened.
+
+## 7. Security (`16-SECURITY.md`)
+
+After any change to `server.ts`, `ai-*.ts`, `vite.config.ts`, `desktop/`,
+`tools/build/` or the effects' bridge blocks:
+
 ```bash
-npm run build && npm run desktop:bundle && npx electron-builder --linux dir
-NODE_PATH=/opt/node22/lib/node_modules xvfb-run -a node tools/verify/verify-desktop.cjs <scratch>
+npm audit && npm --prefix mcp audit
+npm run build && node tools/build/notices.mjs --check
+node tools/verify/verify-server-security.cjs                       # the server, one protection at a time (no browser)
+export NODE_PATH=/opt/node22/lib/node_modules
+node tools/verify/verify-protected.cjs --protected=dist            # the protected effects draw the same pictures
+node tools/verify/verify-fixes-shell.cjs                           # and -blob-tracker, -group-a, -group-b, -quadtree-tm…
 ```
 
-Drives the packaged executable (not the dev server): window + title, every
-asset served from inside the app, Gemini /status with no key, all ten effects open, H.264
-decode, localStorage across a relaunch, single instance, port-busy fallback.
-The same script runs in `.github/workflows/desktop.yml` on real Windows and
-macOS machines against the exact build it uploads — the only place the .exe
-and the Mac .zip can actually be opened. Details: `DESKTOP.md`.
+`security.yml` runs the first three groups on every push and every Monday.

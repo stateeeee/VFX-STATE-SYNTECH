@@ -1,0 +1,79 @@
+# VFX SYNTECH — the security checks (docs/workflow/16-SECURITY.md).
+#
+# On every push, and every Monday even if nobody has pushed: a library that was
+# fine last week may have a known hole today. If a run is red GitHub writes an
+# e-mail to the owner. It checks:
+#   • known holes in the libraries of the app, of the desktop shell and of the
+#     MCP server, and that every package is the one its author published;
+#   • the server's protections, one by one (verify-server-security.cjs);
+#   • the protected code draws the same pictures as the original
+#     (verify-protected.cjs), and carries none of our notes.
+# The desktop app's own protections are checked by desktop.yml; keys written in a
+# file by mistake by keys.yml, on every push, documents included.
+name: Security checks
+
+on:
+  push:
+    branches: [main, "claude/**"]
+    paths-ignore: ["docs/**", "**/*.md"]
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+
+concurrency:
+  group: security-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  libraries:
+    name: Libraries
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            mcp/package-lock.json
+      - run: npm ci --ignore-scripts
+      - run: npm --prefix mcp ci --ignore-scripts
+      - name: Known holes (app, desktop shell, tools)
+        if: always()
+        run: npm audit --audit-level=high
+      - name: Known holes (MCP server)
+        if: always()
+        run: npm --prefix mcp audit --audit-level=high
+      - name: Every package is the one its author published
+        if: always()
+        run: npm audit signatures && npm --prefix mcp audit signatures
+
+  protections:
+    name: Server and protected code
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm install --no-save --ignore-scripts playwright-core@1.63.0
+      - run: npm run lint
+      - run: npm run build
+      - name: The notices list what is really inside
+        run: node tools/build/notices.mjs --check
+      - run: node tools/verify/verify-server-security.cjs
+      - run: node tools/verify/verify-protected.cjs --protected=dist
+        env:
+          PLAYWRIGHT_CHANNEL: chrome

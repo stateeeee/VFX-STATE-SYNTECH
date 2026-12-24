@@ -1,20 +1,33 @@
 # VFX SYNTECH — the desktop app, built and tested on GitHub's machines.
 #
 # Every push builds the app for Windows (.exe) and macOS (.zip, Apple Silicon +
-# Intel), opens each build on a real Windows / Mac machine and runs
-# tools/verify/verify-desktop.cjs against it. The result is ONE download:
-# the Releases page (direct links, no login) — and, for logged-in users, also
-# Actions → the run → Artifacts → "VFX-SYNTECH-<version>". Both hold
+# Intel) on a real Windows / Mac machine, in two copies of the same code:
+#   • a test copy, open to a debugger, on which tools/verify/verify-desktop.cjs
+#     and verify-update.cjs drive every function (electron-builder.test.yml);
+#   • the app people download, closed (docs/workflow/16-SECURITY.md), checked
+#     from the outside by verify-sealed.cjs.
+# The result is ONE download: the Releases page (direct links, no login) — and,
+# for logged-in users, also Actions → the run → Artifacts → "VFX-SYNTECH-<version>".
+# Both hold
 #   VFX-SYNTECH-<version>-Windows.exe
 #   VFX-SYNTECH-<version>-Mac.zip
-#   LEGGIMI.txt   (how to open it, for whoever receives it)
+#   LEGGIMI.txt      (how to open it, for whoever receives it)
+#   SHA256SUMS.txt   (to check a download)
+#   LICENSE.txt, THIRD_PARTY_NOTICES.txt
 # plus, for the apps already installed (they update themselves —
 # desktop/updater.ts):
-#   VFX-SYNTECH-update-<build>.pack   the app code (dist/ + server)
-#   latest.json                       which build it is, its sha256
-# Only pushes to `main` publish the Release (= what installed apps update to);
+#   VFX-SYNTECH-update-<build>.pack   the app code
+#   latest.json                       which build it is, its sha256, the signature
+# Only `main` publishes the Release (= what installed apps update to);
 # claude/** branches build and test, and leave the files as an Artifact only.
-# See docs/workflow/DESKTOP.md.
+#
+# Settings of the repository it uses (all optional, docs/workflow/DESKTOP.md):
+#   secret   SYNTECH_UPDATE_KEY       signs the updates. Without it the installed
+#                                     apps do not update themselves
+#   variable SYNTECH_RELEASES_REPO    owner/name of a downloads-only repository to
+#   secret   SYNTECH_RELEASES_TOKEN   publish to, once this one is private
+#
+# Every action is pinned to a commit, not to a tag: a tag can be moved.
 name: Desktop app
 
 on:
@@ -25,7 +38,10 @@ on:
 
 concurrency:
   group: desktop-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }} # never stop half way through a publication
+
+permissions:
+  contents: read
 
 jobs:
   build:
@@ -37,74 +53,97 @@ jobs:
           - name: Windows
             os: windows-latest
             target: --win
+            test: --win dir --x64
+            test-exe: release-test/win-unpacked/VFX SYNTECH.exe
             file: release/*.exe
           - name: Mac
             os: macos-latest
             target: --mac
+            test: --mac dir --arm64
+            test-exe: release-test/mac-arm64/VFX SYNTECH.app/Contents/MacOS/VFX SYNTECH
             file: release/*.zip
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
           cache: npm
-      - run: npm ci
+      # --ignore-scripts: no package runs its own code just by being installed.
+      - run: npm ci --ignore-scripts
+      - run: npm install --no-save --ignore-scripts playwright-core@1.63.0
       - run: npm run lint
       - run: npm run build
-      # Stamps dist-desktop/build.json with this run's number (GITHUB_RUN_NUMBER):
-      # the build number installed apps compare to decide whether to update.
-      - run: npm run desktop:bundle
-      - name: Package
-        run: npx electron-builder ${{ matrix.target }} --publish never
-      - name: Open the packaged app and test it
+
+      # ── the test copy ──────────────────────────────────────────────────────
+      - name: Package the test copy
         shell: bash
         run: |
-          npm install --no-save playwright-core@1.56.1
-          if [ "$RUNNER_OS" = "macOS" ]; then
-            # Test the file people will get: unzip it the way Finder does and
-            # check the signature survived, then run the tests on THAT app.
-            ditto -x -k release/*.zip "$RUNNER_TEMP/unzipped"
-            codesign --verify --deep --strict --verbose=2 "$RUNNER_TEMP/unzipped/VFX SYNTECH.app"
-            # Older Macs must keep working: an Electron upgrade that raises the
-            # minimum macOS fails HERE, not on a professor's computer.
-            MIN=$(plutil -extract LSMinimumSystemVersion raw "$RUNNER_TEMP/unzipped/VFX SYNTECH.app/Contents/Info.plist")
-            echo "Minimum macOS: $MIN"
-            [ "$MIN" = "10.15" ] || { echo "::error::the app now needs macOS $MIN (expected 10.15) — see docs/workflow/DESKTOP.md"; exit 1; }
-            export SYNTECH_EXE="$RUNNER_TEMP/unzipped/VFX SYNTECH.app/Contents/MacOS/VFX SYNTECH"
-          fi
-          node tools/verify/verify-desktop.cjs "$RUNNER_TEMP/screens"
+          node tools/desktop/update-key.cjs "$RUNNER_TEMP/test-key"
+          export SYNTECH_TEST_KEY="$(cat "$RUNNER_TEMP/test-key/public-key.txt")"
+          SYNTECH_BUILD=5 npm run desktop:bundle
+          npx electron-builder --config electron-builder.test.yml ${{ matrix.test }} --publish never
+      - name: Open the app and test it
+        shell: bash
+        env:
+          SYNTECH_EXE: ${{ matrix.test-exe }}
+        run: node tools/verify/verify-desktop.cjs "$RUNNER_TEMP/screens"
       # EXPORT MP4 writes H.264 with the app's own encoder: Apple's decoder (QuickTime, Final Cut, Premiere on a Mac) must
       # read it bit for bit, as ffmpeg does in the same test — and open the file the packaged app has just exported.
       - name: Apple's decoder reads the exports
         if: runner.os == 'macOS'
         run: node tools/verify/verify-h264.cjs --apple "$RUNNER_TEMP/screens/export.mp4"
+      # A local copy of what GitHub Releases serves: the real app must install a good update by itself, refuse a forged one
+      # and survive a broken one.
       - name: Test the self-update on this OS
         shell: bash
+        env:
+          SYNTECH_EXE: ${{ matrix.test-exe }}
+        run: node tools/verify/verify-update.cjs "$RUNNER_TEMP/test-key"
+
+      # ── the app people download ────────────────────────────────────────────
+      # Stamped with this run's number (GITHUB_RUN_NUMBER): the build number installed apps compare to decide whether to update.
+      - name: Package the app
+        shell: bash
         run: |
-          # A pack stamped with a much higher build than the app just packaged,
-          # served locally: the real app must download it, run it, and survive a
-          # broken one. Then the stamp goes back to this run's number.
-          SYNTECH_BUILD=999999 node tools/desktop/stamp-build.cjs
-          node tools/desktop/pack-update.cjs "$RUNNER_TEMP/pub"
-          node tools/desktop/stamp-build.cjs
+          npm run desktop:bundle
+          npx electron-builder ${{ matrix.target }} --publish never
+      - name: Is it closed, and does it open?
+        shell: bash
+        run: |
           if [ "$RUNNER_OS" = "macOS" ]; then
-            export SYNTECH_EXE="$RUNNER_TEMP/unzipped/VFX SYNTECH.app/Contents/MacOS/VFX SYNTECH"
+            # Test the file people will get: unzip it the way Finder does and
+            # check the signature survived, then run the tests on THAT app.
+            ditto -x -k release/*.zip "$RUNNER_TEMP/unzipped"
+            APP="$RUNNER_TEMP/unzipped/VFX SYNTECH.app"
+            codesign --verify --deep --strict --verbose=2 "$APP"
+            # Older Macs must keep working: an Electron upgrade that raises the
+            # minimum macOS fails HERE, not on a customer's computer.
+            MIN=$(plutil -extract LSMinimumSystemVersion raw "$APP/Contents/Info.plist")
+            echo "Minimum macOS: $MIN"
+            [ "$MIN" = "12.0" ] || { echo "::error::the app now needs macOS $MIN (expected 12.0) — see docs/workflow/DESKTOP.md"; exit 1; }
+            export SYNTECH_EXE="$APP/Contents/MacOS/VFX SYNTECH"
           fi
-          node tools/verify/verify-update.cjs "$RUNNER_TEMP/pub"
+          node tools/verify/verify-sealed.cjs
+      # The .exe itself, opened as people do: a second double click must not touch the app that is open.
+      - name: The Windows file, double-clicked twice
+        if: runner.os == 'Windows'
+        run: node tools/verify/verify-portable.cjs
       - name: Update pack for the installed apps
         if: runner.os == 'macOS'
         run: node tools/desktop/pack-update.cjs release
       - name: Test screenshots
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: test-screenshots-${{ matrix.name }}
           path: ${{ runner.temp }}/screens
           if-no-files-found: ignore
           retention-days: 14
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: build-${{ matrix.name }}
           path: |
@@ -114,23 +153,34 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
+  # The only job that sees the keys. It installs nothing.
   bundle:
     name: One download for both
     needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
-      - id: version
-        run: echo "v=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           pattern: build-*
           path: out
           merge-multiple: true
-      - run: cp desktop/LEGGIMI.txt out/ && ls -la out
-      - uses: actions/upload-artifact@v4
+      - name: Sign the update
+        if: github.ref == 'refs/heads/main'
+        env:
+          SYNTECH_UPDATE_KEY: ${{ secrets.SYNTECH_UPDATE_KEY }}
+        run: node tools/desktop/pack-update.cjs --sign out
+      - id: version
+        run: |
+          cp desktop/LEGGIMI.txt THIRD_PARTY_NOTICES.txt out/ && cp LICENSE out/LICENSE.txt
+          (cd out && sha256sum *.exe *.zip > SHA256SUMS.txt && ls -la && cat SHA256SUMS.txt)
+          echo "v=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: VFX-SYNTECH-${{ steps.version.outputs.v }}
           path: out
@@ -140,20 +190,47 @@ jobs:
           compression-level: 0
       # The same files as plain links on the Releases page: one click, no
       # GitHub login, works from a phone, never expires (artifacts need a login
-      # and expire). One release per version, rebuilt from the latest push.
+      # and expire). One release per version, renewed by the latest push.
       # ONLY from main: the newest Release is what every installed app updates
       # to (releases/latest/download/latest.json), so a branch must never land there.
+      # A new version is filled as a draft and then shown; a newer build of the
+      # same version changes the files with latest.json last. So an app that looks
+      # at this very moment always finds a complete update.
       - name: Publish to Releases (direct links + self-update)
         if: github.ref == 'refs/heads/main'
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.SYNTECH_RELEASES_TOKEN || github.token }}
+          GH_REPO: ${{ vars.SYNTECH_RELEASES_REPO || github.repository }}
           V: v${{ steps.version.outputs.v }}
         run: |
-          gh release delete "$V" --cleanup-tag --yes || true
           test -f out/latest.json
           ls out/*.pack
-          gh release create "$V" out/* \
-            --target "$GITHUB_SHA" \
-            --latest \
-            --title "VFX SYNTECH ${{ steps.version.outputs.v }}" \
-            --notes "Prima installazione — Windows: scarica il file .exe e fai doppio clic. Mac: scarica il file .zip, doppio clic, poi doppio clic sull'app. Istruzioni: LEGGIMI.txt. Chi ha già la 0.15.0 o successiva non deve scaricare niente: l'app si aggiorna da sola (i file .pack e latest.json sono per lei). Build $GITHUB_RUN_NUMBER ($GITHUB_SHA), testata su Windows e macOS."
+          cat > notes.md <<NOTES
+          **Prima installazione, o una versione più vecchia della 0.16.0** (va scaricata di nuovo, una volta sola; preset e impostazioni restano)
+          - Windows 10 o 11: scarica il file \`.exe\` e fai doppio clic.
+          - Mac con macOS 12 o più recente: scarica il file \`.zip\`, doppio clic, poi doppio clic sull'app.
+          - Istruzioni: \`LEGGIMI.txt\`.
+
+          Chi ha già la 0.16.0 o successiva non deve scaricare niente: l'app si aggiorna da sola (i file \`.pack\` e \`latest.json\` sono per lei).
+
+          **First install, or a version older than 0.16.0** (download it again, only once; presets and settings are kept): Windows 10/11 → the \`.exe\`; Mac with macOS 12 or newer → the \`.zip\`. From 0.16.0 on the app updates itself.
+
+          Build $GITHUB_RUN_NUMBER, tested on Windows and macOS. Copyright (c) 2026 State. All rights reserved.
+          NOTES
+          if gh release view "$V" >/dev/null 2>&1; then
+            gh release upload "$V" out/*.exe out/*.zip out/*.pack out/*.txt --clobber
+            gh release upload "$V" out/latest.json --clobber
+            for old in $(gh release view "$V" --json assets --jq '.assets[].name' | grep '\.pack$'); do
+              [ -f "out/$old" ] || gh release delete-asset "$V" "$old" --yes
+            done
+            # (a draft left by an interrupted run has no tag yet)
+            if [ "$GH_REPO" = "$GITHUB_REPOSITORY" ] && gh api "repos/$GH_REPO/git/ref/tags/$V" >/dev/null 2>&1; then
+              gh api -X PATCH "repos/$GH_REPO/git/refs/tags/$V" -f sha="$GITHUB_SHA" -F force=true >/dev/null \
+                || echo "::warning::the tag $V was not moved to this commit (the files are published)"
+            fi
+            gh release edit "$V" --latest --draft=false --notes-file notes.md
+          else
+            TARGET=(); [ "$GH_REPO" != "$GITHUB_REPOSITORY" ] || TARGET=(--target "$GITHUB_SHA")
+            gh release create "$V" out/* "${TARGET[@]}" --draft --title "VFX SYNTECH ${V#v}" --notes-file notes.md
+            gh release edit "$V" --draft=false --latest
+          fi

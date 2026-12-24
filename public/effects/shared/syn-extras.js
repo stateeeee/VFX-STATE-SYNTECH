@@ -178,7 +178,8 @@
     if(!tc||document.getElementById('syn-timer')) return;
     timerEl=document.createElement('div');
     timerEl.id='syn-timer';
-    timerEl.title='Tempo di lavoro su questo effetto (si ferma quando usi altre app)';
+    /* SYNTECH-FIX (2026-12-23, FXB-15): the tooltip the public reads was Italian */
+    timerEl.title='Work time on this effect (stops while you use other apps)';
     timerEl.textContent=fmtWork(workMs);
     tc.parentNode.insertBefore(timerEl, tc.nextSibling);
   }
@@ -357,4 +358,106 @@
   }
   function start(){ orbit(); overlay(); check(); setInterval(function(){ orbit(); check(); },500); }
   if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',start); else start();
+})();
+
+/* ═══════════════════════════════════════════════════════════════════════
+   SYNTECH-FIX (2026-12-23, R10 / FXB-20) — ONE shared notice for every effect.
+
+   window.SynNotice.show(text, ms) / .hide(): a small box (#syn-notice) near the
+   top of the picture frame. Default 6 s; ms = 0 stays until hide(). Text only
+   (textContent), at most 140 characters. Created on the first message, so an
+   effect with nothing to say looks exactly as before.
+
+   It also shows every new text of #bb-warn (Analog, Quadtree, Time Machine
+   write their messages only there, and #bottombar is hidden), and says when the
+   graphics card was reset and the effect has to be reloaded.
+   ═══════════════════════════════════════════════════════════════════════ */
+(function(){
+  'use strict';
+  if(window.SynNotice) return;
+  var MAX=140, DEF_MS=6000;
+  var CSS=
+    '#syn-notice{position:fixed;display:none;align-items:center;justify-content:center;gap:10px;z-index:2147483001;transform:translateX(-50%);box-sizing:border-box;width:max-content;pointer-events:none;'+
+      'padding:8px 14px;border:1px solid var(--border-hi,#38286a);border-radius:3px;background:var(--bg-panel,#06040e);color:var(--t4,#f2d458);'+
+      'font-family:var(--mono,"JetBrains Mono",monospace);font-size:9px;letter-spacing:1px;line-height:1.5;text-align:center;box-shadow:0 6px 24px rgba(0,0,0,.45);overflow-wrap:anywhere}'+
+    '#syn-notice button{pointer-events:auto;flex-shrink:0;height:22px;margin:0;padding:0 10px;cursor:pointer;background:transparent;border:1px solid var(--amber,#e8c000);border-radius:2px;color:var(--amber,#e8c000);'+
+      'font-family:var(--mono,"JetBrains Mono",monospace);font-size:9px;letter-spacing:2px}';
+  var el=null, txt=null, btn=null, timer=0, fromMirror=false, locked=false;
+
+  function build(){
+    if(el) return el;
+    var st=document.createElement('style'); st.id='syn-notice-style'; st.textContent=CSS;
+    (document.head||document.documentElement).appendChild(st);
+    el=document.createElement('div'); el.id='syn-notice';
+    el.setAttribute('role','status'); el.setAttribute('aria-live','polite');
+    txt=document.createElement('span');
+    btn=document.createElement('button'); btn.type='button'; btn.textContent='RELOAD'; btn.style.display='none';
+    btn.addEventListener('click',function(){ location.reload(); });
+    el.appendChild(txt); el.appendChild(btn);
+    return el;
+  }
+  /* centred near the top of #canvas-wrap; a Lab node keeps that frame off screen → top of the window */
+  function place(){
+    var w=document.getElementById('canvas-wrap'), r=w&&w.getBoundingClientRect();
+    var ok=!!r && r.width>0 && r.height>0 && r.right>0 && r.left<window.innerWidth;
+    el.style.left=(ok?r.left+r.width/2:window.innerWidth/2)+'px';
+    el.style.top=(ok?Math.max(8,r.top+10):8)+'px';
+    el.style.maxWidth=Math.max(120,Math.min(520,(ok?r.width:window.innerWidth)-16))+'px';
+  }
+  function put(text, ms, button){
+    text=String(text==null?'':text);
+    if(!text||!document.body) return;
+    if(text.length>MAX) text=text.slice(0,MAX-1)+'…';
+    build();
+    var host=document.fullscreenElement||document.body;   /* a fullscreen element hides everything outside it */
+    if(el.parentNode!==host) host.appendChild(el);
+    txt.textContent=text;
+    btn.style.display=button?'':'none';
+    el.style.display='flex';
+    place();
+    clearTimeout(timer); timer=0;
+    if(ms!==0) timer=setTimeout(hide, ms>0?ms:DEF_MS);
+  }
+  function hide(){
+    clearTimeout(timer); timer=0; fromMirror=false; locked=false;
+    if(el) el.style.display='none';
+  }
+  function show(text, ms){ if(locked) return; fromMirror=false; put(text, ms, false); }
+  window.SynNotice={ show:show, hide:hide };
+  window.addEventListener('resize',function(){ if(el&&el.style.display!=='none') place(); });
+
+  /* ── mirror of #bb-warn ── */
+  function mirror(){
+    var w=document.getElementById('bb-warn'); if(!w||!window.MutationObserver) return;
+    function sync(){
+      var t=(w.textContent||'').replace(/^\s*!\s*/,'').trim();
+      if(t){ if(!locked){ put(t, DEF_MS, false); fromMirror=true; } }
+      else if(fromMirror) hide();
+    }
+    new MutationObserver(sync).observe(w,{childList:true,characterData:true,subtree:true});
+    if(w.textContent) sync();
+  }
+  if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',mirror); else mirror();
+
+  /* ── lost graphics context (GPU reset / sleep). The event does not bubble: capture phase reaches every canvas of the
+     page; canvases that an export creates and releases are not in the page and are not seen. No preventDefault here:
+     the effects that recover by themselves (three.js) keep doing so. ── */
+  var lost=[], lostT=0;
+  document.addEventListener('webglcontextlost',function(e){
+    if(lost.indexOf(e.target)<0) lost.push(e.target);
+    clearTimeout(lostT);
+    lostT=setTimeout(function(){
+      if(!lost.length) return;
+      var node=/[?&]synlayout=panel/.test(location.search);
+      fromMirror=false;
+      put('The graphics card was reset. Reload this effect to continue.', 0, !node);
+      locked=true;
+    },1500);
+  },true);
+  document.addEventListener('webglcontextrestored',function(e){
+    var i=lost.indexOf(e.target); if(i>=0) lost.splice(i,1);
+    if(lost.length) return;
+    clearTimeout(lostT);
+    if(locked) hide();
+  },true);
 })();

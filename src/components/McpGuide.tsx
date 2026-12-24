@@ -11,9 +11,22 @@ function isLive(u: string): boolean {
   try { return new URL(u).protocol === 'https:'; } catch { return false; }
 }
 
-/** Test hook: while the constant is empty, on localhost only, ?mcpUrl= previews the LIVE state. */
+/** The address goes inside copy-paste shell commands: normalised, and refused (→ '') if it
+ *  holds a quote, a space or a control character, typed or after normalisation. */
+function cleanUrl(u: string): string {
+  const bad = /[\s"'`\u0000-\u001f\u007f-\u009f]/;
+  if (bad.test(u)) return '';
+  try {
+    const href = new URL(u).href;
+    return bad.test(href) ? '' : href;
+  } catch { return ''; }
+}
+
+/** Test hook: development builds only — while the constant is empty, on localhost,
+ *  ?mcpUrl= previews the LIVE state. */
 function defaultUrl(): string {
   if (MCP_SERVER_URL) return MCP_SERVER_URL;
+  if (!(import.meta as unknown as { env: { DEV?: boolean } }).env.DEV) return '';
   try {
     const h = window.location.hostname;
     if (h === 'localhost' || h === '127.0.0.1') return new URLSearchParams(window.location.search).get('mcpUrl') ?? '';
@@ -80,7 +93,7 @@ function AiBlock({ name, children }: { name: string; children: React.ReactNode }
 }
 
 export default function McpGuide({ url: urlProp, onClose }: { url?: string; onClose: () => void }) {
-  const raw = urlProp ?? defaultUrl();
+  const raw = cleanUrl(urlProp ?? defaultUrl());
   const live = isLive(raw);
   const url = live ? raw : PLACEHOLDER;
   const dlg = useRef<HTMLDivElement>(null);
@@ -100,10 +113,12 @@ export default function McpGuide({ url: urlProp, onClose }: { url?: string; onCl
   const onKey = (e: React.KeyboardEvent) => {
     if (e.key === 'Escape') { e.stopPropagation(); onClose(); return; }
     if (e.key === 'Tab' && dlg.current) {
-      const f = Array.from(dlg.current.querySelectorAll<HTMLElement>('button:not(:disabled), [tabindex="0"]'));
+      const f: HTMLElement[] = Array.from(dlg.current.querySelectorAll('button:not(:disabled), [tabindex="0"]'));
       if (!f.length) return;
       const first = f[0], last = f[f.length - 1];
-      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+      // focus on the dialog itself (a click on plain text): Tab re-enters at one end
+      if (document.activeElement === dlg.current) { e.preventDefault(); (e.shiftKey ? last : first).focus(); }
+      else if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
       else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
     }
   };
@@ -121,6 +136,9 @@ export default function McpGuide({ url: urlProp, onClose }: { url?: string; onCl
         data-testid="mcp-guide"
         data-live={live ? '1' : '0'}
         onKeyDown={onKey}
+        /* focusable, so a click on plain text keeps focus (and the keys) inside the dialog */
+        tabIndex={-1}
+        style={{ outline: 'none' }}
       >
         <button ref={closeRef} type="button" className="mcpg-x" aria-label="Close" onClick={onClose} data-testid="mcp-close">✕</button>
         <h2 id="mcpg-title">Connect VFX SYNTECH to your AI</h2>

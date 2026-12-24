@@ -4,7 +4,7 @@ VFX SYNTECH — come aprire l'app
 Non serve installare niente, non serve internet, non serve nessun account.
 L'app si apre con un doppio clic, come qualsiasi programma.
 
-Funziona su:  Mac con macOS 10.15 Catalina o successivo (Apple Silicon e Intel)
+Funziona su:  Mac con macOS 12 Monterey o successivo (Apple Silicon e Intel)
               PC con Windows 10 o 11 (64 bit)
 
 
@@ -45,8 +45,10 @@ versione nuova la scarica in sottofondo mentre lavori e chiede:
 Non serve riscaricare il file .exe o .zip, e preset e impostazioni restano.
 Per controllare subito: menu VFX SYNTECH (Mac) o File (Windows, tasto Alt) >
 "Cerca aggiornamenti...". Serve internet solo per scaricare l'aggiornamento.
+L'app installa solo gli aggiornamenti firmati da VFX SYNTECH.
 Raramente (quando cambia la base dell'app) l'app dice che va riscaricata e
 apre la pagina di download: in quel caso si sostituisce il file a mano.
+Succede passando alla 0.16.0 da una versione precedente.
 
 
 USO
@@ -55,11 +57,26 @@ USO
   destra (Analog, Anamorphic, Blob Reveal, Blob Tracker, Bokeh, Invisible,
   Painting, Pointcloud, Quadtree, Time Machine).
 - Dentro l'effetto: carica un video o un'immagine, oppure usa la webcam.
-- AI LAB (barra a sinistra): gli effetti in catena, con esportazione MP4.
+- LAB (barra a sinistra): gli effetti in catena, con esportazione MP4.
 - HOME torna alla schermata iniziale.
 - Schermo intero: F11 su Windows, ctrl+cmd+F su Mac.
 
-Tutto funziona senza internet e senza account. Solo il pannello GEMINI 3.8
-(l'AI) chiede internet e una chiave Gemini gratuita, da incollare nel pannello:
+Tutto funziona senza internet e senza account. Solo il pannello GEMINI (l'AI)
+chiede internet e una chiave Gemini gratuita, da incollare nel pannello:
 https://aistudio.google.com/apikey
 Per la massima fluidità serve un computer con una scheda grafica recente.
+
+
+SICUREZZA E LICENZA
+-------------------
+- Scarica l'app solo dalla pagina ufficiale. Per controllare che un file sia
+  quello originale, confronta il suo codice con SHA256SUMS.txt:
+  Mac, nel Terminale:         shasum -a 256 (spazio, trascina il file, Invio)
+  Windows, in PowerShell:     Get-FileHash (spazio, trascina il file, Invio)
+- I tuoi video restano sul tuo computer. L'app usa internet solo per cercare
+  gli aggiornamenti e, se lo usi, per il pannello GEMINI.
+- I video che crei sono tuoi. L'app è protetta da copyright: non si può copiare,
+  rivendere o smontare. Le regole complete sono nel file LICENSE.txt e nell'app:
+  menu VFX SYNTECH (Mac) o File (Windows, tasto Alt) > "Note legali".
+
+Copyright (c) 2026 State. Tutti i diritti riservati.

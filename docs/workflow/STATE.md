@@ -29,6 +29,38 @@ lighting, frame cost and the platform traps, harness playbook, open items).
 
 ## Next step
 
+**SESSIONE 2026-12-23 (notte) — CONTROLLO DI SICUREZZA COMPLETO: L'APP SI PREPARA AL GRANDE PUBBLICO. PRIMA PARTE SUL BRANCH, NON SU `main`.**
+Operatore: *"Controllo sicurezza app … scoprissi tutti i bug tutti i problemi tutte le fragilità … L'applicazione deve essere pronta per
+essere pubblicata. Al grande pubblico. Non me la devono clonare. Deve essere a prova di hacker."* Orchestrazione: sessione principale
+(app desktop, aggiornamenti, build protetta, licenze, documenti), agenti Opus (server e Gemini, export, Lab, MCP) e Sonnet (interfaccia,
+effetti, errori silenziosi, licenze), revisione Opus (`syn-reviewer`) prima di ogni commit.
+**Tutto il dettaglio sta in `16-SECURITY.md`**: minacce, registro dei difetti con lo stato di ognuno, protezione anti-clonazione, controlli
+permanenti, cosa può fare solo l'operatore. Qui restano le decisioni.
+- **App desktop 0.16.0.** Electron 32 → 43 (32 non riceve più correzioni). 43 è l'ultima serie che gira su macOS 12, il sistema del Mac
+  dell'operatore; restano fuori macOS 10.15 e 11. `SHELL_API` 1 → 2: chi ha l'app fino alla 0.15.0 deve **riscaricarla una volta**, poi
+  torna ad aggiornarsi da sola.
+- **Aggiornamenti firmati** (Ed25519). La metà privata è il segreto GitHub `SYNTECH_UPDATE_KEY`, che mette l'operatore. Finché manca, le
+  build escono non firmate e le app installate aprono solo la pagina dei download, senza installare niente.
+- **Codice protetto.** `tools/build/protect.mjs` lavora sulla copia in `dist/`; gli HTML degli effetti in `public/effects/` restano la verità.
+  Nell'app desktop le pagine stanno in un solo file cifrato (`app.bin`), senza strumenti per sviluppatori. Immagini identiche per i dieci
+  effetti (`verify-protected.cjs`).
+- **Due copie dell'app dallo stesso codice:** quella di prova, aperta a Playwright e con una chiave di firma usa e getta, e quella
+  pubblicata, chiusa, controllata da fuori (`verify-sealed.cjs`).
+- **Effetti:** solo correzioni delimitate `SYNTECH-FIX (2026-12-23, …)`. L'aspetto non cambia, salvo **LIQUID di Bokeh, che ora funziona**
+  (prima la transizione non usciva dal bordo sinistro). Testi visibili tutti in inglese.
+- **Unito il ramo `claude/festive-babbage-n8ew18`** (voce sotto): test dell'intro, lenti sul processore, mascotte dopo l'intro.
+- **Il repo lo renderà privato l'operatore, quando farà uscire l'app** (*"Non farlo tu, lo farò io"*). Passi, e come si continua a
+  lavorare con Claude dopo: `DESKTOP.md`, "Rendere privato il codice".
+- **Trovato in revisione e corretto prima del push:** moduli cercati sul disco da un aggiornamento firmato (`onlyBuiltIns`), riapertura
+  senza fine su un disco non scrivibile, server che non risponde mai, cartella temporanea di Windows condivisa fra due avvii, Bokeh che
+  spegneva la webcam aprendo la finestra dei file, Blob Tracker che chiedeva la webcam collegando un dispositivo.
+- **Prove su Linux:** aggiornamento 28/28, app impacchettata 41/41, copia chiusa 18/18, interfaccia 30/30, effetti: Blob Tracker 47, Quadtree e
+  Time Machine 80, gli altri suite `verify-fixes-group-a/-b` senza errori. `verify-portable.cjs` gira solo su Windows, quindi solo su GitHub.
+- **Lasciati come sono:** i pad XY di Bokeh e Blob Reveal ritoccano due valori quando si muovono (FXA-26, FXB-16): è il carattere originale.
+- **Primo pacchetto (questo commit):** app desktop, aggiornamenti, build protetta, server web, interfaccia, dieci effetti, licenze, documenti.
+- **Prossimo passo:** secondo pacchetto (Lab e pannello Gemini `LAB-*`, export `EXP-*`, MCP `MCP-*`), revisione, poi `main` se le build di GitHub su
+  Mac e Windows sono verdi. Le voci ◐ del registro sono quelle ancora da chiudere.
+
 **SESSIONE 2026-12-23 — IL TEST DELL'APP DESKTOP NON CADE PIÙ A 15 s SUL MAC LENTO DI GITHUB. FATTO SUL BRANCH, NON SU `main`.**
 Operatore: *"il test dell'app desktop impacchettata non deve più fallire sul Mac di GitHub solo perché la macchina è lenta a far
 comparire l'intro … Alzare solo quel limite … Non togliere e non allentare i controlli che seguono … Conviene unire questa modifica al

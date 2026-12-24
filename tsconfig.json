@@ -23,5 +23,5 @@
     "allowImportingTsExtensions": true,
     "noEmit": true
   },
-  "exclude": ["node_modules", "mcp", "dist", "dist-desktop", "release"]
+  "exclude": ["node_modules", "mcp", "dist", "dist-server", "dist-desktop", "release", "release-test"]
 }

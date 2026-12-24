@@ -1462,11 +1462,19 @@ const PRESETS = [
 /* =========================================
    WEBGL INIT
    ========================================= */
+/* SYNTECH-FIX (2026-12-23, FXA-13): #bb-warn does not exist in this page, so messages go through here to the shared notice */
+function bkWarn(msg,ms){
+  try{
+    if(window.SynNotice){ window.SynNotice.show(msg,ms); return; }
+    if(document.readyState!=='complete') window.addEventListener('load',function(){ try{ if(window.SynNotice) window.SynNotice.show(msg,ms); }catch(e){} },{once:true});
+  }catch(e){}
+}
 const canvas=document.getElementById('glcanvas');
 canvas.width=CONFIG.W; canvas.height=CONFIG.H;
 const gl=canvas.getContext('webgl',{alpha:false,antialias:false,preserveDrawingBuffer:true,powerPreference:'high-performance'})
         ||canvas.getContext('experimental-webgl',{preserveDrawingBuffer:true});
-if(!gl){const el=document.getElementById('bb-warn'); if(el) el.textContent='! WebGL NOT SUPPORTED'; throw new Error('no webgl');}
+/* SYNTECH-FIX (2026-12-23, FXA-28): no WebGL left a dead page with no message */
+if(!gl){bkWarn('WebGL is not available, so this effect cannot run on this browser or graphics setup.',0); throw new Error('no webgl');}
 // document.getElementById('bb-gl').textContent=gl.getParameter(gl.RENDERER)||'WebGL'; // REMOVED: bottombar elements don't exist
 
 /* =========================================
@@ -2434,7 +2442,7 @@ function drawBgFx(t, srcTex){
     gl.useProgram(PLQ);
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D,srcTex);          gl.uniform1i(ULQ.u_tex,0);
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D,maskBlurFBO.tex); gl.uniform1i(ULQ.u_mask,1);
-    gl.uniform1f(ULQ.u_amount, P.lqAmount);
+    gl.uniform1f(ULQ.u_amount, P.lqAmount*12.5); /* SYNTECH-FIX (2026-12-23, FXA-05): the knob range 0..0.08 is mapped to the wipe progress 0..1; unmapped, the wipe never left the left edge */
     gl.uniform1f(ULQ.u_speed,  P.lqSpeed);
     gl.uniform1f(ULQ.u_scale,  P.lqScale);
     gl.uniform1f(ULQ.u_time,   t);
@@ -2572,18 +2580,40 @@ video.addEventListener('loadedmetadata',()=>{
   document.getElementById('info-file').textContent=(video.src||'').split('/').pop().slice(-18)||'--';
   const icSrc=document.getElementById('ic-source'); if(icSrc) icSrc.textContent='VIDEO';
   const icRes=document.getElementById('ic-res'); if(icRes) icRes.textContent=video.videoWidth+'×'+video.videoHeight;
+  if(currentURL&&!video.srcObject&&!video.videoWidth){bkVideoFailed();return;} /* SYNTECH-FIX (2026-12-23, FXA-11): a codec the browser cannot show (HEVC, ProRes) loads with no picture and no error */
   setPillLive(true);
   video.play().then(()=>{STATE.isPlaying=true;}).catch(()=>document.getElementById('play-overlay').classList.add('show'));
   updatePlayUI();
 });
-// video.addEventListener('error',()=>{document.getElementById('bb-warn').textContent='! VIDEO ERROR';}); // REMOVED: bottombar elements don't exist
+/* SYNTECH-FIX (2026-12-23, FXA-11): an unreadable file left a black frame, no drop area and no message */
+function bkVideoFailed(){
+  if(!currentURL||video.srcObject||video.getAttribute('src')!==currentURL)return;
+  URL.revokeObjectURL(currentURL); currentURL=null;
+  video.removeAttribute('src'); video.load();
+  STATE.hasVideo=false; STATE.isPlaying=false;
+  setPillLive(false);
+  ['info-res','info-file','ic-res'].forEach(id=>{const el=document.getElementById(id); if(el) el.textContent='--';});
+  const s=document.getElementById('ic-source'); if(s) s.textContent='NONE';
+  document.getElementById('file-input').value='';
+  document.getElementById('play-overlay').classList.remove('show');
+  document.getElementById('drop-overlay').style.display='flex';
+  updatePlayUI();
+  bkWarn('This file cannot be opened: unsupported format or codec.');
+}
+video.addEventListener('error',bkVideoFailed);
+
+/* SYNTECH-FIX (2026-12-23, FXA-21): one counter for source choices, so a late webcam stream or photo never replaces a newer pick */
+let _srcSeq=0, _camAsk=0;
 
 function loadVideoFile(file){
   if(!file)return;
   /* Stop webcam if active */
   if(STATE.webcamActive) stopWebcam();
+  _srcSeq++;
   if(currentURL)URL.revokeObjectURL(currentURL);
   currentURL=URL.createObjectURL(file);
+  /* SYNTECH-FIX (2026-12-23, FXA-01/FXA-10): after a photo or the webcam the element stayed muted and non-looping */
+  video.muted=false; video.loop=STATE.isLooping;
   video.src=currentURL; video.load();
   STATE.hasVideo=true;
   document.getElementById('drop-overlay').style.display='none';
@@ -2601,27 +2631,43 @@ async function toggleWebcam(){
   STATE.webcamActive ? stopWebcam() : await startWebcam();
 }
 
+/* SYNTECH-FIX (2026-12-23, FXA-21): a second press during the permission prompt opened a second stream; an unplugged camera froze the picture */
 async function startWebcam(){
+  if(_camAsk&&_camAsk===_srcSeq)return;
+  const my=_camAsk=++_srcSeq;
+  let stream=null;
   try{
-    webcamStream=await navigator.mediaDevices.getUserMedia({
+    stream=await navigator.mediaDevices.getUserMedia({
       video:{width:{ideal:1920},height:{ideal:1080},frameRate:{ideal:30}},
       audio:false
     });
-    video.srcObject=webcamStream;
-    video.loop=false;
-    await video.play();
-    STATE.hasVideo=true;
-    STATE.webcamActive=true;
-    document.getElementById('webcam-led').style.background='var(--red)';
-    document.getElementById('webcam-label').textContent='WEBCAM ON';
-    document.getElementById('btn-webcam').classList.add('on');
-    document.getElementById('info-file').textContent='WEBCAM';
-    document.getElementById('drop-overlay').style.display='none';
-    /* Webcam active — REC still works for live capture */
-//     document.getElementById('bb-warn').textContent=''; // REMOVED: bottombar elements don't exist
   }catch(e){
-//     document.getElementById('bb-warn').textContent='! Webcam: '+e.message; // REMOVED: bottombar elements don't exist
+    if(_camAsk===my)_camAsk=0;
+    /* SYNTECH-FIX (2026-12-23, FXA-13): a denied, missing or busy camera did nothing at all */
+    if(my===_srcSeq) bkWarn(e&&e.name==='NotAllowedError'?'Camera access was denied. Allow it in the browser settings.'
+      :e&&e.name==='NotFoundError'?'No camera was found.':'The camera could not be started. It may be in use by another app.');
+    return;
   }
+  if(my!==_srcSeq){stream.getTracks().forEach(t=>t.stop());return;}
+  if(webcamStream)webcamStream.getTracks().forEach(t=>t.stop());
+  webcamStream=stream;
+  stream.getVideoTracks().forEach(t=>t.addEventListener('ended',()=>{
+    if(webcamStream!==stream)return;
+    stopWebcam(); bkWarn('The camera was disconnected. Webcam is off.');
+  }));
+  video.srcObject=stream;
+  video.loop=false;
+  try{ await video.play(); }catch(e){}
+  if(_camAsk===my)_camAsk=0;
+  if(webcamStream!==stream||my!==_srcSeq)return;
+  STATE.hasVideo=true;
+  STATE.webcamActive=true;
+  document.getElementById('webcam-led').style.background='var(--red)';
+  document.getElementById('webcam-label').textContent='WEBCAM ON';
+  document.getElementById('btn-webcam').classList.add('on');
+  document.getElementById('info-file').textContent='WEBCAM';
+  document.getElementById('drop-overlay').style.display='none';
+  /* Webcam active — REC still works for live capture */
 }
 
 function stopWebcam(){
@@ -2630,6 +2676,11 @@ function stopWebcam(){
     webcamStream=null;
   }
   video.srcObject=null;
+  /* SYNTECH-FIX (2026-12-23, FXA-02): the old src stayed on the element, so the last file reloaded and played with sound behind the drop area */
+  video.removeAttribute('src'); video.load();
+  STATE.isPlaying=false; setPillLive(false); updatePlayUI();
+  ['info-res','ic-res'].forEach(id=>{const el=document.getElementById(id); if(el) el.textContent='--';});
+  { const s=document.getElementById('ic-source'); if(s) s.textContent='NONE'; }
   STATE.webcamActive=false;
   STATE.hasVideo=false;
   document.getElementById('webcam-led').style.background='';
@@ -2647,7 +2698,7 @@ let segCanvas=null,segCtx=null;
 
 function initSegmenter(){
   if(typeof SelfieSegmentation==='undefined'){
-//     document.getElementById('bb-warn').textContent='! MediaPipe not loaded'; // REMOVED: bottombar elements don't exist
+    bkWarn('The subject detector could not be loaded. Reload this effect.'); /* SYNTECH-FIX (2026-12-23, FXA-13): failed silently */
     return;
   }
 
@@ -2660,7 +2711,7 @@ function initSegmenter(){
   segmenter.initialize().then(()=>{
 //     document.getElementById('bb-stage').textContent='STAGE: SEGMENT → TEMPORAL → BLUR → BOKEH → COMPOSITE'; // REMOVED: bottombar elements don't exist
   }).catch(e=>{
-//     document.getElementById('bb-warn').textContent='! Segmenter init failed'; // REMOVED: bottombar elements don't exist
+    bkWarn('The subject detector could not start. Reload this effect.'); /* SYNTECH-FIX (2026-12-23, FXA-13): failed silently */
     console.error(e);
   });
 }
@@ -2824,7 +2875,7 @@ CA.addEventListener('dragleave',()=>{DO.classList.remove('drag-over');if(STATE.h
 CA.addEventListener('dragover',e=>{e.preventDefault();e.dataTransfer.dropEffect='copy';});
 CA.addEventListener('drop',e=>{e.preventDefault();DO.classList.remove('drag-over');const f=e.dataTransfer.files?.[0];if(f)loadVideoFile(f);else if(STATE.hasVideo)DO.style.display='none';});
 (function(){ const b=document.getElementById('browse-btn'); if(b) b.addEventListener('click',()=>document.getElementById('file-input').click()); })();
-(function(){const _el=document.getElementById('file-input');if(_el)_el.addEventListener('change',function(){if(this.files?.[0])loadVideoFile(this.files[0]);});})();
+(function(){const _el=document.getElementById('file-input');if(_el)_el.addEventListener('change',function(){const f=this.files?.[0];this.value='';if(f)loadVideoFile(f);});})(); /* SYNTECH-FIX (2026-12-23, FXA-30): the same file could not be picked twice */
 (function(){const _el=document.getElementById('play-overlay');if(_el)_el.addEventListener('click',()=>{video.play().then(()=>{STATE.isPlaying=true;document.getElementById('play-overlay').classList.remove('show');updatePlayUI();}).catch(console.error);});})();
 
 /* =========================================
@@ -3387,8 +3438,8 @@ function getBestMime(){
 function toggleRec(){
   const btn=document.getElementById('btn-rec');
   if(!mediaRec){
-    if(anamMediaRec){const el=document.getElementById('bb-warn'); if(el) el.textContent='! Stop Anamorphic Export first'; return;}
-    if(!STATE.hasVideo){const el=document.getElementById('bb-warn'); if(el) el.textContent='! Load video first'; return;}
+    if(anamMediaRec){bkWarn('Stop the Anamorphic export first.'); return;} /* SYNTECH-FIX (2026-12-23, FXA-13): message written to a missing element */
+    if(!STATE.hasVideo){bkWarn('Load a video first.'); return;} /* SYNTECH-FIX (2026-12-23, FXA-13): message written to a missing element */
     /* Cattura il canvas WebGL DIRETTAMENTE via captureStream(): è un 1:1,
        nessun crop/scala richiesto, quindi non serve nessun canvas 2D
        intermedio né un drawImage(canvas,...) ad ogni frame — quel readback
@@ -3497,8 +3548,8 @@ function anamCapLoop(){
 function toggleAnamRec(){
   const btn=document.getElementById('btn-rec-anam');
   if(!anamMediaRec){
-    if(mediaRec){const el=document.getElementById('bb-warn'); if(el) el.textContent='! Stop normal REC first'; return;}
-    if(!STATE.hasVideo){const el=document.getElementById('bb-warn'); if(el) el.textContent='! Load video first'; return;}
+    if(mediaRec){bkWarn('Stop the normal REC first.'); return;} /* SYNTECH-FIX (2026-12-23, FXA-13): message written to a missing element */
+    if(!STATE.hasVideo){bkWarn('Load a video first.'); return;} /* SYNTECH-FIX (2026-12-23, FXA-13): message written to a missing element */
 
     /* Size the export canvas to the true anamorphic frame */
     const nativeAR = CONFIG.W/CONFIG.H;
@@ -3608,7 +3659,9 @@ function toggleAnamRec(){
    KEYBOARD
    ========================================= */
 document.addEventListener('keydown',e=>{
-  if(e.target.tagName==='INPUT')return;
+  /* SYNTECH-FIX (2026-12-23, FXA-15): Ctrl/Cmd/Alt combinations also ran the shortcuts (Ctrl+R export, Ctrl+1 preset) */
+  if(e.ctrlKey||e.metaKey||e.altKey||e.target.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName))return;
+  if(e.repeat){if(e.code==='Space')e.preventDefault();return;}
   switch(e.code){
     case 'Space': e.preventDefault(); togglePlay(); break;
     case 'KeyF':  goFullscreen(); break;
@@ -3734,21 +3787,22 @@ function updateBshapeUI(nx, ny){
 })();
 
 /* ── SOURCE SELECTOR ─────────────────────────────── */
+/* SYNTECH-FIX (2026-12-23, FXA-17): dialog closed without a file while the webcam runs: WEBCAM is the lit one again */
+function srcStillWebcam(){ if(STATE.webcamActive) ['image','video','webcam'].forEach(m=>{const el=document.getElementById('src-'+m); if(el) el.classList.toggle('on',m==='webcam');}); }
 function srcSelect(mode){
   document.querySelectorAll('#src-sel .seg-btn, #src-image, #src-video, #src-webcam, #src-camera').forEach(b=>b.classList.remove('on'));
   if(mode==='image'){
     const el=document.getElementById('src-image'); if(el) el.classList.add('on');
-    if(STATE.webcamOn) toggleWebcam();
+    /* SYNTECH-FIX (2026-12-23, FXA-17): the webcam goes off when a file is really chosen (loadVideoFile, photoLoad), not when the dialog opens */
     const inp=document.getElementById('file-input');
-    if(inp){ inp.accept='image/*'; inp.click(); }
+    if(inp){ inp.accept='image/*'; inp.oncancel=srcStillWebcam; inp.click(); }
   } else if(mode==='video'){
     const el=document.getElementById('src-video'); if(el) el.classList.add('on');
-    if(STATE.webcamOn) toggleWebcam();
     const inp=document.getElementById('file-input');
-    if(inp){ inp.accept='video/*'; inp.click(); }
+    if(inp){ inp.accept='video/*'; inp.oncancel=srcStillWebcam; inp.click(); }
   } else if(mode==='webcam'||mode==='camera'){
     const el=document.getElementById('src-'+mode); if(el) el.classList.add('on');
-    if(!STATE.webcamOn) toggleWebcam();
+    if(!STATE.webcamActive) toggleWebcam(); /* SYNTECH-FIX (2026-12-23, FXA-17): pressing WEBCAM while it was on turned it off */
   }
 }
 
@@ -3893,33 +3947,43 @@ requestAnimationFrame(syncSectionTitleGradients);
       el.dispatchEvent(new Event('change',{bubbles:true}));}}}
   function ledGet(ids){var o={};for(var i=0;i<ids.length;i++){var el=document.getElementById(ids[i]);
     if(el)o[ids[i]]=el.classList.contains('on');}return o;}
-  function ledApply(o){if(!o)return;for(var id in o){var el=document.getElementById(id);
+  /* SYNTECH-FIX (2026-12-23, FXA-29): clicked any element id found in the message */
+  function ledApply(o){if(!o)return;for(var id in o){if(TOGS.indexOf(id)<0)continue;var el=document.getElementById(id);
     if(el&&el.classList.contains('on')!==!!o[id])el.click();}}
   var TOGS=['tog-anamLetterbox','tog-anamBreathing','btn-bshape'];
   function knobGet(){var o={};var ks=document.querySelectorAll('.knob[data-id]');
     for(var i=0;i<ks.length;i++)o[ks[i].dataset.id]=parseFloat(ks[i].dataset.val);return o;}
   function knobApply(o){if(!o||typeof setKnob!=='function')return;
-    for(var id in o){var k=document.querySelector('.knob[data-id="'+id+'"]');
-      if(k)setKnob(k,parseFloat(o[id]));}}
+    for(var id in o){if(!/^\w+$/.test(id))continue;var k=document.querySelector('.knob[data-id="'+id+'"]'); /* SYNTECH-FIX (2026-12-23, FXA-29): knob ids only */
+      if(k&&isFinite(parseFloat(o[id])))setKnob(k,parseFloat(o[id]));}}
   function styleGet(){var b=document.querySelector('#style-sel .seg-btn.on');
     var all=document.querySelectorAll('#style-sel .seg-btn');
     for(var i=0;i<all.length;i++)if(all[i]===b)return i;return -1;}
   function styleApply(i){if(i==null||i<0)return;var all=document.querySelectorAll('#style-sel .seg-btn');
     if(all[i]&&!all[i].classList.contains('on'))all[i].click();}
-  function collect(){return {sliders:slVals(),knobs:knobGet(),style:styleGet(),toggles:ledGet(TOGS)};}
-  function apply(s){if(!s)return;slApply(s.sliders);knobApply(s.knobs);styleApply(s.style);ledApply(s.toggles);}
+  /* SYNTECH-FIX (2026-12-23, FXA-08): the BG FX choice and the custom bokeh shape were not saved */
+  function bgfxGet(){var b=document.querySelector('#bgfx-sel .seg-btn.on');return b?parseInt(b.dataset.bgfx):0;}
+  function bgfxApply(i){if(typeof i!=='number'||i%1!==0)return;var b=document.querySelector('#bgfx-sel .seg-btn[data-bgfx="'+i+'"]');
+    if(b&&!b.classList.contains('on'))b.click();}
+  function shapeApply(p){if(!p||!Number.isFinite(p.x)||!Number.isFinite(p.y))return;
+    var c=function(v){return Math.max(0,Math.min(1,v));};
+    updateBshapeUI(c((p.x+1)/2),c((1-p.y)/2));}
+  function collect(){return {sliders:slVals(),knobs:knobGet(),style:styleGet(),toggles:ledGet(TOGS),bgfx:bgfxGet(),shape:{x:BSHAPE.x,y:BSHAPE.y}};}
+  function apply(s){if(!s)return;slApply(s.sliders);knobApply(s.knobs);styleApply(s.style);ledApply(s.toggles);bgfxApply(s.bgfx);shapeApply(s.shape);}
   window.__synBridge={collect:collect,apply:apply}; /* SYNTECH-LAB */
   window.addEventListener('message',function(ev){
+    /* SYNTECH-FIX (2026-12-23, FXA-29): only the shell that frames this page may talk to it */
+    if(!ev||ev.source!==window.parent||ev.origin!==location.origin)return;
     var d=ev&&ev.data;
     if(!d||typeof d!=='object'||typeof d.type!=='string')return;
     if(d.type==='syn:get-settings'){
       var p={};try{p=collect()||{};}catch(e){}
-      try{window.parent.postMessage({type:'syn:settings',payload:p},'*');}catch(e){}
+      try{window.parent.postMessage({type:'syn:settings',payload:p},location.origin);}catch(e){} /* SYNTECH-FIX (2026-12-23, FXA-29): was '*' */
     }else if(d.type==='syn:apply-settings'){
       try{apply(d.payload||{});}catch(e){}
     }
   });
-  function announce(){try{window.parent.postMessage({type:'syn:ready',payload:{id:MODULE_ID}},'*');}catch(e){}}
+  function announce(){try{window.parent.postMessage({type:'syn:ready',payload:{id:MODULE_ID}},location.origin);}catch(e){}} /* SYNTECH-FIX (2026-12-23, FXA-29): was '*' */
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',announce);
   else announce();
 })();
@@ -3963,6 +4027,7 @@ requestAnimationFrame(syncSectionTitleGradients);
     if(currentURL){ URL.revokeObjectURL(currentURL); currentURL=null; }
     video.removeAttribute('src');                 /* a previous file must not come back on null */
     cur=stream;
+    _srcSeq++; /* SYNTECH-FIX (2026-12-23, FXA-21): the Lab stream wins over a pending webcam or photo */
     video.srcObject=stream; video.muted=true;
     STATE.hasVideo=true;
     $('drop-overlay').style.display='none';
@@ -4253,13 +4318,19 @@ requestAnimationFrame(syncSectionTitleGradients);
     if(video.srcObject===p.stream){ try{ video.pause(); }catch(e){} video.srcObject=null; }
     try{ p.stream.getTracks().forEach(function(t){ t.stop(); }); }catch(e){}
     p.cv.width=0;
+    if(p.url) URL.revokeObjectURL(p.url); /* SYNTECH-FIX (2026-12-23, FXA-19): every photo stayed in memory */
   }
   async function photoLoad(file){
     var url=URL.createObjectURL(file), img=new Image();
+    var my=++_srcSeq; /* SYNTECH-FIX (2026-12-23, FXA-21): a slow photo decode must not replace a newer pick */
     try{
       await new Promise(function(res,rej){ img.onload=res; img.onerror=function(){ rej(new Error('this picture could not be decoded')); }; img.src=url; });
       if(img.decode) try{ await img.decode(); }catch(e){}
-    }catch(e){ URL.revokeObjectURL(url); status('✕ '+e.message); return; }
+    }catch(e){ URL.revokeObjectURL(url); if(my!==_srcSeq) return; status('✕ '+e.message);
+      /* SYNTECH-FIX (2026-12-23, FXA-11): a dropped picture that cannot be decoded left no drop area and no visible message */
+      if(!STATE.hasVideo) $('drop-overlay').style.display='flex';
+      bkWarn('This picture cannot be opened: unsupported format or damaged file.'); return; }
+    if(my!==_srcSeq){ URL.revokeObjectURL(url); return; }
     var w=img.naturalWidth, h=img.naturalHeight;
     if(!w||!h){ URL.revokeObjectURL(url); status('✕ this picture has no size'); return; }
     if(STATE.webcamActive) stopWebcam();

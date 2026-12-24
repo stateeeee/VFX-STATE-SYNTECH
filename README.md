@@ -1,24 +1,33 @@
 <div align="center">
-<img width="1200" height="475" alt="GHBanner" src="https://ai.google.dev/static/site-assets/images/share-ais-513315318.png" />
+<img width="160" alt="VFX SYNTECH" src="desktop/icon.png" />
+
+# VFX SYNTECH
+
+Audio- and video-reactive effects for music videos. Ten real-time effects, a Lab that chains them, lossless MP4 export.
+Built by State, a music-video director.
 </div>
 
-# Run and deploy your AI Studio app
+**Download:** the [Releases](../../releases/latest) page. Windows 10/11 and macOS 12 or newer, no installation, no
+account, works offline. How to open it: `LEGGIMI.txt` (Italian), next to the files.
 
-This contains everything you need to run your app locally.
+**This is not open source.** Copyright (c) 2026 State, all rights reserved. Being able to read this code gives no right to
+use it: see [LICENSE](LICENSE). Libraries by others keep their own licences: [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt).
 
-View your app in AI Studio: https://ai.studio/apps/c045ad8a-86b0-4e20-8736-007d8402468f
+## Working on it
 
-## Run Locally
+Node.js 22 or newer.
 
-**Prerequisites:**  Node.js
+```bash
+npm install
+npm run dev            # http://localhost:3000, this computer only
+npm run lint
+npm run build          # dist/ (protected web app) + dist-server/ (the server, never published)
+npm start              # the built version
+npm run desktop        # the desktop app, not packaged
+```
 
+Only the Gemini panel (Art Director, Agent, Optimizer) needs a key, free at https://aistudio.google.com/apikey: paste it in
+the panel, or put `GEMINI_API_KEY` in `.env.local` (see `.env.example`). Everything else works without one.
 
-1. Install dependencies:
-   `npm install`
-2. Optional — only the Gemini panel (Art Director, Agent, Optimizer) needs a
-   Gemini API key (free at https://aistudio.google.com/apikey). Paste it in the
-   Gemini panel, or put `GEMINI_API_KEY` in [.env.local](.env.local) (see
-   `.env.example`). Without a key the AI modes are simply locked; every non-AI
-   feature works without one.
-3. Run the app:
-   `npm run dev`
+Start from [CLAUDE.md](CLAUDE.md) and [docs/workflow/](docs/workflow/README.md): `STATE.md` says what is done and what is
+next, `DESKTOP.md` how the app is built and published, `16-SECURITY.md` how it is protected.

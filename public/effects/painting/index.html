@@ -1075,6 +1075,9 @@ function setStatus(msg, isError){
   const el = $('src-status');
   el.textContent = msg || '';
   el.classList.toggle('err', !!isError);
+  /* SYNTECH-FIX (2026-12-23, FXB-12): the Source section is closed by default: an error on this line was not seen.
+     The shared notice says it only when the line itself is not on screen (never twice). */
+  if(isError && msg && el.checkVisibility && !el.checkVisibility() && window.SynNotice) window.SynNotice.show(msg);
 }
 function stopImage(){
   if(imgTimer){ clearInterval(imgTimer); imgTimer = null; }
@@ -1100,7 +1103,7 @@ function stopImage(){
     setMode('webcam');
     setStatus('');
     if(!real){
-      const err = new Error('la webcam richiede https:// oppure localhost');
+      const err = new Error('not available here'); /* SYNTECH-FIX (2026-12-23, FXB-15): Italian developer hint */
       err.name = 'SecurityError'; setStatus('WEBCAM — ' + err.message, true); throw err;
     }
     try{
@@ -1115,12 +1118,18 @@ function stopImage(){
   };
 })();
 
+/* SYNTECH-FIX (2026-12-23, FXB-12/13/19): one counter per source pick, the video file's object URL, a pending camera prompt */
+let _srcReq = 0, _vidURL = null, _camPending = false;
+function _dropVidURL(){ if(_vidURL){ URL.revokeObjectURL(_vidURL); _vidURL = null; } }
+
 /* ---------- IMMAGINE ---------- */
 function loadImageFile(f){
   if(!f || !f.type.startsWith('image/')) return;
   const url = URL.createObjectURL(f);
   const img = new Image();
+  const req = ++_srcReq; /* SYNTECH-FIX (2026-12-23, FXB-12): a late image replaced a newer source */
   img.onload = ()=>{
+    if(req!==_srcReq){ URL.revokeObjectURL(url); return; }
     stopImage();
     /* SYNTECH-PREVIEW: the WHOLE photo at its own aspect (was: a 1920×1080 canvas, the photo cover-cropped into it — the
        preview cut the photo). Native size, long side capped at 1920; the engine's frame follows this aspect
@@ -1145,7 +1154,7 @@ function loadImageFile(f){
     URL.revokeObjectURL(url);
     $('btnCam').click();                      // il motore prende lo stream e parte
   };
-  img.onerror = ()=>{ URL.revokeObjectURL(url); setStatus('IMAGE — file non valido', true); };
+  img.onerror = ()=>{ URL.revokeObjectURL(url); if(req===_srcReq) setStatus('IMAGE — cannot open this file', true); }; /* SYNTECH-FIX (2026-12-23, FXB-12/15) */
   img.src = url;
 }
 $('btnImg').addEventListener('click', ()=>$('fi-img').click());
@@ -1206,7 +1215,7 @@ vidEl.addEventListener('loadeddata', ()=>{
     audioOn = false; applyAudio();
     _autoMuted = true;   /* SYNTECH-FIX: muted by the browser, not by the user → the next gesture turns AUDIO back on */
     vidEl.play().catch(()=>{});
-    setStatus('AUDIO BLOCCATO DAL BROWSER — premi AUDIO per attivarlo', true);
+    setStatus('AUDIO BLOCKED BY THE BROWSER — press AUDIO to turn it on', true); /* SYNTECH-FIX (2026-12-23, FXB-15): was Italian */
   }
   updateExportUI();
   updatePlayUI();
@@ -1306,7 +1315,7 @@ async function enterExportSize(){
   window.dispatchEvent(new Event('resize'));
   await nextFrames(6);
   if(c.width !== EX_W || c.height !== EX_H)
-    throw new Error('il canvas è ' + c.width + '×' + c.height + ' invece di ' + EX_W + '×' + EX_H);
+    throw new Error('the canvas is ' + c.width + '×' + c.height + ' instead of ' + EX_W + '×' + EX_H); /* SYNTECH-FIX (2026-12-23, FXB-15): was Italian */
   $('res-tag').textContent = 'EXPORT ' + EX_W + ' × ' + EX_H;
 }
 function leaveExportSize(){
@@ -1357,10 +1366,10 @@ function toggleExport(){ exporting ? cancelExport() : startExport(); }
 async function startExport(){
   if(exporting) return;
   if(sourceMode !== 'video' || !(vidEl.readyState >= 2) || !isFinite(vidEl.duration)){
-    setExStatus('CARICA UN VIDEO PER ESPORTARE', true); return;
+    setExStatus('LOAD A VIDEO TO EXPORT', true); return; /* SYNTECH-FIX (2026-12-23, FXB-15): was Italian */
   }
   const canvas = $('c');
-  if(!EX_MIME || !canvas.captureStream){ setExStatus('EXPORT NON SUPPORTATO DA QUESTO BROWSER', true); return; }
+  if(!EX_MIME || !canvas.captureStream){ setExStatus('EXPORT NOT SUPPORTED BY THIS BROWSER', true); return; } /* SYNTECH-FIX (2026-12-23, FXB-15): was Italian */
   setExStatus('');
   const ex = exporting = {chunks:[], cancelled:false, prevLoop:vidEl.loop, mime:EX_MIME, timer:null, rec:null, onEnded:null};
   try{
@@ -1383,7 +1392,7 @@ async function startExport(){
     const rec = ex.rec = new MediaRecorder(stream, {mimeType:EX_MIME, videoBitsPerSecond:bps, audioBitsPerSecond:320000});
     ex.actual = rec.mimeType || EX_MIME;      // codec realmente scelto dal browser
     rec.ondataavailable = e=>{ if(e.data && e.data.size) ex.chunks.push(e.data); };
-    rec.onerror = ()=>{ setExStatus('ERRORE DI REGISTRAZIONE', true); ex.cancelled = true; try{ rec.stop(); }catch(e){} };
+    rec.onerror = ()=>{ setExStatus('RECORDING ERROR', true); ex.cancelled = true; try{ rec.stop(); }catch(e){} }; /* SYNTECH-FIX (2026-12-23, FXB-15): was Italian */
     rec.onstop = ()=>finishExport(ex);
     ex.onEnded = ()=>setTimeout(()=>{ if(rec.state !== 'inactive') rec.stop(); }, 350);   // lascia scaricare l'ultimo fotogramma
     vidEl.addEventListener('ended', ex.onEnded, {once:true});
@@ -1401,7 +1410,7 @@ async function startExport(){
     }, 200);
   }catch(err){
     console.error(err);
-    setExStatus('EXPORT FALLITO — ' + (err.message || err.name), true);
+    setExStatus('EXPORT FAILED — ' + (err.message || err.name), true); /* SYNTECH-FIX (2026-12-23, FXB-15): was Italian */
     ex.cancelled = true;
     if(ex.rec && ex.rec.state !== 'inactive'){ try{ ex.rec.stop(); }catch(e){} } else finishExport(ex);
   }
@@ -1425,7 +1434,7 @@ function finishExport(ex){
   updateExportUI();
   if(ex.cancelled){
     $('export-fill').style.width = '0%';
-    if(!$('export-status').classList.contains('err')) setExStatus('EXPORT ANNULLATO');
+    if(!$('export-status').classList.contains('err')) setExStatus('EXPORT CANCELLED'); /* SYNTECH-FIX (2026-12-23, FXB-15): was Italian */
   }else{
     $('export-fill').style.width = '100%';
     const blob = new Blob(ex.chunks, {type: ex.mime.split(';')[0]});
@@ -1437,7 +1446,7 @@ function finishExport(ex){
     setTimeout(()=>URL.revokeObjectURL(a.href), 120000);
     const m = (ex.actual || '').toLowerCase();
     const codec = /avc1|h264/.test(m) ? 'H.264' : /vp9/.test(m) ? 'VP9' : /vp8/.test(m) ? 'VP8' : /av01/.test(m) ? 'AV1' : '';
-    setExStatus('SALVATO ' + a.download + ' · ' + (blob.size/1048576).toFixed(1) + ' MB' + (codec ? ' · ' + codec : '') + (ext === 'webm' ? ' — MP4 NON SUPPORTATO DA QUESTO BROWSER' : ''));
+    setExStatus('SAVED ' + a.download + ' · ' + (blob.size/1048576).toFixed(1) + ' MB' + (codec ? ' · ' + codec : '') + (ext === 'webm' ? ' — MP4 NOT SUPPORTED BY THIS BROWSER' : '')); /* SYNTECH-FIX (2026-12-23, FXB-15): was Italian */
   }
   if(vidEl.loop || !ex.cancelled){ vidEl.currentTime = 0; vidEl.play().catch(()=>{}); }   // riprende l'anteprima
 }
@@ -1499,7 +1508,7 @@ function setFx(on){
   $('style-mark').classList.toggle('on', on);
 }
 function togglePaint(){
-  if(exporting){ setExStatus('PAINT resta acceso durante l\'export'); return; }
+  if(exporting){ setExStatus('PAINT stays on during the export'); return; } /* SYNTECH-FIX (2026-12-23, FXB-15): was Italian */
   setFx(!fxOn);
 }
 $('btn-paint').addEventListener('click', togglePaint);
@@ -1645,6 +1654,7 @@ document.addEventListener('wheel', e=>{
    ========================================= */
 document.addEventListener('keydown', e=>{
   if(e.target.tagName === 'INPUT') return;
+  if(e.ctrlKey || e.metaKey || e.altKey || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT' || e.target.isContentEditable) return; /* SYNTECH-FIX (2026-12-23, FXB-14): Ctrl+S / Ctrl+P also fired the shortcuts */
   if(e.code === 'Space'){ e.preventDefault(); togglePlay(); }
   else if(e.key === 'f' || e.key === 'F') goFullscreen();
   else if(e.key === 'l' || e.key === 'L') toggleLoop();
@@ -2472,24 +2482,59 @@ document.querySelectorAll('.sbtn').forEach(b=>{
     if(videoTex) injectVideo(videoTex);});});
 
 // ─── VIDEO LOAD ───────────────────────────────────────────────────────────────
+/* SYNTECH-FIX (2026-12-23, FXB-12): boot state again after a source that cannot be opened / a webcam switched off */
+function _noSource(){
+  vid.pause(); vid.srcObject=null; vid.removeAttribute('src'); vid.load(); _dropVidURL();
+  setMode(null); setStatus('');
+  document.getElementById('pill-status').classList.remove('live'); document.getElementById('pill-label').textContent='NONE'; document.getElementById('src-mark').classList.remove('on');
+  ['btnImg','btnUp','btnCam'].forEach(b=>document.getElementById(b).classList.remove('on'));
+  ['info-file','info-res'].forEach(i=>{document.getElementById(i).textContent='--';});
+  document.getElementById('ic-source').textContent='NONE'; document.getElementById('ic-res').textContent='--';
+  document.getElementById('idle').classList.remove('gone');
+  updatePlayUI();
+}
+function _videoBroken(){return !!_vidURL&&!vid.srcObject&&vid.getAttribute('src')===_vidURL;}
+function _videoFailed(){_noSource(); setStatus('VIDEO — cannot open this file (use MP4 H.264 or WebM)', true);}
+vid.addEventListener('error',()=>{if(_videoBroken())_videoFailed();});
+vid.addEventListener('loadedmetadata',()=>{if(_videoBroken()&&!vid.videoWidth)_videoFailed();});
 function loadFile(f){
   if(!f?.type.startsWith('video/'))return;
-  vid.srcObject=null; vid.src=URL.createObjectURL(f); vid.play().catch(()=>{}); /* SYNTECH-FIX: was vid.play() — a refused audible autoplay was an unhandled rejection; the UI's 'loadeddata' handler restarts it muted */
-  vid.addEventListener('loadeddata',activateVideo,{once:true});}
+  const req=++_srcReq, old=_vidURL; /* SYNTECH-FIX (2026-12-23, FXB-19): the previous file's URL was never released */
+  _vidURL=URL.createObjectURL(f);
+  vid.srcObject=null; vid.src=_vidURL; if(old)URL.revokeObjectURL(old); vid.play().catch(()=>{}); /* SYNTECH-FIX: was vid.play() — a refused audible autoplay was an unhandled rejection; the UI's 'loadeddata' handler restarts it muted */
+  vid.addEventListener('loadeddata',()=>{if(req===_srcReq)activateVideo();},{once:true});} /* SYNTECH-FIX (2026-12-23, FXB-12): a stale load of an older pick */
 document.getElementById('btnUp').addEventListener('click',()=>document.getElementById('fi').click());
-document.getElementById('fi').addEventListener('change',e=>loadFile(e.target.files[0]));
+document.getElementById('fi').addEventListener('change',e=>{const f=e.target.files[0];e.target.value='';loadFile(f);}); /* SYNTECH-FIX (2026-12-23, FXB-22): the same video could not be picked twice */
 document.getElementById('btnCam').addEventListener('click',async()=>{
+  /* SYNTECH-FIX (2026-12-23, FXB-13): the button had no off branch, a second press asked for a second stream and a late
+     stream replaced a newer file. `own` = the stream handed over by IMAGE / Lab (pendingStream), not a camera request. */
+  const own=!!pendingStream, prev=sourceMode;
+  if(!own){
+    if(_camPending)return;
+    if(sourceMode==='webcam'&&vid.srcObject){ ++_srcReq; _stopCam(); _noSource(); return; }
+    _camPending=true;
+  }
+  const req=++_srcReq;
   try{
     const s=await navigator.mediaDevices.getUserMedia({video:{width:{ideal:1280},height:{ideal:720}}});
-    vid.src=''; vid.srcObject=s; vid.play().catch(()=>{}); /* SYNTECH-FIX: was vid.play() — rejection (e.g. AbortError when a new source replaces it) was unhandled */
+    if(req!==_srcReq){ if(!own)s.getTracks().forEach(t=>t.stop()); return; }
+    vid.src=''; vid.srcObject=s; _dropVidURL(); vid.play().catch(()=>{}); /* SYNTECH-FIX: was vid.play() — rejection (e.g. AbortError when a new source replaces it) was unhandled */
     document.getElementById('btnCam').classList.add('on');
-    vid.addEventListener('loadeddata',activateVideo,{once:true});
-  }catch(e){alert('Webcam non disponibile:\n'+e.message);}});
+    if(!own)s.getVideoTracks().forEach(t=>t.addEventListener('ended',()=>{ /* camera unplugged = webcam off */
+      if(vid.srcObject!==s||sourceMode!=='webcam')return;
+      _noSource(); setStatus('WEBCAM — disconnected', true);
+    }));
+    vid.addEventListener('loadeddata',()=>{if(req===_srcReq)activateVideo();},{once:true});
+  }catch(e){
+    /* the status line already says why (UI block); a file that was playing keeps its mode and its sound */
+    if(req===_srcReq&&!own)setMode(prev);
+  }finally{ if(!own)_camPending=false; }});
 document.body.addEventListener('dragover',e=>e.preventDefault());
 document.body.addEventListener('drop',e=>{
   e.preventDefault();
   const f=[...(e.dataTransfer?.files||[])].find(f=>f.type.startsWith('video/'));
-  if(f)loadFile(f);});
+  if(f)loadFile(f);
+  else if(e.dataTransfer?.files?.length&&![...e.dataTransfer.files].some(x=>x.type.startsWith('image/'))) setStatus('This file type is not supported. Drop a video or an image.', true); /* SYNTECH-FIX (2026-12-23, FXB-12): was silent */});
 
 // ─── RESIZE ──────────────────────────────────────────────────────────────────
 window.addEventListener('resize',()=>{
@@ -2666,21 +2711,22 @@ animate(0);
     else window.addEventListener('load',function(){setTimeout(fn,0);});}
   function apply(s){if(!s)return;slApply(s.sliders);
     afterLoad(function(){
-      if(typeof s.style==='string'){var b=document.querySelector('.sbtn[data-style="'+s.style+'"]');if(b&&!b.classList.contains('on'))b.click();}
+      if(typeof s.style==='string'&&/^[a-z]+$/.test(s.style)){ /* SYNTECH-FIX (2026-12-23, FXB-17): the name goes into a selector that is clicked */var b=document.querySelector('.sbtn[data-style="'+s.style+'"]');if(b&&!b.classList.contains('on'))b.click();}
       if(typeof s.paint==='boolean'&&typeof setFx==='function'&&typeof exporting!=='undefined'&&!exporting&&s.paint!==fxOn)setFx(s.paint);
     });}
   window.__synBridge={collect:collect,apply:apply}; /* SYNTECH-LAB */
   window.addEventListener('message',function(ev){
+    if(!ev||ev.source!==window.parent||ev.origin!==location.origin)return; /* SYNTECH-FIX (2026-12-23, FXB-17): only the shell that frames this page */
     var d=ev&&ev.data;
     if(!d||typeof d!=='object'||typeof d.type!=='string')return;
     if(d.type==='syn:get-settings'){
       var p={};try{p=collect()||{};}catch(e){}
-      try{window.parent.postMessage({type:'syn:settings',payload:p},'*');}catch(e){}
+      try{window.parent.postMessage({type:'syn:settings',payload:p},location.origin);}catch(e){}
     }else if(d.type==='syn:apply-settings'){
       try{apply(d.payload||{});}catch(e){}
     }
   });
-  function announce(){try{window.parent.postMessage({type:'syn:ready',payload:{id:MODULE_ID}},'*');}catch(e){}}
+  function announce(){try{window.parent.postMessage({type:'syn:ready',payload:{id:MODULE_ID}},location.origin);}catch(e){}}
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',announce);
   else announce();
 })();

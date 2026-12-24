@@ -16,14 +16,33 @@ directories:
   output: release
   buildResources: desktop
 
+publish: null # the workflow publishes, and the app has its own updater (desktop/updater.ts)
+
 files:
-  - dist/**/*
-  - "!dist/server.cjs"
-  - "!dist/server.cjs.map"
   - dist-desktop/**/*
   - desktop/icon.png
   - package.json
+  - "!**/*.map"
   - "!node_modules/**/*"
+
+# Opened from the menu, "Legal notices" (desktop/main.ts). Chromium's own come with Electron (LICENSES.chromium.html).
+extraResources:
+  - from: LICENSE
+    to: LICENSE.txt
+  - THIRD_PARTY_NOTICES.txt
+
+# The binary people download is closed (docs/workflow/16-SECURITY.md): it cannot be started as a bare Node
+# (ELECTRON_RUN_AS_NODE), takes no NODE_OPTIONS and no --inspect, runs only the app.asar it was built with, and
+# only if nobody changed it. Otherwise any program on the computer could borrow the app — and the camera,
+# microphone and screen permissions the person gave to it. Checked by tools/verify/verify-sealed.cjs.
+# The copy for the automatic tests (electron-builder.test.yml) leaves these open: the tests work through them.
+electronFuses:
+  runAsNode: false
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  enableEmbeddedAsarIntegrityValidation: true
+  onlyLoadAppFromAsar: true
+  grantFileProtocolExtraPrivileges: false
 
 # ── Windows: one .exe, double-click, nothing to install ─────────────────────
 win:
@@ -33,6 +52,10 @@ win:
   icon: desktop/icon.png
 portable:
   artifactName: VFX-SYNTECH-${version}-Windows.exe
+  # Every launch unpacks into a temporary folder of its own. By default they all share one, emptied at each start: a
+  # second double click, or "Restart now" after an update, deleted files of the app that was open. (`true` is right:
+  # the documentation says `false`, but in 26.18 `false` gives the shared one — NsisTarget.js.)
+  unpackDirName: true
 
 # ── macOS: one .zip that runs on both Apple Silicon and Intel Macs ──────────
 # A .zip, not a .dmg: double-click it and the app itself appears next to it,
@@ -51,16 +74,21 @@ mac:
   # the first time, to confirm it in System Settings → Privacy & Security.
   identity: "-"
   hardenedRuntime: false
-  # Runs from macOS 10.15 Catalina (2019) up. This is set by the Electron
-  # version, not here: Electron 44 required macOS 13 and the operator's own M1
-  # on macOS 12.2.1 refused to open it. package.json pins Electron 32.3.3, the
-  # last line that supports 10.15. Do NOT upgrade Electron without reading
-  # docs/workflow/DESKTOP.md — the workflow fails the build if this drifts.
-  minimumSystemVersion: "10.15"
+  # Runs from macOS 12 Monterey (2021) up. This is set by the Electron version,
+  # not here: 43 is the last line that opens on macOS 12, which is what the
+  # operator's own M1 runs; Electron 44 needs macOS 13. (Until 0.15.0 the app was
+  # on Electron 32, which opened from 10.15 but has had no security fixes since
+  # March 2025.) Do NOT upgrade Electron without reading docs/workflow/DESKTOP.md —
+  # the workflow fails the build if this drifts.
+  minimumSystemVersion: "12.0"
+  # English for everybody, Italian on an Italian Mac (desktop/it.lproj).
   extendInfo:
-    NSCameraUsageDescription: VFX SYNTECH usa la webcam come sorgente video per gli effetti.
-    NSMicrophoneUsageDescription: VFX SYNTECH usa il microfono per rendere gli effetti reattivi all'audio.
-    NSScreenCaptureUsageDescription: VFX SYNTECH registra lo schermo quando premi REC SCREEN.
+    NSCameraUsageDescription: VFX SYNTECH uses the webcam as a video source for the effects.
+    NSMicrophoneUsageDescription: VFX SYNTECH uses the microphone to make the effects react to sound.
+    NSScreenCaptureUsageDescription: VFX SYNTECH records the screen when you press REC SCREEN.
+  extraResources:
+    - from: desktop/it.lproj
+      to: it.lproj
   artifactName: VFX-SYNTECH-${version}-Mac.zip
 
 # ── Linux: only used to test the desktop build in the cloud sandbox ─────────

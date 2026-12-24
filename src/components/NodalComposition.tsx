@@ -325,12 +325,15 @@ export default function NodalComposition({
   const portColor = (p: PortSpec): string => (p.node === 'IN' ? INPUT_COLOR : p.node === 'OUT' ? OUTPUT_COLOR : EFFECT_META[p.node as ModuleId].color);
   const isWired = (p: PortSpec) => (p.side === 'out' ? !!wires[p.node] : !!wireOfIn(p.node));
 
-  const Port = ({ p }: { p: PortSpec }) => {
+  // a plain render function, not a component: a component declared here would get a new
+  // identity at every render and React would remount every port
+  const renderPort = (p: PortSpec) => {
     const hovered = hoverPort === p.key;
     const wired = isWired(p);
     const targetable = drag ? p.side === drag.need && p.node !== drag.fixed.node : false;
     return (
       <g
+        key={p.key}
         style={{ cursor: 'crosshair' }}
         data-testid={`port-${p.side}-${p.node}`}
         onMouseEnter={() => setHoverPort(p.key)}
@@ -602,9 +605,7 @@ export default function NodalComposition({
           })}
 
           {/* ports drawn last so they sit above nodes & wires */}
-          {ports.map((p) => (
-            <Port key={p.key} p={p} />
-          ))}
+          {ports.map(renderPort)}
         </svg>
       </div>
     </div>

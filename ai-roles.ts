@@ -54,8 +54,18 @@ export const MAX_PLAN_PARAMS = 20;
 export const ENUM_KEY_LIMIT = 60;
 const MAX_PROPOSALS = 3;
 const MAX_CHAIN = 3;
+/** The director can chain more than that: an answer must be able to name every effect that stays. */
+const chainCap = (chain: ChainState) => Math.max(MAX_CHAIN, chain.order.length);
 const MAX_ISSUES = 6;
 const MAX_MEDIA = 32;
+/** What a wrong or manipulated answer can cost: the entries of one plan that
+ *  are looked at (an honest one has MAX_PLAN_PARAMS), and the refusals the
+ *  panel is told about. */
+const MAX_PLAN_ENTRIES = 200;
+const MAX_DROPPED = 60;
+/** The longest clip the Lab's beat grid covers; also the latest a cue may be
+ *  when the clip's length is unknown. */
+const MAX_CLIP_SEC = 4 * 3600;
 /** Bounds what a misbehaving Lab can put into one prompt. */
 const MAX_CHAIN_PARAMS = 600;
 const MAX_ENUM_OPTIONS = 64;
@@ -249,7 +259,7 @@ HOW TO WORK
 - Audio OFF (the Lab's default): still set the reactive controls the look needs — they wait for music. Say in the summary that they come alive once the Clip (the video's own song), a Track or the Mic is switched on.
 
 THE CHAIN — YOU MAY CHANGE IT (only when the request says CHAIN: open)
-- When the request or the footage needs effects that are not in the chain (or one in it does more harm than good), answer "chain" with the 1–3 effect ids you want, in render order (keep the ones that stay; mind the ORDER rules below). The Lab rebuilds the chain and calls you again with the new chain table: on that second call you set its controls and write the cues.
+- When the request or the footage needs effects that are not in the chain (or one in it does more harm than good), answer "chain" with the 1–3 effect ids you want, in render order (name every one that stays, even when they are more than 3: one you leave out is removed; mind the ORDER rules below). The Lab rebuilds the chain and calls you again with the new chain table: on that second call you set its controls and write the cues.
 - When you change the chain, leave params and cues EMPTY on this call (they would be lost in the rebuild) and say in the summary which chain you chose and why.
 - When the chain already serves, or the request says CHAIN: final, "chain" is an empty list.
 
@@ -724,8 +734,8 @@ export function planSchema(chain: ChainState, opts: { cues?: boolean; chain?: bo
   if (opts.chain) {
     properties.chain = {
       type: 'array',
-      maxItems: MAX_CHAIN,
-      description: 'The chain you need, in render order — an empty list keeps the current chain.',
+      maxItems: chainCap(chain),
+      description: 'The chain you need, in render order, with every effect that stays — an empty list keeps the current chain.',
       items: { type: 'string', enum: [...MODULE_IDS] },
     };
     required.push('chain');
@@ -915,9 +925,9 @@ export function validatePlan(plan: unknown, chain: ChainState): AgentResult & { 
   const src = obj(plan);
 
   const params = new Map<string, number>();
-  for (const raw of arr(src.params)) {
+  for (const raw of arr(src.params).slice(0, MAX_PLAN_ENTRIES)) {
     const e = obj(raw);
-    const key = typeof e.key === 'string' ? e.key.trim() : '';
+    const key = str(e.key, 100); // a real key is at most 95 characters (PARAM_KEY_PATTERN)
     const d = byKey.get(key);
     if (!key) { dropped.push('a parameter change without a key'); continue; }
     if (!d) { dropped.push(`${key}: not a control of this chain`); continue; }
@@ -946,7 +956,7 @@ export function validatePlan(plan: unknown, chain: ChainState): AgentResult & { 
     else notes.delete(key);
   }
 
-  for (const raw of arr(src.routes)) {
+  for (const raw of arr(src.routes).slice(0, MAX_PLAN_ENTRIES)) {
     const key = str(obj(raw).key, 120);
     dropped.push(`${key || 'a route'}: signal routes no longer exist — set the effect's own reactive controls instead`);
   }
@@ -963,6 +973,10 @@ export function validatePlan(plan: unknown, chain: ChainState): AgentResult & { 
   return { plan: { summary: str(src.summary, 1500), params: paramList, routes: [] }, dropped, adjusted };
 }
 
+/** The refusals the panel shows: the first ones, and how many more there were. */
+const shown = (dropped: string[]): string[] =>
+  dropped.length <= MAX_DROPPED ? dropped : [...dropped.slice(0, MAX_DROPPED - 1), `… and ${dropped.length - MAX_DROPPED + 1} more`];
+
 /* ── beat grid + cues ─────────────────────────────────────────── */
 
 /** The Lab's beat grid, made trustworthy (null when absent or unusable). */
@@ -971,7 +985,7 @@ export function readBeatGrid(v: unknown): BeatGrid | null {
   const g = obj(v);
   const bpm = fin(g.bpm);
   const duration = fin(g.duration);
-  if (bpm === null || bpm < 40 || bpm > 240 || duration === null || duration <= 0 || duration > 4 * 3600) return null;
+  if (bpm === null || bpm < 40 || bpm > 240 || duration === null || duration <= 0 || duration > MAX_CLIP_SEC) return null;
   const beat = 60 / bpm;
   const bpb = Math.round(fin(g.beatsPerBar) ?? 4);
   const beatsPerBar = bpb >= 1 && bpb <= 12 ? bpb : 4;
@@ -1027,14 +1041,20 @@ export function validateAgent(
   const adjusted = [...base.adjusted];
 
   let nextChain: ModuleId[] | null = null;
-  const asked = [...new Set(arr(src.chain).filter(isModuleId))].slice(0, MAX_CHAIN);
+  /* A chain longer than MAX_CHAIN whose first effects come back TOGETHER WITH
+     settings is a model that stopped at three names, not one that removes the
+     rest: a real chain change carries no settings (see the prompt). */
+  const wanted = [...new Set(arr(src.chain).filter(isModuleId))];
+  const keeps = wanted.length >= MAX_CHAIN && wanted.every((id, i) => id === chain.order[i])
+    && (wanted.length === chain.order.length || base.plan.params.length > 0 || arr(src.cues).length > 0);
+  const asked = keeps ? [] : wanted.slice(0, chainCap(chain));
   if (asked.length && asked.join(',') !== chain.order.join(',')) {
     if (ctx.chainOpen) nextChain = asked;
     else dropped.push(`chain ${asked.join(' → ')}: the chain is final on this run — kept ${chain.order.join(' → ')}`);
   }
   if (nextChain) {
     /* the params are thrown away: their clamp/floor notes would describe nothing */
-    return { plan: { summary: base.plan.summary, params: [], routes: [], cues: [] }, chain: nextChain, dropped, adjusted: [] };
+    return { plan: { summary: base.plan.summary, params: [], routes: [], cues: [] }, chain: nextChain, dropped: shown(dropped), adjusted: [] };
   }
 
   const cues: Cue[] = [];
@@ -1046,7 +1066,7 @@ export function validateAgent(
       const c = obj(rawCue);
       const at0 = fin(c.at);
       const label = str(c.label, 24) || `CUE ${i + 1}`;
-      if (at0 === null || at0 < 0 || (end !== null && at0 > end + 0.5)) {
+      if (at0 === null || at0 < 0 || at0 > (end ?? MAX_CLIP_SEC) + 0.5) {
         dropped.push(`cue "${label}" at ${at0 === null ? '?' : clock(at0)}: outside the clip`);
         continue;
       }
@@ -1080,7 +1100,7 @@ export function validateAgent(
     dropped.push('cues: no timeline on this run — the base look is applied');
   }
 
-  return { plan: { ...base.plan, cues }, chain: null, dropped, adjusted };
+  return { plan: { ...base.plan, cues }, chain: null, dropped: shown(dropped), adjusted };
 }
 
 /** A proposal's chain made renderable: valid ids only, no repeats, at most
@@ -1155,7 +1175,7 @@ export function validateOptimizer(raw: unknown, chain: ChainState): OptimizerRes
     verdict: VERDICTS.includes(r.verdict as OptimizerResult['verdict']) ? (r.verdict as OptimizerResult['verdict']) : 'improve',
     summary: str(r.summary, 900),
     issues,
-    dropped,
+    dropped: shown(dropped),
     adjusted,
   };
 }

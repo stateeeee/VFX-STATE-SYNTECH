@@ -1119,6 +1119,10 @@ function fit() {
   [dc,cBlob,cMask,cSub,cErode].forEach(c=>{c.width=w;c.height=h;});
   dCtx.fillStyle='#000'; dCtx.fillRect(0,0,w,h);
   if(window.__synPrev)window.__synPrev.fitted(w,h); /* SYNTECH-PREVIEW: the frame stays w×h CSS px; its canvases get the backing SynView.size (× DPR, ≤ source) with the pixel parameters × k */
+  /* SYNTECH-FIX (2026-12-23, FXB-10): paused video / webcam: the loop draws nothing, so the cleared frame stayed black */
+  if(paused&&srcMode!=='none'&&!window.__synExpCtl&&(vid.readyState>=2||srcImg)){
+    detectAndDrawBlobs(); dCtx.fillStyle='#000'; dCtx.fillRect(0,0,dc.width,dc.height); dCtx.drawImage(cBlob,0,0); drawSubject();
+  }
 }
 window.addEventListener('resize',fit);
 document.addEventListener('fullscreenchange',()=>setTimeout(fit,100)); // SYNTECH-UNIFORM: Bokeh's fitCanvas() also re-runs on fullscreenchange
@@ -1308,7 +1312,12 @@ function detectAndDrawBlobs() {
 /* ─── AUDIO ──────────────────────────────────────────────────── */
 let vidAudioSrc=null; // MediaElementSource (created once)
 
+/* SYNTECH-FIX (2026-12-23, FXB-02): Audio OFF never stopped the microphone tracks; a permission granted late reopened it */
+let _micGen=0, _micPending=false;
 async function startMic(){
+  if(_micPending) return;
+  _micPending=true;
+  const micReq=++_micGen;
   try{
     if(!audioCtx) audioCtx=new(window.AudioContext||window.webkitAudioContext)();
     if(audioCtx.state==='suspended') await audioCtx.resume();
@@ -1330,9 +1339,17 @@ async function startMic(){
     // Also try microphone (optional — fall through if denied)
     try{
       const stream=await navigator.mediaDevices.getUserMedia({audio:true,video:false});
+      if(micReq!==_micGen){stream.getTracks().forEach(t=>t.stop());return;} /* SYNTECH-FIX (2026-12-23, FXB-02): switched off meanwhile */
       micSrc=audioCtx.createMediaStreamSource(stream);
       micSrc.connect(analyser);
-    }catch(_){ console.warn('No mic, using video audio only'); }
+    }catch(_){
+      console.warn('No mic, using video audio only');
+      /* SYNTECH-FIX (2026-12-23, SIL-04): with the microphone refused or missing the button said ACTIVE and Info said ON */
+      if(micReq!==_micGen)return;
+      const hasVid=srcMode==='video'&&!!vidAudioSrc;
+      if(window.SynNotice)SynNotice.show('Microphone not available: allow it in your browser or connect one, '+(hasVid?"the video's sound is used.":'then turn Audio on again.'));
+      if(!hasVid){stopMic();return;}
+    }
 
     freqBuf=new Uint8Array(analyser.frequencyBinCount);
     waveBuf=new Uint8Array(analyser.fftSize);
@@ -1347,9 +1364,12 @@ async function startMic(){
     document.getElementById('pill-beat').classList.add('beat');
     document.getElementById('pill-beat-lbl').textContent='ON'; // SYNTECH-UNIFORM: Info AUDIO cell (was the top-bar pill text AUDIO ON)
   }catch(e){alert('Audio error: '+e.message);}
+  finally{_micPending=false;}
 }
 function stopMic(){
-  if(micSrc){micSrc.disconnect();micSrc=null;}
+  _micGen++; /* SYNTECH-FIX (2026-12-23, FXB-02) */
+  if(micSrc){if(micSrc.mediaStream)micSrc.mediaStream.getTracks().forEach(t=>t.stop()); /* SYNTECH-FIX (2026-12-23, FXB-02): close the microphone */
+    micSrc.disconnect();micSrc=null;}
   /* SYNTECH-FIX: chiudere il contesto zittiva il video per sempre (il suo audio passa da vidAudioSrc, una-tantum):
      se esiste, il contesto resta vivo e il video torna a uscire direttamente su destination. */
   if(audioCtx){
@@ -1618,6 +1638,22 @@ document.getElementById('src-video').addEventListener('click',()=>document.getEl
 document.getElementById('file-input').addEventListener('change',function(){
   const f=this.files?.[0];this.value='';if(!f)return;loadFile(f);
 });
+/* SYNTECH-FIX (2026-12-23, FXB-12): a video that cannot be decoded left a dead state: back to "no source", with the reason */
+function _notice(msg){if(window.SynNotice)SynNotice.show(msg);}
+function _videoFailed(){
+  ++srcReq; stopWebcam();
+  if(vidURL){URL.revokeObjectURL(vidURL);vidURL=null;}
+  vid.removeAttribute('src'); vid.load();
+  document.getElementById('drop-overlay').style.display='';
+  document.getElementById('drop-overlay').classList.remove('hidden');
+  document.getElementById('transport').classList.remove('visible');
+  document.getElementById('timecode').textContent='00:00:00:00';
+  dCtx.fillStyle='#000'; dCtx.fillRect(0,0,dc.width,dc.height);
+  _notice('Cannot open this video. Use an MP4 (H.264) or WebM file.');
+}
+function _videoBroken(){return srcMode==='video'&&!!vidURL&&vid.getAttribute('src')===vidURL;}
+vid.addEventListener('error',()=>{if(_videoBroken())_videoFailed();});
+vid.addEventListener('loadedmetadata',()=>{if(_videoBroken()&&!vid.videoWidth)_videoFailed();});
 function loadFile(f){
   ++srcReq;                                                   // a pending image / webcam request loses to this one
   endSource();
@@ -1659,7 +1695,7 @@ function loadImage(f){
     fit();                                                    // stage grew back now that the transport is hidden
     syncSourceUI();
   };
-  img.onerror=()=>{URL.revokeObjectURL(url);console.warn('IMAGE: impossibile decodificare',f.name);};
+  img.onerror=()=>{URL.revokeObjectURL(url);console.warn('IMAGE: cannot decode',f.name);if(my===srcReq)_notice('Cannot open this image. Use a JPEG, PNG or WebP file.');}; /* SYNTECH-FIX (2026-12-23, FXB-12): console only, in Italian */
   img.src=url;
 }
 
@@ -1680,6 +1716,11 @@ async function toggleWebcam(){
     vid.muted=true; // SYNTECH-FIX: la webcam resta muta (nessun ritorno audio)
     vid.srcObject=s;
     srcMode='webcam';
+    s.getVideoTracks().forEach(t=>t.addEventListener('ended',()=>{ /* SYNTECH-FIX (2026-12-23, FXB-13): camera unplugged = WEBCAM OFF, with a message */
+      if(vid.srcObject!==s||srcMode!=='webcam')return;
+      stopWebcam(); document.getElementById('drop-overlay').classList.remove('hidden'); dCtx.fillStyle='#000'; dCtx.fillRect(0,0,dc.width,dc.height);
+      _notice('Webcam disconnected.');
+    }));
     vid.play().catch(e=>console.warn('play() webcam bloccato:',e));
     setInfo('WEBCAM','--','∞');
     armVideoLoad(()=>{
@@ -1687,7 +1728,7 @@ async function toggleWebcam(){
       fit();
     },()=>startPlayback('WEBCAM')); // SYNTECH-UNIFORM: INPUT pill reads WEBCAM (was CAM)
     syncSourceUI();
-  }catch(e){alert('Webcam: '+e.message);}
+  }catch(e){if(my===srcReq)_notice('Webcam unavailable: '+e.message);} /* SYNTECH-FIX (2026-12-23, FXB-12): was a blocking alert */
   finally{camBusy=false;}
 }
 function stopWebcam(){
@@ -1934,11 +1975,13 @@ const DO=document.getElementById('drop-overlay');
 window.addEventListener('dragover',e=>e.preventDefault());
 window.addEventListener('drop',e=>e.preventDefault());
 CA.addEventListener('dragenter',e=>{e.preventDefault();DO.style.display='flex';DO.classList.add('drag-over');});
-CA.addEventListener('dragleave',()=>{DO.classList.remove('drag-over');});
+/* SYNTECH-FIX (2026-12-23, FXB-09): dragenter's inline display:flex was never removed: the drop screen stayed over the picture */
+CA.addEventListener('dragleave',e=>{if(CA.contains(e.relatedTarget))return;DO.classList.remove('drag-over');DO.style.display='';});
 CA.addEventListener('dragover',e=>{e.preventDefault();e.dataTransfer.dropEffect='copy';});
 CA.addEventListener('drop',e=>{
-  e.preventDefault();DO.classList.remove('drag-over');
+  e.preventDefault();DO.classList.remove('drag-over');DO.style.display=''; /* SYNTECH-FIX (2026-12-23, FXB-09) */
   const f=e.dataTransfer.files?.[0];if(!f)return;
+  if(f.type&&!/^(video|image)\//.test(f.type)){_notice('This file type is not supported. Drop a video or an image.');return;} /* SYNTECH-FIX (2026-12-23, FXB-12): it replaced the source with nothing */
   if(f.type&&f.type.startsWith('image/'))loadImage(f);else loadFile(f); // SYNTECH-SOURCE: images are accepted too
 });
 
@@ -2056,23 +2099,24 @@ syncSourceUI(); // SYNTECH-SOURCE: LEDs reflect the real initial state (loop on,
       el.dispatchEvent(new Event('change',{bubbles:true}));}}}
   function ledGet(ids){var o={};for(var i=0;i<ids.length;i++){var el=document.getElementById(ids[i]);
     if(el)o[ids[i]]=el.classList.contains('on');}return o;}
-  function ledApply(o){if(!o)return;for(var id in o){var el=document.getElementById(id);
+  function ledApply(o){if(!o)return;for(var id in o){if(TOGS.indexOf(id)<0)continue;var el=document.getElementById(id); /* SYNTECH-FIX (2026-12-23, FXB-17): a message could click any id */
     if(el&&el.classList.contains('on')!==!!o[id])el.click();}}
   var TOGS=['btn-seg','btn-model'];
   function collect(){return {sliders:slVals(),toggles:ledGet(TOGS)};}
   function apply(s){if(!s)return;slApply(s.sliders);ledApply(s.toggles);}
   window.__synBridge={collect:collect,apply:apply}; /* SYNTECH-LAB */
   window.addEventListener('message',function(ev){
+    if(!ev||ev.source!==window.parent||ev.origin!==location.origin)return; /* SYNTECH-FIX (2026-12-23, FXB-17): only the shell that frames this page */
     var d=ev&&ev.data;
     if(!d||typeof d!=='object'||typeof d.type!=='string')return;
     if(d.type==='syn:get-settings'){
       var p={};try{p=collect()||{};}catch(e){}
-      try{window.parent.postMessage({type:'syn:settings',payload:p},'*');}catch(e){}
+      try{window.parent.postMessage({type:'syn:settings',payload:p},location.origin);}catch(e){}
     }else if(d.type==='syn:apply-settings'){
       try{apply(d.payload||{});}catch(e){}
     }
   });
-  function announce(){try{window.parent.postMessage({type:'syn:ready',payload:{id:MODULE_ID}},'*');}catch(e){}}
+  function announce(){try{window.parent.postMessage({type:'syn:ready',payload:{id:MODULE_ID}},location.origin);}catch(e){}}
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',announce);
   else announce();
 })();

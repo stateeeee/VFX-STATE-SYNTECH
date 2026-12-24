@@ -1,0 +1,28 @@
+# VFX SYNTECH — no key or password in the repository (docs/workflow/16-SECURITY.md).
+#
+# On EVERY push, documents included: a note is where a key gets pasted by mistake.
+# It runs after the push, so it cannot stop it: if it is red, the key has been
+# public and has to be revoked, not only taken out of the file.
+name: Keys
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  keys:
+    name: No key in the repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - run: |
+          found=0
+          git grep -nIE "BEGIN [A-Z ]*PRIVATE KEY|AIza[0-9A-Za-z_-]{35}|gh[pousr]_[0-9A-Za-z]{36}|github_pat_[0-9A-Za-z_]{40}|sk-[0-9A-Za-z_-]{32}|MC4CAQAwBQYDK2VwBCIEI[0-9A-Za-z+/]" || found=$?
+          [ "$found" -ne 0 ] || { echo "::error::something that looks like a key is in the repository: take it out AND revoke it"; exit 1; }
+          [ "$found" -eq 1 ] || { echo "::error::the search itself failed ($found)"; exit 1; }

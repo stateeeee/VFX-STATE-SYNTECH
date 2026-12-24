@@ -18,9 +18,11 @@
  *   7. If port 47291 is taken by some other program, the app still opens.
  *
  * Runs on all three OSes: the desktop workflow runs it on GitHub's Windows and
- * macOS machines against the exact build it uploads; in the Linux sandbox it
- * needs a display, hence xvfb-run.
- * Build first:  npm run build && npm run desktop:bundle && npx electron-builder --linux dir
+ * macOS machines; in the Linux sandbox it needs a display, hence xvfb-run.
+ * It drives the test copy (electron-builder.test.yml): same code, same Electron, but
+ * open to the debugger this test works through. The app people download refuses one
+ * and has its own test, verify-sealed.cjs.
+ * Build first:  npm run build && npm run desktop:bundle && npx electron-builder --config electron-builder.test.yml --linux dir
  * Run:          NODE_PATH=/opt/node22/lib/node_modules xvfb-run -a node tools/verify/verify-desktop.cjs [scratch-dir]
  */
 /* playwright-core in CI (no browser download), the global playwright in the sandbox. */
@@ -41,11 +43,11 @@ process.env.SYNTECH_NO_UPDATE = '1';
 /* Where electron-builder leaves the unpacked app on each OS. */
 /* SYNTECH_EXE: test an app somewhere else — CI points it at the Mac .zip
    unpacked the way Finder does, so the file people download is what is tested. */
-const EXE = process.env.SYNTECH_EXE || path.join(ROOT, 'release', {
+const EXE = path.resolve(process.env.SYNTECH_EXE || path.join(ROOT, 'release-test', {
   linux: 'linux-unpacked/vfx-syntech',
   win32: 'win-unpacked/VFX SYNTECH.exe',
   darwin: 'mac-universal/VFX SYNTECH.app/Contents/MacOS/VFX SYNTECH',
-}[process.platform]);
+}[process.platform]));
 const SCRATCH = process.argv[2] || fs.mkdtempSync(path.join(os.tmpdir(), 'syn-desktop-'));
 fs.mkdirSync(SCRATCH, { recursive: true });
 /* A throwaway profile, so the run never touches a real user's presets. */
@@ -61,8 +63,9 @@ const step = (name, ok, detail = '') => {
   ok ? pass++ : fail++;
 };
 
-async function launch() {
+async function launch(before) {
   const app = await electron.launch({ executablePath: EXE, args: ARGS, timeout: 60000 });
+  if (before) await before(app);
   const page = await app.firstWindow();
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -232,10 +235,15 @@ async function launch() {
   // ── 7. port taken by another program ──────────────────────────────────────
   const squatter = net.createServer().listen(47291, '127.0.0.1');
   await new Promise((r) => squatter.once('listening', r));
-  ({ app, page, errors } = await launch());
+  ({ app, page, errors } = await launch((a) => a.evaluate(({ dialog }) => { // before the window shows
+    global.__told = [];
+    dialog.showMessageBox = async (...x) => { global.__told.push(x[x.length - 1].message); return { response: 0 }; };
+  })));
   const alt = page.url();
   await page.waitForSelector('[data-testid="effect-card-bokeh"]', { timeout: 30000 });
   step('port busy → still opens on another port', /^http:\/\/127\.0\.0\.1:\d+\/$/.test(alt) && !alt.includes(':47291/'), alt);
+  const told = await app.evaluate(() => global.__told);
+  step('… and says that the saved presets are not visible in this run', told.some((t) => /preset/i.test(t)), told.join(' | '));
   await app.close();
   squatter.close();
 

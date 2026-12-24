@@ -102,7 +102,7 @@
         <button class="drop-source-btn" id="source-center-btn">SOURCE</button>
       </div>
     </div>
-    <div id="cd"><span>3</span><small>ESCI DALL'INQUADRATURA</small></div>
+    <div id="cd"><span>3</span><small>LEAVE THE FRAME</small><!-- SYNTECH-FIX (2026-12-23, FXB-15): was Italian --></div>
     <div id="toast"></div>
   </div>
 
@@ -143,7 +143,7 @@
         <div id="sli" style="display:flex;flex-direction:column;gap:8px"></div>
         <div class="row"><div class="lbl">Background</div><div class="led-btn" id="bcap"><div class="led"></div><div class="led-txt">CAPTURE BG</div><div class="kbd-badge">B</div></div></div>
         <div class="row"><div class="lbl">Plate</div><div class="led-btn" id="brp"><div class="led"></div><div class="led-txt">RESET PLATE</div></div></div>
-        <div class="hint">Mano aperta + pollice/indice uniti = ON/OFF.<br>CAPTURE BG (tasto B): esci dall'inquadratura per 3s+1.5s e catturo lo sfondo vero. Senza cattura lo sfondo si impara da solo (meno preciso).</div>
+        <div class="hint">Open hand + thumb/index pinched = ON/OFF.<br>CAPTURE BG (B key): step out of the frame for 3s+1.5s and the real background is captured. Without a capture the background is learned by itself (less precise).</div><!-- SYNTECH-FIX (2026-12-23, FXB-15): was Italian -->
       </div>
     </div>
 
@@ -157,7 +157,7 @@
       <div class="sec-body hidden" id="s-xy">
         <div id="xy"><div class="xh" id="xh"></div><div class="xv" id="xvl"></div><div id="xd"></div><span class="xe" style="top:5px;left:50%;transform:translateX(-50%)">MAX</span><span class="xe" style="bottom:5px;left:50%;transform:translateX(-50%)">CLEAN</span><span class="xe" style="left:4px;top:50%;transform:translateY(-50%) rotate(-90deg)">CALM</span><span class="xe" style="right:4px;top:50%;transform:translateY(-50%) rotate(90deg)">CHAOS</span></div>
         <div id="xvals"><span>INVISIBLE&nbsp;<b id="xyv">1.00</b></span><span>CHAOS&nbsp;<b id="xxv">0.50</b></span></div>
-        <div class="hint">Y → quantità di invisibilità<br>X → caos / distorsione del bordo</div>
+        <div class="hint">Y → amount of invisibility<br>X → chaos / edge distortion</div><!-- SYNTECH-FIX (2026-12-23, FXB-15): was Italian -->
       </div>
     </div>
 
@@ -233,7 +233,7 @@
 const $=id=>document.getElementById(id),cv=$('cv'),vid=$('vid');
 let _t;function toast(m,d=2400){const e=$('toast');e.textContent=m;e.style.opacity=1;clearTimeout(_t);_t=setTimeout(()=>e.style.opacity=0,d)}
 const gl=cv.getContext('webgl2',{antialias:false,preserveDrawingBuffer:true,alpha:false});
-if(!gl){toast('WebGL2 non disponibile',9e3);throw new Error('no webgl2')}
+if(!gl){toast('WebGL2 is not available',9e3);throw new Error('no webgl2')} /* SYNTECH-FIX (2026-12-23, FXB-15): was Italian */
 /* ── SHADERS ── */
 const VS=`#version 300 es
 in vec2 p;out vec2 v;void main(){v=p*.5+.5;gl_Position=vec4(p,0,1);}`;
@@ -342,8 +342,8 @@ try{const M=await import(MPV+'/vision_bundle.mjs');const fs=await M.FilesetResol
 const mk=(C,url,d,ex)=>C.createFromOptions(fs,{baseOptions:{modelAssetPath:url,delegate:d},runningMode:'VIDEO',...ex});
 const both=async(C,url,ex)=>{try{return await mk(C,url,'GPU',ex)}catch(e){return await mk(C,url,'CPU',ex)}};
 seg=await both(M.ImageSegmenter,SEG_URL,{outputConfidenceMasks:true,outputCategoryMask:false});
-hand=await both(M.HandLandmarker,HAND_URL,{numHands:2});mpState='ready';$('iA').textContent='READY';toast('✓ Segmentazione + mani pronte')}
-catch(e){mpState='idle';$('iA').textContent='ERROR';console.error(e);toast('MediaPipe: '+(e.message||e)+' — serve localhost/HTTPS + rete',7000)}}
+hand=await both(M.HandLandmarker,HAND_URL,{numHands:2});mpState='ready';$('iA').textContent='READY';toast('✓ Segmentation + hands ready')}/* SYNTECH-FIX (2026-12-23, FXB-15): was Italian */
+catch(e){mpState='idle';$('iA').textContent='ERROR';console.error(e);toast('MediaPipe: '+(e.message||e)+' — check your connection and reload',7000)}} /* SYNTECH-FIX (2026-12-23, FXB-15): was Italian */
 function morph(){const rp=P.hair*.28,rx=Math.round(rp/(W/MW)),ry=Math.round(rp/(H/MH));
 if(rx>0||ry>0){for(let y=0;y<MH;y++)for(let x=0;x<MW;x++){let m=0;for(let k=-rx;k<=rx;k++)m=Math.max(m,rawBuf[y*MW+Math.min(MW-1,Math.max(0,x+k))]);tmpBuf[y*MW+x]=m}
 for(let y=0;y<MH;y++)for(let x=0;x<MW;x++){let m=0;for(let k=-ry;k<=ry;k++)m=Math.max(m,tmpBuf[Math.min(MH-1,Math.max(0,y+k))*MW+x]);const i=y*MW+x;maskBuf[i]=Math.max(rawBuf[i],m*.9)}}
@@ -378,8 +378,8 @@ for(let j=-3;j<=3;j+=3)for(let i=-3;i<=3;i+=3)mm=Math.max(mm,maskBuf[Math.min(MH
 if(mm>25)continue;const k=(y*48+x)*4;for(let c=0;c<3;c++){a[c]+=d[k+c];b[c]+=plS[k+c]}n++}
 if(n<150)return;for(let c=0;c<3;c++){const g=Math.max(.6,Math.min(1.6,a[c]/Math.max(1,b[c])));gain[c]+=(g-gain[c])*.2}}
 function maskArea(){let n=0;for(let i=0;i<rawBuf.length;i++)if(rawBuf[i]>128)n++;return n/rawBuf.length}
-function lockPlate(){plateReal=true;gain=[1,1,1];plS=new Uint8ClampedArray(smallFrame());$('bcap').classList.add('on');toast('✓ Sfondo appreso — puoi entrare',3000)}
-function startCapture(){if(srcMode==='none'){toast('Carica prima una sorgente');return}if(srcMode==='image'){toast('Su foto lo sfondo viene ricostruito da solo');return}allocPlate();plateReal=false;plS=null;gain=[1,1,1];capAt=performance.now();$('bcap').classList.remove('on');$('cd').style.display='flex'}
+function lockPlate(){plateReal=true;gain=[1,1,1];plS=new Uint8ClampedArray(smallFrame());$('bcap').classList.add('on');toast('✓ Background learned — you can step in',3000)} /* SYNTECH-FIX (2026-12-23, FXB-15): was Italian */
+function startCapture(){if(srcMode==='none'){toast('Load a source first');return}if(srcMode==='image'){toast('On a photo the background is rebuilt automatically');return}allocPlate();plateReal=false;plS=null;gain=[1,1,1];capAt=performance.now();$('bcap').classList.remove('on');$('cd').style.display='flex'} /* SYNTECH-FIX (2026-12-23, FXB-15): was Italian */
 /* ── RENDER LOOP ── */
 let fc=0,lf=performance.now();const HAS_RVFC='requestVideoFrameCallback' in vid;
 if(HAS_RVFC){const f=()=>{newFrame=true;vid.requestVideoFrameCallback(f)};vid.requestVideoFrameCallback(f)}
@@ -387,7 +387,7 @@ function frame(now){const _x=window.__synExpCtl;if(_x&&_x.inside)now=_x.now;else
 try{let learn=true,capturing=false;
 if(capAt){const el=(now-capAt)/1000,cd=$('cd').firstChild;
 if(el<3){learn=false;cd.textContent=Math.ceil(3-el)}else if(el<4.6){capturing=true;cd.textContent='●'}
-else{capAt=0;$('cd').style.display='none';plateReal=true;gain=[1,1,1];plS=new Uint8ClampedArray(smallFrame());$('bcap').classList.add('on');toast('✓ Sfondo catturato')}}
+else{capAt=0;$('cd').style.display='none';plateReal=true;gain=[1,1,1];plS=new Uint8ClampedArray(smallFrame());$('bcap').classList.add('on');toast('✓ Background captured')}} /* SYNTECH-FIX (2026-12-23, FXB-15): was Italian */
 const _V=window.__synFxV||vid;/* SYNTECH-EXPORT: SynFx.frame (Lab mode) feeds a given canvas through the video path (was: no _V, vid used below) */
 let dirty=false;gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);
 if(srcMode==='image'){if(imgDirty){for(let i=0;i<2;i++){bind(0,srcTs[i]);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,img)}imgDirty=false;hf=true;dirty=true}}
@@ -398,7 +398,7 @@ if(srcMode==='image'){if(segDirty){runSeg(s,now);dirty=true}}
 else if(dirty){runSeg(s,now);if((segN++&1)===0)runHands(now)}}
 if(dirty){if((gN++&7)===0)estGain();
 if((maskReady||capturing||(srcMode!=='image'&&!plateReal))&&learn){const a=plate[pi],b=plate[1-pi];gl.bindFramebuffer(gl.FRAMEBUFFER,b.f);gl.viewport(0,0,PW,PH);gl.useProgram(PU);bind(0,srcTs[sI]);bind(1,a.t);bind(2,maskT);
-uni(PU,{uK:capturing?.2:plateReal?P.ad/100*.02:.002+P.ad/100*.25,uTx:[1/MW,1/MH]});gl.drawArrays(gl.TRIANGLE_STRIP,0,4);gl.bindTexture(gl.TEXTURE_2D,b.t);gl.generateMipmap(gl.TEXTURE_2D);pi=1-pi;if(!plateReal&&!capAt){if(bootN===0)toast('Resta fuori inquadratura: apprendo lo sfondo…',4000);if(++bootN>=BOOT){if(!maskReady||maskArea()<.04)lockPlate();else bootN=BOOT-30}}}
+uni(PU,{uK:capturing?.2:plateReal?P.ad/100*.02:.002+P.ad/100*.25,uTx:[1/MW,1/MH]});gl.drawArrays(gl.TRIANGLE_STRIP,0,4);gl.bindTexture(gl.TEXTURE_2D,b.t);gl.generateMipmap(gl.TEXTURE_2D);pi=1-pi;if(!plateReal&&!capAt){if(bootN===0)toast('Stay out of frame: learning the background…',4000);if(++bootN>=BOOT){if(!maskReady||maskArea()<.04)lockPlate();else bootN=BOOT-30}}} /* SYNTECH-FIX (2026-12-23, FXB-15): was Italian */
 const pm=mat[mi],nm=mat[1-mi];gl.bindFramebuffer(gl.FRAMEBUFFER,nm.f);gl.viewport(0,0,TW,TH);gl.useProgram(PM);
 bind(0,srcTs[sI]);bind(1,plate[pi].t);bind(2,maskT);bind(3,srcTs[1-sI]);bind(4,pm.t);
 uni(PM,{uTx:[1/MW,1/MH],uG:gain,uReal:plateReal?1:0,uGrow:P.grow/50,uFea:P.fea,uDil:.04,uDT:.22-P.dt/100*.17,uDec:.7+.28*P.echo/100,uMot:1});
@@ -417,13 +417,32 @@ function stopCam(){if(webcamStream){webcamStream.getTracks().forEach(t=>t.stop()
 /* SYNTECH-FIX: after the muted autoplay fallback the next user gesture restores the audio of the loaded file */
 let _autoMuted=false;
 ['pointerdown','keydown'].forEach(ev=>document.addEventListener(ev,()=>{if(_autoMuted&&srcMode==='video'&&!vid.srcObject)vid.muted=false;_autoMuted=false},true));
-function loadVideo(f){stopCam();srcMode='none';vid.srcObject=null;vid.src=URL.createObjectURL(f);vid.muted=false;vid.loop=loop;mirror=false;paused=false;img=null;
-vid.onloadeddata=()=>{srcMode='video';onSrc('VIDEO',f.name,vid.videoWidth,vid.videoHeight);vid.play().catch(e=>{if(e&&e.name==='NotAllowedError'){vid.muted=true;_autoMuted=true;vid.play().catch(()=>{})}})/* SYNTECH-FIX: muted only if the browser refuses audible playback (an AbortError must not mute the file) */}}
-function loadImage(f){stopCam();vid.pause();srcMode='none';const im=new Image();im.onload=()=>{img=im;imgDirty=true;mirror=false;srcMode='image';onSrc('IMAGE',f.name,im.naturalWidth,im.naturalHeight)};im.src=URL.createObjectURL(f)}
-async function loadWebcam(){if(srcMode==='webcam'){stopCam();vid.srcObject=null;srcMode='none';$('pl').textContent='NONE';$('iS').textContent='NONE';$('bw').classList.remove('on');$('pin').className='pill';toast('Webcam off');return}
+/* SYNTECH-FIX (2026-12-23, FXB-12/13/19): one counter per source pick, the object URLs in use, a pending camera prompt;
+   toNone = "no source" (drop screen, empty frame) after a video that cannot be opened and after WEBCAM OFF */
+let _srcReq=0,_vidURL=null,_imgURL=null,_camPending=false;
+function _dropVidURL(){if(_vidURL){URL.revokeObjectURL(_vidURL);_vidURL=null}}
+function _toNone(){capAt=0;$('cd').style.display='none';vid.onloadeddata=null;/* SYNTECH-FIX (2026-12-23, FXB-21): the countdown stayed on screen */vid.pause();vid.srcObject=null;vid.removeAttribute('src');vid.load();_dropVidURL();srcMode='none';hf=false;
+$('pl').textContent='NONE';$('iS').textContent='NONE';$('pin').className='pill';['bi','bv','bw'].forEach(b=>$(b).classList.remove('on'));$('tlb').style.display='none';$('drop-overlay').classList.remove('hidden');upPlay();
+gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,W,H);gl.clearColor(0,0,0,1);gl.clear(gl.COLOR_BUFFER_BIT)}
+function _videoFailed(){++_srcReq;_toNone();toast('Cannot open this video. Use an MP4 (H.264) or WebM file.',6000)}
+vid.addEventListener('error',()=>{if(_vidURL&&!vid.srcObject&&vid.getAttribute('src')===_vidURL)_videoFailed()});
+function loadVideo(f){const req=++_srcReq,old=_vidURL;stopCam();srcMode='none';vid.srcObject=null;_vidURL=URL.createObjectURL(f);vid.src=_vidURL;if(old)URL.revokeObjectURL(old);vid.muted=false;vid.loop=loop;mirror=false;paused=false;img=null;
+vid.onloadeddata=()=>{if(req!==_srcReq)return;/* SYNTECH-FIX (2026-12-23, FXB-12): a late load of an older pick */if(!vid.videoWidth){_videoFailed();return}/* SYNTECH-FIX (2026-12-23, FXB-12): sound only = codec not supported */srcMode='video';onSrc('VIDEO',f.name,vid.videoWidth,vid.videoHeight);vid.play().catch(e=>{if(e&&e.name==='NotAllowedError'){vid.muted=true;_autoMuted=true;vid.play().catch(()=>{})}})/* SYNTECH-FIX: muted only if the browser refuses audible playback (an AbortError must not mute the file) */}}
+/* SYNTECH-FIX (2026-12-23, FXB-12/19): a broken image paused the video and froze it, with no message; its URL was never released */
+function loadImage(f){const req=++_srcReq,url=URL.createObjectURL(f),im=new Image();
+im.onload=()=>{if(req!==_srcReq){URL.revokeObjectURL(url);return}stopCam();vid.pause();if(_vidURL){vid.removeAttribute('src');vid.load();_dropVidURL()}if(_imgURL)URL.revokeObjectURL(_imgURL);_imgURL=url;img=im;imgDirty=true;mirror=false;srcMode='image';onSrc('IMAGE',f.name,im.naturalWidth,im.naturalHeight)};
+im.onerror=()=>{URL.revokeObjectURL(url);if(req===_srcReq)toast('Cannot open this image. Use a JPEG, PNG or WebP file.',6000)};
+im.src=url}
+/* SYNTECH-FIX (2026-12-23, FXB-13): WEBCAM OFF left the last camera frame frozen; a second press during the prompt opened a
+   second stream; a late stream replaced a newer file; an unplugged camera was not noticed */
+async function loadWebcam(){if(webcamStream&&vid.srcObject===webcamStream){++_srcReq;stopCam();_toNone();toast('Webcam off');return}
+if(_camPending)return;_camPending=true;const req=++_srcReq;
 try{const s=await navigator.mediaDevices.getUserMedia({video:{width:{ideal:1280},height:{ideal:720},frameRate:{ideal:30}},audio:false});
-stopCam();vid.pause();vid.removeAttribute('src');webcamStream=s;vid.srcObject=s;vid.muted=true;mirror=true;img=null;paused=false;
-vid.onloadeddata=()=>{srcMode='webcam';onSrc('WEBCAM','Webcam ON',vid.videoWidth,vid.videoHeight)};await vid.play()}catch(e){toast('Webcam error: '+e.message,3500)}}
+if(req!==_srcReq){s.getTracks().forEach(t=>t.stop());return}
+stopCam();vid.pause();vid.removeAttribute('src');_dropVidURL();webcamStream=s;vid.srcObject=s;vid.muted=true;mirror=true;img=null;paused=false;
+s.getVideoTracks().forEach(t=>t.addEventListener('ended',()=>{if(webcamStream!==s||vid.srcObject!==s)return;stopCam();_toNone();toast('Webcam disconnected',6000)}));
+vid.onloadeddata=()=>{if(req!==_srcReq)return;srcMode='webcam';onSrc('WEBCAM','Webcam ON',vid.videoWidth,vid.videoHeight)};await vid.play()}catch(e){if(req===_srcReq)toast('Webcam error: '+e.message,3500)}
+finally{_camPending=false}}
 function upPlay(){const p=!paused&&srcMode==='video';$('bpl').classList.toggle('on',p);$('pll').textContent=p?'PLAYING':'PAUSED'}
 function togglePlay(){if(srcMode!=='video')return;paused=!paused;paused?vid.pause():vid.play().catch(()=>{})/* SYNTECH-FIX: no unhandled rejection when play() is interrupted */;upPlay()}
 /* ── UI ── */
@@ -438,8 +457,10 @@ $('bi').addEventListener('click',()=>$('fi1').click());$('bv').addEventListener(
 $('fv1').addEventListener('change',e=>{if(e.target.files[0])loadVideo(e.target.files[0]);e.target.value=''});$('fi1').addEventListener('change',e=>{if(e.target.files[0])loadImage(e.target.files[0]);e.target.value=''});
 $('bpl').addEventListener('click',togglePlay);$('blp').addEventListener('click',function(){loop=!loop;vid.loop=loop;this.classList.toggle('on',loop);$('lpl').textContent=loop?'LOOP ON':'LOOP OFF'});
 const fsBtn=()=>{const e=$('canvas-area')/* SYNTECH-UNIFORM: was #ca */;document.fullscreenElement?document.exitFullscreen():(e.requestFullscreen||e.webkitRequestFullscreen).call(e)};$('bfs').addEventListener('click',fsBtn);
+/* SYNTECH-FIX (2026-12-23, FXB-07): a file dropped outside the frame was opened by the browser in place of the effect */
+addEventListener('dragover',e=>e.preventDefault());addEventListener('drop',e=>e.preventDefault());
 const ca=$('canvas-area');ca.addEventListener('dragover',e=>{e.preventDefault();$('drop-overlay').classList.add('drag-over')});ca.addEventListener('dragleave',()=>$('drop-overlay').classList.remove('drag-over'));/* SYNTECH-UNIFORM: BOKEH's ids/classes (were #ca, #drop, .dg) */
-ca.addEventListener('drop',e=>{e.preventDefault();$('drop-overlay').classList.remove('drag-over');const f=e.dataTransfer.files[0];if(!f)return;f.type.startsWith('video/')?loadVideo(f):f.type.startsWith('image/')&&loadImage(f)});
+ca.addEventListener('drop',e=>{e.preventDefault();$('drop-overlay').classList.remove('drag-over');const f=e.dataTransfer.files[0];if(!f)return;f.type.startsWith('video/')?loadVideo(f):f.type.startsWith('image/')?loadImage(f):toast('This file type is not supported. Drop a video or an image.',5000)/* SYNTECH-FIX (2026-12-23, FXB-12): was silent */});
 $('drop-overlay').addEventListener('click',()=>{const h=document.querySelector('[data-s=src]');if(h.classList.contains('closed'))h.click();$('panel').scrollTo({top:0,behavior:'smooth'})});/* SYNTECH-UNIFORM: opens Source and scrolls the panel to it, as BOKEH's SOURCE button */
 $('tl').addEventListener('input',()=>{if(vid.duration)vid.currentTime=$('tl').value/1000*vid.duration});
 const fmt=s=>String(Math.floor(s/60)).padStart(2,'0')+':'+String(Math.floor(s%60)).padStart(2,'0');
@@ -457,19 +478,20 @@ let mr=null,chunks=[],rInt=null,rStart=0,actx=null,asrc=null,adst=null;
 function audioTracks(){if(srcMode!=='video')return[];try{if(!actx){actx=new(window.AudioContext||window.webkitAudioContext)();asrc=actx.createMediaElementSource(vid);asrc.connect(actx.destination)}if(actx.state==='suspended')actx.resume();endAudio();adst=actx.createMediaStreamDestination();asrc.connect(adst);return adst.stream.getAudioTracks()}catch(e){return[]}}
 function endAudio(){if(!adst)return;try{asrc.disconnect(adst)}catch(e){}adst.stream.getTracks().forEach(t=>t.stop());adst=null}
 function toggleRec(){const b=$('brec');if(mr){mr.stop();return}
-if(srcMode==='none'){toast('Carica prima una sorgente');return}
+if(srcMode==='none'){toast('Load a source first');return} /* SYNTECH-FIX (2026-12-23, FXB-15): was Italian */
 const st=cv.captureStream(30);audioTracks().forEach(t=>st.addTrack(t));chunks=[];
 const mime=['video/mp4;codecs=avc1.640028','video/mp4;codecs=avc1.42E01E','video/mp4','video/webm;codecs=vp9','video/webm'].find(m=>MediaRecorder.isTypeSupported(m))||'';
-try{mr=new MediaRecorder(st,{mimeType:mime||undefined,videoBitsPerSecond:50e6,audioBitsPerSecond:320e3})}catch(e){try{mr=new MediaRecorder(st)}catch(e2){endAudio()/* SYNTECH-FIX */;toast('REC non supportato');return}}
+try{mr=new MediaRecorder(st,{mimeType:mime||undefined,videoBitsPerSecond:50e6,audioBitsPerSecond:320e3})}catch(e){try{mr=new MediaRecorder(st)}catch(e2){endAudio()/* SYNTECH-FIX */;toast('REC is not supported');return}} /* SYNTECH-FIX (2026-12-23, FXB-15): was Italian */
 mr.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};
 mr.onstop=()=>{const ext=(mr.mimeType||'').includes('mp4')?'mp4':'webm',a=document.createElement('a');a.href=URL.createObjectURL(new Blob(chunks,{type:mr.mimeType||'video/webm'}));a.download='invisible_'+Date.now()+'.'+ext;document.body.appendChild(a);a.click();setTimeout(()=>{a.remove();URL.revokeObjectURL(a.href)},1000);
 b.classList.remove('on');clearInterval(rInt);$('rt').textContent='00:00:00';$('rt').classList.remove('on');mr=null;
 endAudio();st.getTracks().forEach(t=>t.stop());$('pill-rec').style.display='none';/* SYNTECH-FIX: release this recording's audio destination + capture tracks; SYNTECH-UNIFORM: BOKEH's REC pill */
-toast('⬇ '+ext.toUpperCase()+' salvato')};
+toast('⬇ '+ext.toUpperCase()+' saved')}; /* SYNTECH-FIX (2026-12-23, FXB-15): was Italian */
 mr.start(100);rStart=Date.now();b.classList.add('on');$('rt').classList.add('on');$('pill-rec').style.display='flex';/* SYNTECH-UNIFORM: BOKEH's REC pill */
 rInt=setInterval(()=>{const s=Math.round((Date.now()-rStart)/1000);$('rt').textContent=[s/3600,s%3600/60,s%60].map(x=>String(Math.floor(x)).padStart(2,'0')).join(':')},500)}
 $('brec').addEventListener('click',toggleRec);
 addEventListener('keydown',e=>{if(e.target.tagName==='INPUT'&&e.target.type!=='range')return;
+if(e.ctrlKey||e.metaKey||e.altKey||e.target.tagName==='TEXTAREA'||e.target.tagName==='SELECT'||e.target.isContentEditable)return;/* SYNTECH-FIX (2026-12-23, FXB-14): Ctrl+R / Ctrl+V also fired the shortcuts */
 switch(e.key.toLowerCase()){case'v':$('fv1').click();break;case'i':$('fi1').click();break;case'w':loadWebcam();break;case'x':setFx(!fxOn,[.5,.5]);break;case'r':toggleRec();break;case'b':startCapture();break;case' ':e.preventDefault();togglePlay();break}});
 allocPlate();
 </script>
@@ -518,7 +540,7 @@ allocPlate();
       el.dispatchEvent(new Event('change',{bubbles:true}));}}}
   function ledGet(ids){var o={};for(var i=0;i<ids.length;i++){var el=document.getElementById(ids[i]);
     if(el)o[ids[i]]=el.classList.contains('on');}return o;}
-  function ledApply(o){if(!o)return;for(var id in o){var el=document.getElementById(id);
+  function ledApply(o){if(!o)return;for(var id in o){if(TOGS.indexOf(id)<0)continue;var el=document.getElementById(id); /* SYNTECH-FIX (2026-12-23, FXB-17): a message could click any id */
     if(el&&el.classList.contains('on')!==!!o[id])el.click();}}
   var TOGS=['bges'];
   /* XY pad: padX = CHAOS, padY = INVISIBLE amount (the original's setPad(nx,ny) takes ny = 1−padY) */
@@ -529,16 +551,17 @@ allocPlate();
   function apply(s){if(!s)return;slApply(s.sliders);ledApply(s.toggles);xyApply(s.xy);}
   window.__synBridge={collect:collect,apply:apply}; /* SYNTECH-LAB */
   window.addEventListener('message',function(ev){
+    if(!ev||ev.source!==window.parent||ev.origin!==location.origin)return; /* SYNTECH-FIX (2026-12-23, FXB-17): only the shell that frames this page */
     var d=ev&&ev.data;
     if(!d||typeof d!=='object'||typeof d.type!=='string')return;
     if(d.type==='syn:get-settings'){
       var p={};try{p=collect()||{};}catch(e){}
-      try{window.parent.postMessage({type:'syn:settings',payload:p},'*');}catch(e){}
+      try{window.parent.postMessage({type:'syn:settings',payload:p},location.origin);}catch(e){}
     }else if(d.type==='syn:apply-settings'){
       try{apply(d.payload||{});}catch(e){}
     }
   });
-  function announce(){try{window.parent.postMessage({type:'syn:ready',payload:{id:MODULE_ID}},'*');}catch(e){}}
+  function announce(){try{window.parent.postMessage({type:'syn:ready',payload:{id:MODULE_ID}},location.origin);}catch(e){}}
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',announce);
   else announce();
 })();
@@ -587,6 +610,7 @@ allocPlate();
     }
     wasOn=wasOn||(external()&&fxOn);
     /* loadVideo / loadWebcam: release the webcam, then the new source on #vid (muted: the Lab plays the sound once) */
+    _srcReq++; _dropVidURL(); /* SYNTECH-FIX (2026-12-23, FXB-13): a pending camera / file must not replace the Lab stream */
     stopCam(); vid.pause(); vid.removeAttribute('src'); srcMode='none';
     own=nv; vid.srcObject=own; vid.muted=true; vid.loop=loop; mirror=false; paused=false; img=null;
     vid.onloadeddata=function(){
@@ -686,6 +710,7 @@ allocPlate();
   /* R = REC through the REC button (the original key handler called toggleRec() directly: WebM fallback) */
   window.addEventListener('keydown',function(e){
     if(e.target.tagName==='INPUT'&&e.target.type!=='range') return;
+    if(e.ctrlKey||e.metaKey||e.altKey||e.target.tagName==='TEXTAREA'||e.target.tagName==='SELECT'||e.target.isContentEditable) return; /* SYNTECH-FIX (2026-12-23, FXB-14) */
     var k=(e.key||'').toLowerCase();
     if(k==='r'){ e.stopImmediatePropagation(); if(!e.repeat) $('brec').click(); return; }
     if(window.__synExpCtl&&(k==='b'||k==='x')){ e.stopImmediatePropagation(); toast('Rendering — STOP it first',2000); }

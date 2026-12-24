@@ -11,10 +11,10 @@
  *      browser keeps it in localStorage and sends it to OUR server only;
  *   2. GEMINI_API_KEY from .env.local / .env — optional, for a machine that
  *      should not need the paste. Used ONLY for requests from this machine
- *      (loopback, opened at localhost, not relayed by a proxy or tunnel): the
- *      server listens on 0.0.0.0, and a phone or laptop on the same Wi-Fi —
- *      or a visitor through a tunnel — must not spend the operator's quota
- *      without pasting a key;
+ *      (loopback, opened at localhost, not relayed by a proxy or tunnel): a
+ *      phone or laptop on the same Wi-Fi (HOST=0.0.0.0) — or a visitor
+ *      through a tunnel — must not spend the operator's quota without pasting
+ *      a key. A production server never lends it unless told to (lendsKey);
  *   3. nothing — every role answers 401 `no_key` and the panel stays locked.
  *      Nothing that is not AI ever needs a key.
  *
@@ -135,19 +135,29 @@ export function hostnameOf(hostHeader: string | undefined): string | null {
    only takes the server key AWAY), and a Host that only this machine's own
    browser uses — localhost, *.localhost or a loopback address. */
 const RELAY_HEADERS = ['forwarded', 'x-forwarded-for', 'x-forwarded-host', 'x-real-ip'];
+const isLocalName = (name: string | null): boolean => !!name
+  && (name === 'localhost' || name.endsWith('.localhost') || name === '::1' || /^(::ffff:)?127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(name));
 function isDirectLocal(req: Request): boolean {
   if (RELAY_HEADERS.some((h) => req.headers[h] !== undefined)) return false;
   const name = hostnameOf(req.headers.host);
-  if (!name) return false;
-  return name === 'localhost' || name.endsWith('.localhost')
-    || name === '::1' || name === '0.0.0.0'
-    || /^(::ffff:)?127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(name);
+  return isLocalName(name) || name === '0.0.0.0';
+}
+
+/** Whether this server lends its own key at all. No header proves that a
+ *  request is NOT relayed: a plain nginx rewrites Host to localhost and adds
+ *  nothing, so every visitor would look like this machine's browser. A
+ *  production server (`npm start`, a deploy) therefore keeps its key to
+ *  itself, unless its owner says that nothing relays to it
+ *  (GEMINI_KEY_LOCAL=1). The desktop app is production too, but it only ever
+ *  answers its own computer. */
+export function lendsKey(): boolean {
+  return process.env.NODE_ENV !== 'production' || !!process.env.SYNTECH_DESKTOP || process.env.GEMINI_KEY_LOCAL?.trim() === '1';
 }
 
 /** The server's own key, for a request allowed to use it: a browser on this
  *  machine, talking to it directly. */
 function serverKeyFor(req: Request): string | null {
-  return isLoopback(req) && isDirectLocal(req) ? process.env.GEMINI_API_KEY?.trim() || null : null;
+  return lendsKey() && isLoopback(req) && isDirectLocal(req) ? process.env.GEMINI_API_KEY?.trim() || null : null;
 }
 
 /** Whether THIS client may fall back on the server key (GET /status). A LAN
@@ -169,25 +179,34 @@ export function resolveKey(req: Request): string | null {
    key and the server's key must never be confused. The cap only stops a long
    session of pasted-and-replaced keys from growing the map forever.
 
-   GEMINI_BASE_URL is a TEST HOOK, nothing else: the verify suites point it at
-   a local mock of generativelanguage.googleapis.com so the whole flow can run
-   without a real key. Leave it unset in real use.
+   The address is always explicit too: left out, the SDK would read
+   GOOGLE_GEMINI_BASE_URL — set on some computers for another tool — and send
+   the key and the video there. GEMINI_BASE_URL is a TEST HOOK, nothing else:
+   the verify suites point it at a local mock of the API so the whole flow can
+   run without a real key. Anything but this machine is refused.
 
    No httpOptions.retryOptions, deliberately: with it the SDK's retry wrapper
    rethrows without ApiError.status, and classifyError below needs that status
    to tell a bad key from a quota from an outage. */
 const clients = new Map<string, GoogleGenAI>();
 const MAX_CLIENTS = 8;
+const GOOGLE_API_URL = 'https://generativelanguage.googleapis.com/';
+
+function apiUrl(): string {
+  const mock = process.env.GEMINI_BASE_URL?.trim();
+  if (!mock) return GOOGLE_API_URL;
+  if (URL.canParse(mock) && isLocalName(hostnameOf(new URL(mock).host))) return mock;
+  console.warn('[gemini] GEMINI_BASE_URL ignored: it is a test hook and may only point at this machine. Using Google.');
+  return GOOGLE_API_URL;
+}
+
+const newClient = (apiKey: string, timeout?: number): GoogleGenAI =>
+  new GoogleGenAI({ apiKey, vertexai: false, httpOptions: { baseUrl: apiUrl(), timeout } });
 
 export function getClient(apiKey: string): GoogleGenAI {
   let ai = clients.get(apiKey);
   if (!ai) {
-    const baseUrl = process.env.GEMINI_BASE_URL;
-    ai = new GoogleGenAI({
-      apiKey,
-      vertexai: false,
-      ...(baseUrl ? { httpOptions: { baseUrl } } : {}),
-    });
+    ai = newClient(apiKey);
     if (clients.size >= MAX_CLIENTS) clients.delete(clients.keys().next().value as string);
     clients.set(apiKey, ai);
   }
@@ -231,12 +250,12 @@ export function failure(kind: AiErrorKind, message: string): AiFailure {
   return { kind, message, status: KIND_STATUS[kind] };
 }
 
-/* Anything shaped like a Google API key goes, wherever it hides. Google's own
-   messages never contain the key, but a message is cheap to scrub and a leaked
-   key in a log or a screenshot is not. */
-const KEY_SHAPE = /AIza[0-9A-Za-z_\-]{20,}/g;
+/* Anything shaped like a Google API key (AIza…, or the newer AQ.…) goes,
+   wherever it hides. Google's own messages never contain the key, but a
+   message is cheap to scrub and a leaked key in a log or a screenshot is not. */
+const KEY_SHAPE = /AIza[0-9A-Za-z_-]{20,}|AQ\.[0-9A-Za-z_.-]{20,}/g;
 function scrub(text: string, max = 240): string {
-  const clean = text.replace(KEY_SHAPE, '[key]').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+  const clean = text.replace(KEY_SHAPE, '[key]').replace(/<[^<>]+>/g, ' ').replace(/\s+/g, ' ').trim();
   return clean.length > max ? `${clean.slice(0, max - 1)}…` : clean;
 }
 
@@ -288,11 +307,11 @@ function readGoogleError(err: ApiError): GoogleErrorInfo {
 export function humanDelay(retryDelay: string | null): string | null {
   const sec = Number(String(retryDelay ?? '').trim().replace(/s$/i, ''));
   if (!Number.isFinite(sec) || sec <= 0) return null;
-  if (sec < 60) return `${Math.max(1, Math.ceil(sec))} s`;
-  if (sec < 3600) return `${Math.ceil(sec / 60)} min`;
-  const h = Math.floor(sec / 3600);
-  const m = Math.round((sec % 3600) / 60);
-  return m ? `${h} h ${m} min` : `${h} h`;
+  if (sec <= 59) return `${Math.ceil(sec)} s`;
+  const min = sec < 3600 ? Math.ceil(sec / 60) : Math.round(sec / 60);
+  if (min < 60) return `${min} min`;
+  const h = Math.floor(min / 60);
+  return min % 60 ? `${h} h ${min % 60} min` : `${h} h`;
 }
 
 /* A 429 says WHICH quota ran out, in QuotaFailure.violations[].quotaId:
@@ -360,7 +379,7 @@ export function classifyError(err: unknown, ctx?: { model: string; effort: Effor
       }
       return failure('quota', quotaMessage(g));
     }
-    if (code === 413 || /payload|too large|exceeds the (maximum|limit)|request size/i.test(g.message)) {
+    if (code === 413 || /payload size|too large|exceeds the (maximum|limit)|request size/i.test(g.message)) {
       return failure('too_large', 'Too much media for one Gemini request. Use a shorter clip or fewer frames.');
     }
     if (code === 400 && /thinking/i.test(g.message)) {
@@ -509,8 +528,10 @@ export async function generateJson<T>(req: GenerateJsonRequest): Promise<{ value
     /* No text and no refusal: Gemini stopped early. Worth a retry. */
     throw new GeminiFailure('upstream', `Gemini returned an empty answer${finish ? ` (${finish})` : ''}. Try again.`);
   }
-  /* responseMimeType makes fences unlikely; strip them anyway. */
-  const body = text.replace(/^\s*```(?:json)?\s*/i, '').replace(/\s*```\s*$/, '');
+  /* responseMimeType makes fences unlikely; strip them anyway. The spaces next
+     to them go with trim(): a pattern looking for them would take seconds on
+     an answer with a long run of spaces inside. */
+  const body = text.replace(/^```(?:json)?/i, '').replace(/```$/, '').trim();
   const usage = response.usageMetadata;
   const meta: RunMeta = {
     requested: req.model,
@@ -840,7 +861,12 @@ async function listModelsRun(apiKey: string): Promise<ModelsResponse> {
 /* ── uploads (Files API) ─────────────────────────────────────── */
 
 const POLL_EVERY_MS = 2_000;
+/** Lost polls in a row before an upload is given up. */
+const POLL_MISSES = 5;
 const PROCESSING_TIMEOUT_MS = 5 * 60_000;
+/** Per 8 MB chunk sent to Google: the SDK sets no limit of its own, so a
+ *  stalled connection would hold the upload forever. */
+const CHUNK_TIMEOUT_MS = 5 * 60_000;
 
 const cancelledByBrowser = () => new GeminiFailure('server_error', 'Upload cancelled by the browser.');
 
@@ -885,7 +911,8 @@ export async function uploadAndWait(
     ai.files.delete({ name, config: { httpOptions: { timeout: 30_000 } } }).catch(() => { /* best effort: Google expires it in ~48h anyway */ });
   };
 
-  const upload = ai.files.upload({ file: filePath, config: { mimeType, displayName } });
+  /* The SDK applies a time limit to the chunks only when the client has it. */
+  const upload = newClient(apiKey, CHUNK_TIMEOUT_MS).files.upload({ file: filePath, config: { mimeType, displayName } });
   let file: GeminiFile;
   try {
     file = await untilAborted(upload, signal);
@@ -899,13 +926,21 @@ export async function uploadAndWait(
 
   try {
     const deadline = Date.now() + PROCESSING_TIMEOUT_MS;
+    let missed = 0;
     while (file.state === FileState.PROCESSING) {
       if (Date.now() > deadline) {
         throw new GeminiFailure('upstream', 'Google is still processing the video after 5 minutes. Try again, or use a shorter clip.', 504);
       }
       await untilAborted(new Promise((r) => setTimeout(r, POLL_EVERY_MS)), signal);
       if (!file.name) break;
-      file = await untilAborted(ai.files.get({ name: file.name, config: { httpOptions: { timeout: 30_000 } } }), signal);
+      try {
+        file = await untilAborted(ai.files.get({ name: file.name, config: { httpOptions: { timeout: 30_000 } } }), signal);
+        missed = 0;
+      } catch (err) {
+        /* A lost poll (a Wi-Fi drop, one 503) says nothing about the file:
+           giving up here would throw away an upload that took minutes. */
+        if (++missed > POLL_MISSES || classifyError(err).kind !== 'upstream') throw err;
+      }
     }
     if (file.state === FileState.FAILED) {
       const why = file.error?.message ? `: ${file.error.message}` : '';

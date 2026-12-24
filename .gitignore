@@ -1,6 +1,8 @@
 node_modules/
 build/
+!tools/build/
 dist/
+dist-server/
 coverage/
 .DS_Store
 *.log
@@ -12,3 +14,4 @@ __SCRATCH__/
 tools/frame/out/
 dist-desktop/
 release/
+release-test/

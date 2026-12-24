@@ -53,6 +53,10 @@ code differs, THIS SPEC WINS. Anything not covered here: keep current behavior.
   exclusively a Lab capability.
 - **Home** returns to the brain graph view. Unsaved parameter changes in the
   effect are lost — this is intended, no blocking "are you sure" dialogs.
+  One exception (2026-12-23): while an export or a recording runs in the effect
+  (`EffectHost.busy()` → the iframe's `__synExportBusy`), leaving it asks first,
+  because the file would be lost. The Lab never asks: it goes on exporting while
+  hidden.
 - Re-opening an effect restores its **saved** settings (see §4), not the
   abandoned ones.
 
@@ -271,6 +275,9 @@ Rules:
 - The bridge reads/writes the effect's existing controls (sliders, toggles) by
   their existing DOM ids — it must not duplicate state or alter visuals.
 - If the effect is opened standalone (no parent), the bridge stays silent.
+- It listens only to the window that hosts it (`ev.source === window.parent`),
+  and applies only the controls it knows: a payload is not a list of buttons
+  to press.
 - `EffectHost` gains the shell side: on `syn:ready` apply
   `syntech.effectSettings.<id>`; on nav Save send `syn:get-settings` and
   persist the reply.
@@ -571,7 +578,12 @@ writes back (reads, proposals, summaries, findings) is in Italian.
 ### 9.3 Server key fallback (this machine only)
 
 - `GEMINI_API_KEY` in `.env.local` (or `.env`) lets this machine skip the
-  paste. A pasted key always wins over it.
+  paste. A pasted key always wins over it. **Only `npm run dev` and the desktop
+  app lend it** (2026-12-23): the built server (`npm start`) keeps it to itself
+  unless `GEMINI_KEY_LOCAL=1`, because behind a plain nginx every visitor looks
+  like this machine's own browser.
+- The server listens on this computer only. `HOST=0.0.0.0` opens it to the
+  devices on the same Wi-Fi.
 - It is used only for a browser on this machine talking to the server
   directly: a loopback socket (127.0.0.0/8, ::1), no relay header
   (`Forwarded`, `X-Forwarded-For`, `X-Forwarded-Host`, `X-Real-IP`) and a
@@ -590,6 +602,9 @@ writes back (reads, proposals, summaries, findings) is in Italian.
   server logs one `[host] refused …` line per refused name. In dev the same
   rule is Vite's `allowedHosts`, so the page and its API open on the same
   names.
+- `/api` also refuses (403) a request sent by a page of another site
+  (`Sec-Fetch-Site`, `Origin`). In the desktop app every request, pages
+  included, must carry the secret of that launch (`x-syntech-app`).
 
 ### 9.4 The three roles (the operator's definitions)
 
@@ -802,8 +817,10 @@ branch ran): a 400 naming the schema, a **bare 400 INVALID_ARGUMENT**
 Optimizer's `bad_request` after Art Director + Agent in 0.11.0: its schema had
 268 enum values), or a bare 500. The schemas are flat, and a key list is sent
 as an enum only while it has ≤ 60 entries (`ENUM_KEY_LIMIT`). Limits: JSON
-bodies 40 MB; uploads 500 MB on the server (the panel already stops at
-300 MB and falls back to frames).
+bodies 12 MB each and 48 MB for all the calls in flight; uploads 500 MB on the
+server (the panel already stops at 300 MB and falls back to frames), three at a
+time, only with a key Google knows. The checks are in
+`tools/verify/verify-server-security.cjs`.
 
 ### 9.13 Safety lists (server validator AND the Lab)
 

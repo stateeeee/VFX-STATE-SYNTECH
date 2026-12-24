@@ -18,9 +18,12 @@ export interface EffectHostHandle {
   requestSave: () => Promise<boolean>;
   /** The video file the effect is playing (SynExtras.media), for the level meter. */
   mediaElement: () => HTMLMediaElement | null;
+  /** An export or a take is running in the effect: closing it now would lose the file. */
+  busy: () => boolean;
 }
 
 const settingsKey = (id: string) => `syntech.effectSettings.${id}`;
+const isSettings = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
 const EffectHost = forwardRef<EffectHostHandle, EffectHostProps>(function EffectHost(
   // `onBack` stays in the props contract (App still passes it) but is no longer
@@ -36,7 +39,7 @@ const EffectHost = forwardRef<EffectHostHandle, EffectHostProps>(function Effect
   useEffect(() => {
     const onMessage = (ev: MessageEvent) => {
       const win = iframeRef.current?.contentWindow;
-      if (!win || ev.source !== win) return;
+      if (!win || ev.source !== win || ev.origin !== window.location.origin) return;
       const msg = ev.data;
       if (!msg || typeof msg !== 'object' || typeof msg.type !== 'string') return;
 
@@ -45,12 +48,15 @@ const EffectHost = forwardRef<EffectHostHandle, EffectHostProps>(function Effect
         const id = msg.payload?.id || moduleIdRef.current;
         try {
           const raw = localStorage.getItem(settingsKey(id));
-          if (raw) win.postMessage({ type: 'syn:apply-settings', payload: JSON.parse(raw) }, '*');
+          const saved: unknown = raw ? JSON.parse(raw) : null;
+          if (isSettings(saved)) win.postMessage({ type: 'syn:apply-settings', payload: saved }, window.location.origin);
         } catch { /* corrupt snapshot or private mode — effect keeps its defaults */ }
       } else if (msg.type === 'syn:settings') {
         let ok = false;
         try {
-          localStorage.setItem(settingsKey(moduleIdRef.current), JSON.stringify(msg.payload ?? {}));
+          // savedAt tells which of two saves of an effect is newer; the effects ignore unknown keys
+          const settings = isSettings(msg.payload) ? msg.payload : {};
+          localStorage.setItem(settingsKey(moduleIdRef.current), JSON.stringify({ ...settings, savedAt: Date.now() }));
           ok = true;
         } catch { /* private mode */ }
         pendingSaveRef.current?.(ok);
@@ -58,10 +64,21 @@ const EffectHost = forwardRef<EffectHostHandle, EffectHostProps>(function Effect
       }
     };
     window.addEventListener('message', onMessage);
-    return () => window.removeEventListener('message', onMessage);
+    return () => {
+      window.removeEventListener('message', onMessage);
+      pendingSaveRef.current?.(false); // closed before the effect answered: nothing was stored
+      pendingSaveRef.current = null;
+    };
   }, []);
 
   useImperativeHandle(ref, () => ({
+    busy: () => {
+      try {
+        return (iframeRef.current?.contentWindow as (Window & { __synExportBusy?: boolean }) | null)?.__synExportBusy === true;
+      } catch {
+        return false; // not loaded yet, or navigated away
+      }
+    },
     mediaElement: () => {
       try {
         const win = iframeRef.current?.contentWindow as (Window & { SynExtras?: { media?: () => HTMLMediaElement | null } }) | null;
@@ -75,7 +92,7 @@ const EffectHost = forwardRef<EffectHostHandle, EffectHostProps>(function Effect
         const win = iframeRef.current?.contentWindow;
         if (!win) return resolve(false);
         pendingSaveRef.current = resolve;
-        win.postMessage({ type: 'syn:get-settings' }, '*');
+        win.postMessage({ type: 'syn:get-settings' }, window.location.origin);
         setTimeout(() => {
           if (pendingSaveRef.current === resolve) {
             pendingSaveRef.current = null;
@@ -91,7 +108,7 @@ const EffectHost = forwardRef<EffectHostHandle, EffectHostProps>(function Effect
      every change — live, without reloading the iframe. */
   const themeMode = isDayMode ? 'day' : 'night';
   const postTheme = () => {
-    iframeRef.current?.contentWindow?.postMessage({ type: 'syn:theme', payload: { mode: themeMode } }, '*');
+    iframeRef.current?.contentWindow?.postMessage({ type: 'syn:theme', payload: { mode: themeMode } }, window.location.origin);
   };
   useEffect(() => { postTheme(); }, [themeMode]);
   const syncDivider = (force = false) => {

@@ -33,7 +33,8 @@ done, what is next, and every decision made so far. Then follow
 | `13-EXPORT-PANEL.md` | One EXPORT panel everywhere (QUALITY 0–100 · FOTO · VIDEO), true-alpha PNG (SynFx.matte, A = max(M,U)), MP4 from a photo, REC SCREEN, synced LEDs |
 | `14-MCP.md` | **The MCP server** (`mcp/`): the real effects as tools for Claude / ChatGPT / Gemini / Cursor / Codex, local (stdio) + remote (HTTP + OAuth 2.1), plugin / .mcpb / Docker; threat model in `mcp/SECURITY.md` |
 | `15-EXPORT-LOSSLESS.md` | Why EXPORT MP4 lost quality (measured: the browser's H.264 encoder), the app's own encoder SYN-H264 at QUALITY 80–100, exact colours, limits, fallback, tests |
-| `DESKTOP.md` | The double-click desktop app (Electron): how it is built, tested, delivered |
+| `16-SECURITY.md` | **Security and anti-cloning**: threat model, the register of every defect found and its fix, what protects the code, the checks that must stay green |
+| `DESKTOP.md` | The double-click desktop app (Electron): how it is built, tested, signed, delivered |
 
 ## Commands
 
@@ -41,15 +42,18 @@ done, what is next, and every decision made so far. Then follow
 npm install          # first time only
 npm run dev          # tsx server.ts → http://localhost:3000 (Express + Vite middleware)
 npm run lint         # tsc --noEmit (must stay clean)
-npm run build        # vite build + esbuild server bundle
+npm run build        # vite build + protect.mjs → dist/ (what visitors may download) + dist-server/ (the server, never public)
+npm start            # the built web server (production, this computer only unless HOST is set)
 npm run desktop      # build + open the desktop app (Electron, unpackaged)
 npm run desktop:dist # package the desktop app for this OS into release/
 ```
 
 The desktop app (Windows .exe + macOS .zip) is built and tested on every push
 by `.github/workflows/desktop.yml`; pushes to `main` publish the Release that
-every installed app (≥ 0.15.0) updates itself to — see `docs/workflow/DESKTOP.md`
-("Aggiornamenti automatici", and when to raise `SHELL_API`).
+every installed app (≥ 0.16.0) updates itself to, if it is signed (secret
+`SYNTECH_UPDATE_KEY`) — see `docs/workflow/DESKTOP.md` ("Aggiornamenti
+automatici", "La firma", and when to raise `SHELL_API`). `security.yml` runs the
+security checks on every push and every Monday.
 
 The Gemini panel (Art Director / Agent / Optimizer) needs a Gemini key:
 paste it in the panel, or put `GEMINI_API_KEY` in `.env.local` (used only for
@@ -66,8 +70,10 @@ can change the chain and write a beat-synced cue timeline (§9.15).
 server.ts                       Express: /api/gemini/* endpoints, serves /effects statically
 ai-provider.ts                  Gemini client: key resolution (header / loopback .env), errors, Files upload
 ai-roles.ts                     The three roles: prompts, per-request schemas, plan validator
-desktop/main.ts                 Electron shell: runs server.ts inside the app on 127.0.0.1:47291
-desktop/updater.ts              Self-update (Creative-Cloud style): app code from the newest pack on Releases; SHELL_API
+desktop/main.ts                 Electron shell: runs the server inside the app on 127.0.0.1:47291, for its own window only
+desktop/updater.ts              Self-update (Creative-Cloud style): app code from the newest SIGNED pack on Releases; SHELL_API, UPDATE_KEYS
+desktop/server.ts               server.ts + our pages read from the sealed app.bin
+tools/build/                    protect.mjs (dist/ without comments, minified), bundle.mjs (server + desktop bundles), seal.mjs (app.bin)
 src/App.tsx                     Shell: top bar, left nav, layout, composition state, save/projects
 src/components/VfxCanvas.tsx    Animated "brain graph" hero (canvas), hub-drag chaining
 src/components/NodalComposition.tsx  Node graph panel (INPUT → effects → OUTPUT)
@@ -134,7 +140,12 @@ public/effects/shared/          syn-chrome.css/.js — Bokeh's chrome + day them
    No backend state.
 8. Update `docs/workflow/STATE.md` (progress log + next step) in the same
    commit as the work it describes, then push.
-9. Route work by model per `docs/workflow/09-MODEL-ROUTING.md` (agents in
+9. Security (`docs/workflow/16-SECURITY.md` §6): user-controlled text never goes
+   into `innerHTML`; every new `/api` route goes through the guards in
+   `server.ts`; nothing in `dist/` may hold server code, prompts or keys; a new
+   library or GitHub Action is pinned and has a licence that allows selling a
+   closed app.
+10. Route work by model per `docs/workflow/09-MODEL-ROUTING.md` (agents in
    `.claude/agents/`: `syn-scout` Haiku, `syn-builder` Sonnet, `syn-architect`
    Opus, `syn-reviewer` Opus). Nothing is committed without the Opus
    reviewer's PASS on the full diff.

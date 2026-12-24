@@ -980,7 +980,7 @@ video { display:none; }
           <label>
             Cold ←→ Warm
             <b id="v-temp">+0.55</b>
-            <button class="auto-badge" onclick="autoTemp()" title="Analisi multi-zona + saturazione">AUTO</button>
+            <button class="auto-badge" onclick="autoTemp()" title="Multi-zone analysis + saturation">AUTO</button> <!-- SYNTECH-FIX (2026-12-23, FXA-18): Italian tooltip -->
           </label>
           <input type="range" id="s-temp" min="-1" max="1" step="0.01" value="0.55" oninput="set('temp',+this.value)">
           <div class="temp-labels">
@@ -1292,6 +1292,8 @@ const LS_KEY='anamorphic_lab_v3_preset';
 const cv=document.getElementById('cv');
 const gl=cv.getContext('webgl',{preserveDrawingBuffer:true,antialias:false});
 const vid=document.getElementById('vid');
+/* SYNTECH-FIX (2026-12-23, FXA-28): no WebGL left a dead page with no message */
+if(!gl){window.addEventListener('load',()=>{if(window.SynNotice)SynNotice.show('WebGL is not available, so this effect cannot run on this browser or graphics setup.',0);});throw new Error('no webgl');}
 /* 'resize' fires on the <video> element whenever its intrinsic width/height
    become available or change — the only fully reliable signal for live
    MediaStream sources (webcam / external camera), where videoWidth/Height
@@ -2205,6 +2207,8 @@ let activeImg=null;
 let webcamStream=null;
 let nikonStream=null, nikonDeviceId=null, camImageCapture=null;
 let camRecMR=null, camRecChunks=[], camRecActive=false;
+/* SYNTECH-FIX (2026-12-23, FXA-12/FXA-22): a counter of source choices, the pending webcam request, the image URL to revoke */
+let srcSeq=0, webcamAsk=-1, imgURL=null;
 
 let _tid;
 function toast(msg,dur=2400){
@@ -2253,7 +2257,7 @@ const PRESETS={
 
 function applyPresetObject(pp){
   Object.entries(pp).forEach(([k,v])=>{
-    if(k in P||['letterbox','breathing','flare','flareMaster','desqueeze','compare'].includes(k)){
+    if(k in P||['letterbox','breathing','flare','flareMaster','desqueeze','compare','ghostGlitch'].includes(k)){ /* SYNTECH-FIX (2026-12-23, FXA-09) */
       P[k]=v;
       const sl=document.getElementById('s-'+k);
       if(sl)sl.value=v;
@@ -2261,7 +2265,8 @@ function applyPresetObject(pp){
     }
   });
   document.getElementById('grain-fill').style.width=(P.grain*100)+'%';
-  ['letterbox','breathing','flare','flareMaster','compare','desqueeze'].forEach(k=>{
+  /* SYNTECH-FIX (2026-12-23, FXA-09): Ghost FX was restored without its button lighting */
+  ['letterbox','breathing','flare','flareMaster','compare','desqueeze','ghostGlitch'].forEach(k=>{
     const b=document.getElementById(k==='flare'?'tog-flare':k==='flareMaster'?'tog-flareMaster':k==='compare'?'tog-compare':k==='desqueeze'?'tog-desqueeze':'tog-'+k);
     if(b)b.classList.toggle('on',!!P[k]);
   });
@@ -2554,6 +2559,8 @@ function updateSrcInfo(file,res){
 }
 let _recAx=null,_recSrc=null,_recDst=null; /* SYNTECH-FIX: audio del video nel REC */
 function stopAllSources(){
+  srcSeq++; /* SYNTECH-FIX (2026-12-23, FXA-22): anything still loading for the old source is stale */
+  if(imgURL){URL.revokeObjectURL(imgURL);imgURL=null;} /* SYNTECH-FIX (2026-12-23, FXA-12): image URLs were never revoked */
   try{vid.pause();}catch(e){}
   if(vid._objUrl){URL.revokeObjectURL(vid._objUrl);vid._objUrl=null;}
   vid.removeAttribute('src');
@@ -2595,23 +2602,33 @@ function toggleVideoLoop(){
    comportamento del keydown globale in Blob State Tracker. */
 document.addEventListener('keydown',e=>{
   if(e.target.tagName==='INPUT'&&e.target.type!=='range')return;
+  if(e.ctrlKey||e.metaKey||e.altKey||e.target.isContentEditable||/^(TEXTAREA|SELECT)$/.test(e.target.tagName))return; /* SYNTECH-FIX (2026-12-23, FXA-16): same shortcut guard as the other effects */
   if(e.key===' '){e.preventDefault();toggleVideoPlayback();}
 });
 
 function loadFile(file){
-  if(!file||!file.type.startsWith('video/'))return;
+  if(!file)return;
+  /* SYNTECH-FIX (2026-12-23, FXA-25): a file of the wrong type was ignored silently, and an empty MIME type (.mkv / .mov on Windows) was refused */
+  if(file.type&&!file.type.startsWith('video/')){toast('⚠ This file type is not supported',3500);return;}
   stopAllSources();
+  const my=srcSeq;
   srcMode='video';
   updateSourceUI('src-video');
   cv.classList.remove('on');
   document.getElementById('drop-overlay').classList.remove('hidden'); /* SYNTECH-UNIFORM: was #drop-hint */
   updateSrcInfo(file.name,'Loading…');
-  vid.onerror=()=>{updateSrcInfo(null,'Error');toast('⚠ Error loading video',3000);};
+  const fail=()=>{
+    if(my!==srcSeq)return;
+    srcMode='none';updateSourceUI('');updateSrcInfo(null,'Error');
+    document.getElementById('file-input').value='';
+    toast('⚠ This video cannot be opened (unsupported format or codec)',5000);
+  };
+  vid.onerror=fail; /* SYNTECH-FIX (2026-12-23, FXA-25): the effect returns to "no source" with a clear message */
   vid.muted=false;vid.playsInline=true; /* SYNTECH-FIX: un video caricato deve avere l'audio; webcam/camera restano mute */
   let loaded=false;
   const onReady=()=>{
-    if(loaded)return;
-    if(!vid.videoWidth||!vid.videoHeight)return;
+    if(loaded||my!==srcSeq)return;
+    if(!vid.videoWidth||!vid.videoHeight){if(vid.readyState>=1){loaded=true;fail();}return;} /* SYNTECH-FIX (2026-12-23, FXA-25): a codec with no picture stayed "Loading…" */
     loaded=true;
     resizeCanvasToVideo();if(!tex)initTex();
     cv.classList.add('on');
@@ -2628,15 +2645,26 @@ function loadFile(file){
 function loadImageFile(file){
   if(!file||!file.type.startsWith('image/'))return;
   stopAllSources();
-  const url=URL.createObjectURL(file);
+  const my=srcSeq;
+  const url=imgURL=URL.createObjectURL(file);
   const img=new Image();
   img.onload=()=>{
+    if(my!==srcSeq)return; /* SYNTECH-FIX (2026-12-23, FXA-12): a slow image must not replace a newer pick */
     activeImg=img;srcMode='image';
     updateSourceUI('src-image');
     resizeCanvasToVideo();if(!tex)initTex();
     cv.classList.add('on');
     document.getElementById('drop-overlay').classList.add('hidden'); /* SYNTECH-UNIFORM: was #drop-hint */
     updateSrcInfo(file.name,img.naturalWidth+'×'+img.naturalHeight);
+  };
+  /* SYNTECH-FIX (2026-12-23, FXA-12): an undecodable image (HEIC, corrupt) left a black canvas with no message */
+  img.onerror=()=>{
+    if(my!==srcSeq)return;
+    srcMode='none';updateSourceUI('');cv.classList.remove('on');
+    document.getElementById('drop-overlay').classList.remove('hidden');
+    document.getElementById('file-input-img').value='';
+    URL.revokeObjectURL(url);imgURL=null;
+    toast('⚠ This image cannot be opened (unsupported format or damaged file)',5000);
   };
   img.src=url;
 }
@@ -2651,10 +2679,14 @@ async function toggleWebcam(){
     toast('◯ Webcam off',1800);
     return;
   }
+  if(webcamAsk===srcSeq)return; /* SYNTECH-FIX (2026-12-23, FXA-22): a second press during the permission prompt opened a second stream */
   if(!_checkSecureCtx())return;
+  let my=-1;
   try{
     updateSrcInfo('Webcam','Connecting…');
     stopAllSources();
+    srcMode='none';
+    my=webcamAsk=srcSeq;
     /* resizeMode:'none' impedisce a Chrome di abbassare dinamicamente la
        risoluzione della traccia quando il sistema è sotto carico (la causa
        più comune di "scatti" in tempo reale): ogni cambio di risoluzione
@@ -2665,7 +2697,17 @@ async function toggleWebcam(){
       video:{width:{ideal:1280},height:{ideal:720},frameRate:{ideal:30},resizeMode:'none'},
       audio:false
     });
+    if(webcamAsk===my)webcamAsk=-1;
+    if(my!==srcSeq){stream.getTracks().forEach(t=>t.stop());return;} /* SYNTECH-FIX (2026-12-23, FXA-22): a newer pick wins */
     webcamStream=stream;srcMode='webcam';
+    stream.getVideoTracks().forEach(t=>t.addEventListener('ended',()=>{ /* SYNTECH-FIX (2026-12-23, FXA-22): an unplugged webcam froze the picture */
+      if(webcamStream!==stream)return;
+      stopAllSources();srcMode='none';
+      updateSourceUI('');
+      cv.classList.remove('on');
+      document.getElementById('drop-overlay').classList.remove('hidden');
+      toast('⚠ Webcam disconnected',4000);
+    }));
     vid.muted=true;vid.playsInline=true;vid.srcObject=stream;
     vid.onloadeddata=()=>{
       resizeCanvasToVideo();if(!tex)initTex();
@@ -2677,6 +2719,11 @@ async function toggleWebcam(){
     };
     const p=vid.play();if(p&&typeof p.catch==='function')p.catch(()=>{});
   }catch(e){
+    if(webcamAsk===my)webcamAsk=-1;
+    if(my!==-1&&my!==srcSeq)return;
+    /* SYNTECH-FIX (2026-12-23, FXA-22): a refused camera left an empty frame with the drop area hidden */
+    srcMode='none';updateSourceUI('');cv.classList.remove('on');
+    document.getElementById('drop-overlay').classList.remove('hidden');
     updateSrcInfo(null,'Error');
     toast('⚠ Webcam: '+e.message,4000);
   }
@@ -2836,28 +2883,22 @@ document.getElementById('btn-rec').addEventListener('click',toggleRec);
    NIKON ZR / EXTERNAL CAMERA — UVC handshake (tier strategy)
    ══════════════════════════════════════════════════════════ */
 const _isSecureCtx=(typeof window.isSecureContext!=='undefined')?window.isSecureContext:(location.protocol==='https:'||location.hostname==='localhost'||location.hostname==='127.0.0.1');
-function _checkSecureCtx(){
+/* SYNTECH-FIX (2026-12-23, FXA-24): developer instructions (localhost, python) shown to the public */
+function _checkSecureCtx(quiet){
   if(_isSecureCtx)return true;
-  const msg=[
-    '⛔ INSECURE ORIGIN — getUserMedia blocked.','',
-    'Open the page via a local server or HTTPS:',
-    '  ▸ VS Code Live Server  →  http://localhost:5500',
-    '  ▸ Python               →  python -m http.server 8080',
-    '  ▸ Node / Vite / npm    →  http://localhost:3000',
-    '  ▸ Production           →  https://your-domain.com','',
-    'Opening with file:/// blocks access to camera and microphone.'
-  ].join('\n');
+  const msg='Camera access needs a secure (HTTPS) connection.';
   const diag=document.getElementById('cam-diag');
-  if(diag){diag.style.display='block';diag.style.whiteSpace='pre';diag.textContent=msg;}
-  toast('⛔ HTTPS or localhost required for camera',5000);
+  if(diag){diag.style.display='block';diag.style.whiteSpace='normal';diag.textContent=msg;}
+  if(quiet!==true)toast('⛔ '+msg,5000);
   return false;
 }
 
 const _BUILTIN_LABELS=/facetime|built.?in|integrated|internal|isight|front\s*camera|laptop|notebook|pc\s*camera/i;
 function _tierLabel(t){return['exact+resizeNone','exact','exact+29.97','ideal','bare'][t]||'?';}
 
-async function _enumCameras(){
-  if(!_checkSecureCtx())return;
+/* SYNTECH-FIX (2026-12-23, FXA-18): a toast appeared on every open and device change; it now answers only the Refresh button */
+async function _enumCameras(userClick){
+  if(!_checkSecureCtx(userClick!==true))return;
   try{
     // ── No automatic getUserMedia ───────────────────────
     // enumerateDevices() requires no permission and shows no popup.
@@ -2889,12 +2930,12 @@ async function _enumCameras(){
     if(nikonOpt){sel.value=nikonOpt.value;nikonDeviceId=nikonOpt.value;}
     if(diag){
       if(cams.length===0){diag.style.display='block';diag.textContent='⚠ No video device detected. Camera not in UVC mode.';}
-      else if(external.length===0){diag.style.display='block';diag.style.whiteSpace='pre';diag.textContent='⚠ Built-in webcam only: '+builtin.map(b=>b.label).join(', ')+'.\nExternal camera not visible — sul corpo camera:\n  Menu › USB › Connect to PC → Video (UVC)';}
+      else if(external.length===0){diag.style.display='block';diag.style.whiteSpace='pre';diag.textContent='⚠ Built-in webcam only: '+builtin.map(b=>b.label).join(', ')+'.\nExternal camera not visible — on the camera body:\n  Menu › USB › Connect to PC → Video (UVC)';}
       else{diag.style.display='none';diag.textContent='';}
     }
     const tot=cams.length,ext=external.length;
-    toast(tot+' cam'+(tot!==1?'ere':'era')+' ('+ext+' estern'+(ext!==1?'e':'a')+')',2000);
-  }catch(e){toast('Enum camera: '+e.message,3000);}
+    if(userClick===true)toast(tot+' camera'+(tot!==1?'s':'')+' ('+ext+' external)',2000); /* SYNTECH-FIX (2026-12-23, FXA-18): was Italian */
+  }catch(e){toast('Camera list: '+e.message,3000);}
 }
 
 function _camSetStatus(connected,res){
@@ -2902,7 +2943,7 @@ function _camSetStatus(connected,res){
   const lbl=document.getElementById('cam-stat-lbl');
   const res2=document.getElementById('cam-stat-res');
   if(!dot)return;
-  if(connected){dot.style.color='#00ff88';lbl.textContent='CONNESSA';lbl.style.color='#00ff88';if(res2)res2.textContent=res||'';}
+  if(connected){dot.style.color='#00ff88';lbl.textContent='CONNECTED'; /* SYNTECH-FIX (2026-12-23, FXA-18): was Italian */lbl.style.color='#00ff88';if(res2)res2.textContent=res||'';}
   else{dot.style.color='var(--t3)';lbl.textContent='DISCONNECTED';lbl.style.color='var(--t3)';if(res2)res2.textContent='';}
 }
 
@@ -2937,6 +2978,12 @@ async function _camApply(constraint){
   catch(e){console.warn('[cam] constraint ignored:',constraint,e.message);}
 }
 function stopNikonCamera(){
+  /* SYNTECH-FIX (2026-12-23, FXA-23): RAW REC stayed lit after the camera went away; the next press announced a download that never came */
+  if(camRecActive){
+    camRecActive=false;
+    try{if(camRecMR&&camRecMR.state!=='inactive')camRecMR.stop();}catch(e){}
+    const rb=document.getElementById('cam-rec-btn');if(rb)rb.classList.remove('on');
+  }
   if(nikonStream){nikonStream.getTracks().forEach(t=>t.stop());nikonStream=null;}
   camImageCapture=null;
   _camSetStatus(false);
@@ -3163,7 +3210,7 @@ function camToggleRec(){
   const wbSl=document.getElementById('cam-wb-sl');
   const zoomSl=document.getElementById('cam-zoom-sl');
 
-  if(refreshBtn)refreshBtn.addEventListener('click',_enumCameras);
+  if(refreshBtn)refreshBtn.addEventListener('click',()=>_enumCameras(true)); /* SYNTECH-FIX (2026-12-23, FXA-18) */
   if(sel)sel.addEventListener('change',()=>{nikonDeviceId=sel.value;});
   if(photoBtn)photoBtn.addEventListener('click',camTakePhoto);
   if(recBtn)recBtn.addEventListener('click',camToggleRec);
@@ -3257,23 +3304,26 @@ document.querySelectorAll('.chip').forEach(c=>c.classList.remove('on'));
       el.dispatchEvent(new Event('change',{bubbles:true}));}}}
   function ledGet(ids){var o={};for(var i=0;i<ids.length;i++){var el=document.getElementById(ids[i]);
     if(el)o[ids[i]]=el.classList.contains('on');}return o;}
-  function ledApply(o){if(!o)return;for(var id in o){var el=document.getElementById(id);
+  /* SYNTECH-FIX (2026-12-23, FXA-29): clicked any element id found in the message */
+  function ledApply(o){if(!o)return;for(var id in o){if(TOGS.indexOf(id)<0)continue;var el=document.getElementById(id);
     if(el&&el.classList.contains('on')!==!!o[id])el.click();}}
-  var TOGS=['tog-letterbox','tog-breathing','tog-flare','tog-flareMaster','tog-compare','tog-desqueeze'];
+  var TOGS=['tog-letterbox','tog-breathing','tog-flare','tog-flareMaster','tog-compare','tog-desqueeze','tog-ghostGlitch']; /* SYNTECH-FIX (2026-12-23, FXA-09): Ghost FX was not saved */
   function collect(){return {sliders:slVals(),toggles:ledGet(TOGS)};}
   function apply(s){if(!s)return;slApply(s.sliders);ledApply(s.toggles);}
   window.__synBridge={collect:collect,apply:apply}; /* SYNTECH-LAB */
   window.addEventListener('message',function(ev){
+    /* SYNTECH-FIX (2026-12-23, FXA-29): only the shell that frames this page may talk to it */
+    if(!ev||ev.source!==window.parent||ev.origin!==location.origin)return;
     var d=ev&&ev.data;
     if(!d||typeof d!=='object'||typeof d.type!=='string')return;
     if(d.type==='syn:get-settings'){
       var p={};try{p=collect()||{};}catch(e){}
-      try{window.parent.postMessage({type:'syn:settings',payload:p},'*');}catch(e){}
+      try{window.parent.postMessage({type:'syn:settings',payload:p},location.origin);}catch(e){} /* SYNTECH-FIX (2026-12-23, FXA-29): was '*' */
     }else if(d.type==='syn:apply-settings'){
       try{apply(d.payload||{});}catch(e){}
     }
   });
-  function announce(){try{window.parent.postMessage({type:'syn:ready',payload:{id:MODULE_ID}},'*');}catch(e){}}
+  function announce(){try{window.parent.postMessage({type:'syn:ready',payload:{id:MODULE_ID}},location.origin);}catch(e){}} /* SYNTECH-FIX (2026-12-23, FXA-29): was '*' */
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',announce);
   else announce();
 })();

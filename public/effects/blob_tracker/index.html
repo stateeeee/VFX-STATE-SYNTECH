@@ -1416,7 +1416,7 @@ svg#svg-lines { position:absolute; inset:0; width:100%; height:100%; pointer-eve
           <button class="seg-btn on" id="det-motion">MOTION</button>
           <button class="seg-btn" id="det-body">BODY</button>
         </div>
-        <div class="det-hint" id="det-hint">MOTION · i blob seguono il movimento</div>
+        <div class="det-hint" id="det-hint">MOTION · blobs follow the movement</div>
         <!-- /SYNTECH-BODY -->
         <div class="ctrl-row"><span class="ctrl-lbl">Threshold</span><div class="ctrl-track"><input type="range" class="daw-sl" id="sThr" min="0" max="255" value="127" step="1"></div><span class="ctrl-val" id="vThr">127</span></div>
         <div class="ctrl-row"><span class="ctrl-lbl">Brightness</span><div class="ctrl-track"><input type="range" class="daw-sl" id="sBri" min="-100" max="100" value="31" step="1"></div><span class="ctrl-val" id="vBri">31</span></div>
@@ -1447,9 +1447,9 @@ svg#svg-lines { position:absolute; inset:0; width:100%; height:100%; pointer-eve
       <div class="sec-head closed" data-sec="body"><div class="sec-mark amber"></div><span class="sec-title">Body</span><span class="sec-chev">▼</span></div>
       <div class="sec-body hidden" id="sb-body">
         <div class="lrow">
-          <div class="led-btn" id="body-face-btn" title="Riconoscimento faccia (mesh 478 punti)"><div class="led"></div><span class="led-txt">FACE</span></div>
-          <div class="led-btn" id="body-hands-btn" title="Riconoscimento mani (21 punti, fino a 4 mani)"><div class="led"></div><span class="led-txt">HANDS</span></div>
-          <div class="led-btn" id="body-pose-btn" title="Riconoscimento corpo (scheletro 33 punti, fino a 5 persone)"><div class="led"></div><span class="led-txt">BODY</span></div>
+          <div class="led-btn" id="body-face-btn" title="Face tracking (478-point mesh)"><div class="led"></div><span class="led-txt">FACE</span></div>
+          <div class="led-btn" id="body-hands-btn" title="Hand tracking (21 points, up to 4 hands)"><div class="led"></div><span class="led-txt">HANDS</span></div>
+          <div class="led-btn" id="body-pose-btn" title="Body tracking (33-point skeleton, up to 5 people)"><div class="led"></div><span class="led-txt">BODY</span></div>
         </div>
         <div class="body-grid">
           <div class="body-cell"><div class="bc-lbl">Faces</div><div class="bc-n" id="body-n-face">0</div><div class="bc-st" id="body-st-face">OFF</div></div>
@@ -1457,7 +1457,7 @@ svg#svg-lines { position:absolute; inset:0; width:100%; height:100%; pointer-eve
           <div class="body-cell"><div class="bc-lbl">Bodies</div><div class="bc-n" id="body-n-pose">0</div><div class="bc-st" id="body-st-pose">OFF</div></div>
         </div>
         <div id="body-perf">--</div>
-        <div class="det-hint">Overlay sul video (anche in REC) · modalità TRACKER<br>Tracker › DETECT <b>BODY</b> → blob su faccia / mani / corpo</div>
+        <div class="det-hint">Overlay on the video (also in REC) · TRACKER mode<br>Tracker › DETECT <b>BODY</b> → blobs on face / hands / body</div>
       </div>
     </div>
     <!-- SYNTECH-BODY-END -->
@@ -1728,12 +1728,12 @@ svg#svg-lines { position:absolute; inset:0; width:100%; height:100%; pointer-eve
           </div>
           <div id="ctrl-fixedpts" style="display:none;flex-direction:column;gap:5px">
             <div class="ctrl-row">
-              <span class="ctrl-lbl">Max Punti</span>
+              <span class="ctrl-lbl">Max Points</span>
               <div class="ctrl-track"><input type="range" class="daw-sl" id="sFixedMax" min="1" max="10" value="5" step="1"></div>
               <span class="ctrl-val" id="vFixedMax">5</span>
             </div>
             <div id="fp-hint" style="font-size:8px;letter-spacing:1px;color:var(--amber);line-height:1.7">
-              Clicca sul canvas per fissare i punti.<br>Blob nascono e muoiono SOLO lì.
+              Click on the picture to pin points.<br>Blobs appear and vanish ONLY there.
             </div>
             <div id="fp-list" style="display:flex;flex-direction:column;gap:2px;min-height:10px"></div>
             <div style="display:flex;gap:4px;margin-top:2px">
@@ -1858,6 +1858,7 @@ let FX={blob:true,conn:true,data:false,glitch:false,invert:false,thermal:false,s
 let RP={disp:0.013,damp:0.988,waveC2:0.22};
 let connColor='#0011ff',connStyle='solid',connWidth=10;
 let connOpacity=1.0,connGlow=0,connSaturation=1.0;
+let _poseColor=null,_userPad=[0.5,1]; /* SYNTECH-FIX (2026-12-23, BT-13/BT-14): the line colour and XY pad the user chose, before an engine overwrote them */
 let _padHue=220,_padL=0.5; // color pad internal state
 let blobShape='square',blobDashed=false;
 let textFillMode=null; // 'nums'|'letters'|'tmix'
@@ -2524,7 +2525,7 @@ function trackerFrame(){
   _bodyDraw(dCtx,dW,dH); /* SYNTECH-BODY hook: face mesh / hands / skeleton overlay on dc (also captured by REC) */
   document.getElementById('ic-blobs').textContent=blobs.length;
   if(src!==activeImg)computeMotion(src);
-  if(vrOn||autoMode){videoReactiveFrame(src);}
+  if(vrOn||autoMode){videoReactiveFrame(src);_vrDrawOverlay(dW,dH);/* SYNTECH-FIX (2026-12-23, BT-12) */}
   updateMotionUI();
   trackerRafId=requestAnimationFrame(trackerFrame);
 }
@@ -2986,6 +2987,7 @@ function _panelsBlobFxPass(){
   if(FX.conn)drawConnections(sc,dCtx);
   if(FX.blob)sc.forEach((b,i)=>drawBlobMarker(b,dCtx,scX,scY,i));
   if(flowOn) _drawFlowViz(sc,dCtx,scX,scY);
+  if(appMode==='panels')_vrDrawOverlay(dW,dH); /* SYNTECH-FIX (2026-12-23, BT-12) */
 }
 
 function panelsBgLoop(){
@@ -3064,6 +3066,7 @@ function setMode(m){
   document.getElementById('pill-mode-lbl').textContent=lbl;document.getElementById('ic-mode').textContent=lbl;document.getElementById('bb-mode').textContent=lbl;
 }
 
+/* SYNTECH-FIX (2026-12-23, BT-21): the visible Italian strings of this page are now English */
 // ══════════════════════════════════════════════════════════
 //  SOURCE MANAGEMENT
 // ══════════════════════════════════════════════════════════
@@ -3091,29 +3094,48 @@ function toggleLoop(){vidEl.loop=!vidEl.loop;const btn=document.getElementById('
 function goFullscreen(){const el=document.getElementById('canvas-area');if(!document.fullscreenElement)(el.requestFullscreen||el.webkitRequestFullscreen||el.mozRequestFullScreen).call(el);else(document.exitFullscreen||document.webkitExitFullscreen)?.call(document);}
 function updateSrcInfo(file,res){const fi=document.getElementById('info-file'),ri=document.getElementById('info-res');if(file!==null&&fi)fi.textContent=file||'--';if(res!==null&&ri)ri.textContent=res||'--';}
 function stopWebcam(){if(webcamStream){webcamStream.getTracks().forEach(t=>t.stop());webcamStream=null;}webcamVid=null;camPip.style.display='none';}
-function stopVideo(){vidEl.pause();vidEl.src='';vidEl.srcObject=null;}
+/* SYNTECH-FIX (2026-12-23, BT-04): load counter: a slow load that ends after another source was picked is ignored */
+let _loadGen=0;
+let _objUrl=null,_sessionFile=null; /* SYNTECH-FIX (2026-12-23, BT-07/BT-18): last object URL (revoked on replace) and the video SAVE SESSION stores */
+function stopVideo(){_loadGen++;vidEl.onloadedmetadata=vidEl.onloadeddata=vidEl.onerror=null;vidEl.pause();vidEl.src='';vidEl.srcObject=null;}
+function _keepUrl(url){const old=_objUrl;_objUrl=url;if(old&&old!==url&&!window.__synExpCtl&&!window.__synExpHold&&!window.__synStillBusy&&!mediaRec)URL.revokeObjectURL(old);}
+/* back to "no source", as at boot: used when a file cannot be opened */
+function _noSource(){stopWebcam();stopVideo();stopTracker();srcMode='none';activeImg=null;paused=false;setSourceUI('','NONE');hidePip();showTimeline(false);updatePlayBtn();if(appMode==='tracker'){dCtx.fillStyle='#000';dCtx.fillRect(0,0,dc.width,dc.height);}else applyCurrentSrcToPanels();dropOv.classList.remove('hidden');}
 
 function loadVideo(file){
-  stopWebcam();stopVideo();stopTracker();const url=URL.createObjectURL(file);vidEl.src=url;vidEl.muted=false;
-  vidEl.play().catch(()=>{vidEl.muted=true;vidEl.play();});
+  stopWebcam();stopVideo();stopTracker();const url=URL.createObjectURL(file);vidEl.src=url;vidEl.muted=false;_keepUrl(url);
+  _sessionFile=file; /* SYNTECH-FIX (2026-12-23, BT-07): drag and drop and restored videos were not saved with the session */
+  vidEl.play().catch(()=>{if(vidEl.src!==url)return;vidEl.muted=true;const p=vidEl.play();if(p&&p.catch)p.catch(()=>{});});
   srcMode='video';activeImg=null;paused=false;setSourceUI('src-video','VIDEO');showTimeline(true);updatePlayBtn();
   updateSrcInfo(file.name.length>18?file.name.slice(0,16)+'...':file.name,'--');
-  vidEl.addEventListener('loadedmetadata',()=>{updateSrcInfo(null,vidEl.videoWidth+'×'+vidEl.videoHeight);},{once:true});
-  vidEl.addEventListener('loadeddata',()=>{updatePlayUI();toast('▶ '+file.name);showPip(vidEl,'VIDEO');if(appMode==='tracker')startTracker();else{if(!panelsScene)initPanels();const tex=new THREE.VideoTexture(vidEl);tex.minFilter=THREE.LinearFilter;tex.magFilter=THREE.LinearFilter;applyPanelsTex(tex);startPanels();startPanelsBg();}},{once:true});
+  /* SYNTECH-FIX (2026-12-23, BT-05): an unsupported codec left a black frame with no message, and {once} listeners stayed for the next file */
+  const fail=()=>{if(vidEl.src!==url)return;_sessionFile=null;_noSource();toast('Cannot open this video: unsupported or damaged file',5000);};
+  vidEl.onerror=fail;
+  vidEl.onloadedmetadata=()=>{updateSrcInfo(null,vidEl.videoWidth+'×'+vidEl.videoHeight);};
+  vidEl.onloadeddata=()=>{vidEl.onloadeddata=null;if(!vidEl.videoWidth){fail();return;}vidEl.onerror=null;updatePlayUI();toast('▶ '+file.name);showPip(vidEl,'VIDEO');if(appMode==='tracker')startTracker();else{if(!panelsScene)initPanels();const tex=new THREE.VideoTexture(vidEl);tex.minFilter=THREE.LinearFilter;tex.magFilter=THREE.LinearFilter;applyPanelsTex(tex);startPanels();startPanelsBg();}};
 }
 function loadImage(file){
-  stopWebcam();stopVideo();stopTracker();const url=URL.createObjectURL(file);const img=new Image();img.src=url;
-  img.onload=()=>{activeImg=img;srcMode='image';setSourceUI('src-image','IMAGE');showTimeline(false);toast('IMAGE: '+file.name);showPip(img,'IMAGE');if(appMode==='tracker')startTracker();else{if(!panelsScene)initPanels();new THREE.TextureLoader().load(url,tex=>{tex.minFilter=THREE.LinearFilter;applyPanelsTex(tex);});startPanels();startPanelsBg();}};
+  /* SYNTECH-FIX (2026-12-23, BT-04): the previous source was stopped before the image decoded: a bad file froze the picture */
+  const my=++_loadGen;const url=URL.createObjectURL(file);const img=new Image();
+  img.onerror=()=>{URL.revokeObjectURL(url);if(my===_loadGen)toast('Cannot open this image: unsupported or damaged file',5000);};
+  img.onload=()=>{if(my!==_loadGen){URL.revokeObjectURL(url);return;}stopWebcam();stopVideo();stopTracker();_keepUrl(url);img._synFile=file;activeImg=img;srcMode='image';setSourceUI('src-image','IMAGE');showTimeline(false);toast('IMAGE: '+file.name);showPip(img,'IMAGE');if(appMode==='tracker')startTracker();else{if(!panelsScene)initPanels();new THREE.TextureLoader().load(url,tex=>{tex.minFilter=THREE.LinearFilter;applyPanelsTex(tex);});startPanels();startPanelsBg();}};
+  img.src=url;
 }
+function _webcamOff(msg){stopWebcam();srcMode='none';setSourceUI('','NONE');hidePip();showTimeline(false);if(appMode==='tracker')stopTracker();toast(msg);}
+let _camPending=false,_camWant=0; /* SYNTECH-FIX (2026-12-23, BT-10): a second press while the prompt was open opened a second stream that was never stopped */
 async function loadWebcam(){
-  if(srcMode==='webcam'){stopWebcam();srcMode='none';setSourceUI('','NONE');hidePip();showTimeline(false);if(appMode==='tracker')stopTracker();toast('Webcam off');return;}
+  if(srcMode==='webcam'){_webcamOff('Webcam off');return;}
+  _camWant=_loadGen;if(_camPending)return;_camPending=true;
   try{
     const stream=await navigator.mediaDevices.getUserMedia({video:{width:1280,height:720},audio:false});
-    stopVideo();stopTracker();webcamStream=stream;srcMode='webcam';activeImg=null;
+    if(_camWant!==_loadGen){stream.getTracks().forEach(t=>t.stop());return;} /* a file picked meanwhile wins */
+    const vt=stream.getVideoTracks()[0];if(vt)vt.onended=()=>{if(webcamStream===stream)_webcamOff('Webcam disconnected');}; /* SYNTECH-FIX (2026-12-23, BT-10): an unplugged camera left a frozen frame marked live */
+    stopWebcam();stopVideo();stopTracker();webcamStream=stream;srcMode='webcam';activeImg=null;
     document.getElementById('cam-vid').srcObject=stream;camPip.style.display='block';
     webcamVid=document.createElement('video');webcamVid.srcObject=stream;webcamVid.muted=true;webcamVid.playsInline=true;webcamVid.play();showTimeline(false);
-    webcamVid.addEventListener('loadeddata',()=>{setSourceUI('src-webcam','WEBCAM');toast('Webcam ON');showPip(webcamVid,'WEBCAM');if(appMode==='tracker'){vidEl.srcObject=stream;vidEl.play();startTracker();}else{if(!panelsScene)initPanels();const tex=new THREE.VideoTexture(webcamVid);tex.minFilter=THREE.LinearFilter;tex.magFilter=THREE.LinearFilter;applyPanelsTex(tex);startPanels();startPanelsBg();}},{once:true});
-  }catch(e){toast('Webcam error: '+e.message,3500);}
+    webcamVid.addEventListener('loadeddata',()=>{if(webcamStream!==stream)return;setSourceUI('src-webcam','WEBCAM');toast('Webcam ON');showPip(webcamVid,'WEBCAM');if(appMode==='tracker'){vidEl.srcObject=stream;vidEl.play();startTracker();}else{if(!panelsScene)initPanels();const tex=new THREE.VideoTexture(webcamVid);tex.minFilter=THREE.LinearFilter;tex.magFilter=THREE.LinearFilter;applyPanelsTex(tex);startPanels();startPanelsBg();}},{once:true});
+  }catch(e){toast('Webcam not available: access denied or no camera found',3500);}
+  finally{_camPending=false;}
 }
 
 // ══════════════════════════════════════════════════════════
@@ -3152,7 +3174,7 @@ function _synFmtTC(s){return[Math.floor(s/3600),Math.floor((s%3600)/60),Math.flo
 // ══════════════════════════════════════════════════════════
 const xyPad=document.getElementById('xy-pad'),xyDot=document.getElementById('xy-dot');
 const xyRh=document.getElementById('xy-rh'),xyRv=document.getElementById('xy-rv');
-function setPad(nx,ny){padX=Math.max(0,Math.min(1,nx));padY=Math.max(0,Math.min(1,1-ny));xyBlobScale=padY;const px=padX*100,py=(1-padY)*100;xyDot.style.left=px+'%';xyDot.style.top=py+'%';xyRh.style.top=py+'%';xyRv.style.left=px+'%';document.getElementById('xy-yv').textContent=padY.toFixed(2);document.getElementById('xy-xv').textContent=padX.toFixed(2);if(window._xyRippleSpawn)window._xyRippleSpawn(padX,padY);}
+function setPad(nx,ny){padX=Math.max(0,Math.min(1,nx));padY=Math.max(0,Math.min(1,1-ny));xyBlobScale=padY;_userPad=[padX,padY];const px=padX*100,py=(1-padY)*100;xyDot.style.left=px+'%';xyDot.style.top=py+'%';xyRh.style.top=py+'%';xyRv.style.left=px+'%';document.getElementById('xy-yv').textContent=padY.toFixed(2);document.getElementById('xy-xv').textContent=padX.toFixed(2);if(window._xyRippleSpawn)window._xyRippleSpawn(padX,padY);}
 let xyDown=false;
 function padEv(e){const r=xyPad.getBoundingClientRect();return{nx:(e.clientX-r.left)/r.width,ny:(e.clientY-r.top)/r.height};}
 function padTch(e){const t=e.touches[0],r=xyPad.getBoundingClientRect();return{nx:(t.clientX-r.left)/r.width,ny:(t.clientY-r.top)/r.height};}
@@ -3199,7 +3221,7 @@ document.getElementById('sScale').addEventListener('input',function(){panelScale
 document.getElementById('sTurb').addEventListener('input',function(){panelTurb=parseFloat(this.value);document.getElementById('vTurb').textContent=parseFloat(this.value).toFixed(1);});
 document.getElementById('sCamZ').addEventListener('input',function(){panelCamZ=parseFloat(this.value);document.getElementById('vCamZ').textContent=parseFloat(this.value).toFixed(1);});
 document.getElementById('sBgOp').addEventListener('input',function(){panelsBgOpacity=parseInt(this.value)/100;document.getElementById('vBgOp').textContent=this.value;});
-document.getElementById('sLW').addEventListener('input',function(){connWidth=parseInt(this.value);document.getElementById('vLW').textContent=this.value;});
+document.getElementById('sLW').addEventListener('input',function(){connWidth=parseInt(this.value);_autoBaseConnWidth=connWidth;/* SYNTECH-FIX (2026-12-23, BT-14): AUTO ignored the Width slider */document.getElementById('vLW').textContent=this.value;});
 document.getElementById('sFxOp').addEventListener('input',function(){fxOpacity=parseInt(this.value)/100;document.getElementById('vFxOp').textContent=this.value;});
 
 // LED FX toggles
@@ -3300,7 +3322,7 @@ document.getElementById('browse-btn').addEventListener('click',()=>{const sHead=
 const wrap=document.getElementById('canvas-area'); // SYNTECH-UNIFORM: drop target stays the whole area (the wrap is now the 16:9 frame inside it), as Bokeh
 wrap.addEventListener('dragover',e=>{e.preventDefault();dropOv.classList.add('dragover');});
 wrap.addEventListener('dragleave',()=>dropOv.classList.remove('dragover'));
-wrap.addEventListener('drop',e=>{e.preventDefault();dropOv.classList.remove('dragover');const f=e.dataTransfer.files[0];if(!f)return;if(f.type.startsWith('video/'))loadVideo(f);else if(f.type.startsWith('image/'))loadImage(f);});
+wrap.addEventListener('drop',e=>{e.preventDefault();dropOv.classList.remove('dragover');const f=e.dataTransfer.files[0];if(!f)return;if(f.type.startsWith('video/'))loadVideo(f);else if(f.type.startsWith('image/'))loadImage(f);else toast('Cannot open this file: choose a video or an image',5000);/* SYNTECH-FIX (2026-12-23, BT-04): other file types were ignored silently */});
 document.getElementById('btn-rec').addEventListener('click',toggleRec);
 
 // ── Connection style buttons ───────────────────────────────────────────────
@@ -3401,14 +3423,16 @@ function _applyPanelsLabelColor(){
     el.classList.add('on');
   });
 });
-document.getElementById('btn-dashed').addEventListener('click',()=>{
-  blobDashed=!blobDashed;
-  document.getElementById('btn-dashed').classList.toggle('on',blobDashed);
-});
+/* SYNTECH-FIX (2026-12-23, BT-06): a second listener here flipped blobDashed back, so DASHED did nothing */
 
 document.addEventListener('keydown',e=>{
-  if(e.target.tagName==='INPUT'&&e.target.type!=='range')return;
+  /* SYNTECH-FIX (2026-12-23, BT-11): Ctrl/Cmd/Alt combinations fired the shortcuts (Ctrl+R started a recording) */
+  if(e.ctrlKey||e.metaKey||e.altKey)return;
+  /* SYNTECH-FIX (2026-12-23, BT-01): typing in the TEXT EXAMPLE box fired the shortcuts and swallowed spaces */
+  const tg=e.target&&e.target.tagName;
+  if((tg==='INPUT'&&e.target.type!=='range')||tg==='TEXTAREA'||tg==='SELECT'||(e.target&&e.target.isContentEditable))return;
   switch(e.key.toLowerCase()){
+    case 'f':goFullscreen();break; /* SYNTECH-FIX (2026-12-23, BT-17): the Fullscreen button showed an F badge with no F shortcut */
     case 'v':document.getElementById('fi-v').click();break;
     case 'i':document.getElementById('fi-i').click();break;
     case 'w':loadWebcam();break;
@@ -3468,7 +3492,7 @@ const AudioEngine = {
       ae.analyser = ae.ctx.createAnalyser();
       ae.analyser.fftSize = ae._fftSize;
       ae.analyser.smoothingTimeConstant = 0;
-      ae.analyser.connect(ae.ctx.destination);
+      /* SYNTECH-FIX (2026-12-23, BT-02): the analyser is not sent to the speakers here: the mic feeds it */
       const N = ae.analyser.frequencyBinCount;
       ae._buf = new Float32Array(N); ae._linBuf = new Float32Array(N);
       ae._prevLinBuf = new Float32Array(N); ae._fluxBuf = new Float32Array(256);
@@ -3482,6 +3506,7 @@ const AudioEngine = {
         ae._micSource  = ae.ctx.createMediaStreamSource(stream);
         // Disconnect video source from analyser if connected
         if (ae.source) { try { ae.source.disconnect(ae.analyser); } catch(e) {} }
+        try { ae.analyser.disconnect(ae.ctx.destination); } catch(e) {} /* SYNTECH-FIX (2026-12-23, BT-02): the live mic was played out of the speakers */
         ae._micSource.connect(ae.analyser);
         ae._micInited = true; ae.inited = true; ae._inputMode = 'mic';
         return true;
@@ -3492,35 +3517,40 @@ const AudioEngine = {
   switchToMic() {
     if (!this._micInited) return;
     if (this.source) try { this.source.disconnect(this.analyser); } catch(e) {}
+    try { this.analyser.disconnect(this.ctx.destination); } catch(e) {} /* SYNTECH-FIX (2026-12-23, BT-02): the live mic was played out of the speakers */
     this._micSource.connect(this.analyser);
     this._inputMode = 'mic';
   },
 
   switchToVideo() {
     if (this._micSource) try { this._micSource.disconnect(this.analyser); } catch(e) {}
+    this._inputMode = 'video';
     if (this.source) { this.source.connect(this.analyser); }
     else { /* video source not yet init — do full init */ this.init(); }
-    this._inputMode = 'video';
+    if (this.analyser) this.analyser.connect(this.ctx.destination); /* SYNTECH-FIX (2026-12-23, BT-02): speakers back for the video (cut while the mic was the input) */
   },
 
   init() {
-    if (this.inited) return true;
+    /* SYNTECH-FIX (2026-12-23, BT-03): after MIC first, inited was true with no video source, so VIDEO stayed on NO SIGNAL */
+    if (this.source) return true;
     try {
-      this.ctx = new (window.AudioContext||window.webkitAudioContext)();
-      this.analyser = this.ctx.createAnalyser();
-      this.analyser.fftSize = this._fftSize;
-      this.analyser.smoothingTimeConstant = 0; // own smoothing
+      if (!this.analyser) {
+        this.ctx = this.ctx || new (window.AudioContext||window.webkitAudioContext)();
+        this.analyser = this.ctx.createAnalyser();
+        this.analyser.fftSize = this._fftSize;
+        this.analyser.smoothingTimeConstant = 0; // own smoothing
+        const N = this.analyser.frequencyBinCount;
+        this._buf         = new Float32Array(N);
+        this._linBuf      = new Float32Array(N);
+        this._prevLinBuf  = new Float32Array(N);
+        this._fluxBuf     = new Float32Array(256);
+        this._ioiBuf      = new Float32Array(32);
+        this._tDomBuf     = new Float32Array(this._fftSize);
+        this._rMax = {sub:0.001,bass:0.001,lowMid:0.001,mid:0.001,hiMid:0.001,high:0.001,air:0.001};
+      }
       this.source = this.ctx.createMediaElementSource(vidEl);
       this.source.connect(this.analyser);
-      this.analyser.connect(this.ctx.destination);
-      const N = this.analyser.frequencyBinCount;
-      this._buf         = new Float32Array(N);
-      this._linBuf      = new Float32Array(N);
-      this._prevLinBuf  = new Float32Array(N);
-      this._fluxBuf     = new Float32Array(256);
-      this._ioiBuf      = new Float32Array(32);
-      this._tDomBuf     = new Float32Array(this._fftSize);
-      this._rMax = {sub:0.001,bass:0.001,lowMid:0.001,mid:0.001,hiMid:0.001,high:0.001,air:0.001};
+      if (this._inputMode !== 'mic') this.analyser.connect(this.ctx.destination);
       this.inited = true; return true;
     } catch(e) { console.warn('AudioEngine init:', e); return false; }
   },
@@ -4109,8 +4139,19 @@ function updateAudioUI() {
   if (confEl) confEl.textContent = ae._fluxFull ? '' : '…';
 }
 
+/* SYNTECH-FIX (2026-12-23, BT-14): after AUTO / VR / FIXED PTS are switched off the picture goes back to the controls */
+function _userParams(){
+  const v=id=>parseFloat(document.getElementById(id).value);
+  P.datamosh=v('sDmx');P.glitch=v('sGlx');connWidth=v('sLW');connStyle=_autoBaseConnStyle;panelTurb=v('sTurb');
+  if(_poseColor!==null){connColor=_poseColor;_poseColor=null;}
+  padX=_userPad[0];padY=_userPad[1];xyBlobScale=padY;
+  const px=padX*100,py=(1-padY)*100;xyDot.style.left=px+'%';xyDot.style.top=py+'%';xyRh.style.top=py+'%';xyRv.style.left=px+'%';
+  document.getElementById('xy-yv').textContent=padY.toFixed(2);document.getElementById('xy-xv').textContent=padX.toFixed(2);
+}
 function setDriveMode(mode) {
+  const wasAuto = autoMode;
   autoMode = (mode === 'auto');
+  if (wasAuto && !autoMode) _userParams(); /* SYNTECH-FIX (2026-12-23, BT-14) */
   document.getElementById('drive-manual').classList.toggle('on', !autoMode);
   document.getElementById('drive-auto').classList.toggle('on',  autoMode);
   const vuRows = ['vu-kick-row','vu-snare-row','vu-bpm-row'];
@@ -4129,14 +4170,14 @@ function setDriveMode(mode) {
     // Init AudioEngine (requires user gesture — AUTO button click satisfies this)
     if (!AudioEngine.inited) {
       if (srcMode !== 'video' && srcMode !== 'webcam') {
-        toast('AUTO: carica un VIDEO o WEBCAM per l\'analisi audio', 3500);
+        toast('AUTO: load a VIDEO or WEBCAM for the audio analysis', 3500);
         // still init if video element has source
       }
       const ok = AudioEngine.init();
-      if (!ok) { toast('AudioEngine error — controlla la console', 3500); setDriveMode('manual'); return; }
+      if (!ok) { toast('Audio analysis could not start', 3500); setDriveMode('manual'); return; }
     }
     if (AudioEngine.ctx && AudioEngine.ctx.state === 'suspended') AudioEngine.ctx.resume();
-    toast('⬡ AUTO — audio + 7 band analysis attivo');
+    toast('⬡ AUTO — audio + 7 band analysis on');
   } else {
     panelMeshes.forEach(m => { m.visible = true; m.scale.setScalar(panelScale); });
     _autoThresh = P.threshold;
@@ -4306,14 +4347,17 @@ function videoReactiveFrame(src) {
     if (fCv) { fCv.style.display='block'; _drawVRFlowField(fCv); }
   }
 
-  // ── Draw pose/face skeleton on PIP or main canvas overlay ─
-  if (vrPoseOn && _vrPoseLM) {
-    const oc = document.getElementById('fx-ov-cv');
-    if (oc) { const tmpCtx=oc.getContext('2d'); tmpCtx.clearRect(0,0,0,0); } // no-op placeholder
-    // Draw skeleton/face mesh on fxOvCv overlay (always on top of tracker render)
-    if (_vrPoseLM && vrPoseOn) _drawPoseSkeleton(fxOvCv, _vrPoseLM);
-    if (_vrFaceLM && vrFaceOn) _drawFaceMesh(fxOvCv, _vrFaceLM);
-  }
+}
+
+/* SYNTECH-FIX (2026-12-23, BT-12): VR POSE / FACE were drawn on #fx-ov-cv, which is hidden or cleared: now on dc, after the picture */
+function _vrDrawOverlay(dW,dH){
+  if(!(vrOn||autoMode))return;
+  const pose=vrPoseOn&&_vrPoseLM,face=vrFaceOn&&_vrFaceLM;
+  if(!pose&&!face)return;
+  const R=_fitRect(dW,dH),mir=(srcMode==='webcam')!==(appMode==='panels'&&mirrorBg);
+  const map=p=>({x:R.x+(mir?1-p.x:p.x)*R.w,y:R.y+p.y*R.h,visibility:p.visibility});
+  if(pose)_drawPoseSkeleton(dCtx,_vrPoseLM.map(map));
+  if(face)_drawFaceMesh(dCtx,_vrFaceLM.map(map));
 }
 
 // Map 8×6 grid cells → per-panel vrScaleBoost via projected screen position
@@ -4511,9 +4555,9 @@ function _vrLoadPose() {
      normalised 33-point landmarks; it loads even with the BODY LED off). _vrPoseNet just marks "ready". */
   if (_vrPoseLoading || _vrPoseNet) return;
   _vrPoseLoading = true;
-  toast('POSE: caricamento MediaPipe Pose…');
-  _bodyEnsure('pose', true).then(() => { _vrPoseNet = _body.pose; _vrPoseLoading = false; toast('POSE: MediaPipe Pose pronto ✓'); },
-    () => { _vrPoseLoading = false; toast('POSE: errore caricamento'); });
+  toast('POSE: loading MediaPipe Pose…');
+  _bodyEnsure('pose', true).then(() => { _vrPoseNet = _body.pose; _vrPoseLoading = false; toast('POSE: MediaPipe Pose ready ✓'); },
+    () => { _vrPoseLoading = false; toast('POSE: loading failed'); });
 }
 
 // ── MediaPipe Face lazy loader ─────────────────────────────────────────────
@@ -4523,9 +4567,9 @@ function _vrLoadFace() {
      same as refineLandmarks). _vrFaceNet just marks "ready". */
   if (_vrFaceLoading || _vrFaceNet) return;
   _vrFaceLoading = true;
-  toast('FACE: caricamento MediaPipe FaceMesh…');
-  _bodyEnsure('face', true).then(() => { _vrFaceNet = _body.face; _vrFaceLoading = false; toast('FACE: MediaPipe FaceMesh pronto ✓'); },
-    () => { _vrFaceLoading = false; toast('FACE: errore caricamento'); });
+  toast('FACE: loading MediaPipe FaceMesh…');
+  _bodyEnsure('face', true).then(() => { _vrFaceNet = _body.face; _vrFaceLoading = false; toast('FACE: MediaPipe FaceMesh ready ✓'); },
+    () => { _vrFaceLoading = false; toast('FACE: loading failed'); });
 }
 
 // ── Run pose/face on current source (throttled) ────────────────────────────
@@ -4541,10 +4585,8 @@ async function _vrRunPoseAndFace(src) {
 }
 
 // ── Draw pose skeleton on canvas overlay ──────────────────────────────────
-function _drawPoseSkeleton(cv, lm) {
-  if (!cv || !lm || lm.length < 25) return;
-  const ctx = cv.getContext('2d');
-  const W=cv.width, H=cv.height;
+function _drawPoseSkeleton(ctx, lm) { // lm: already in canvas px
+  if (!ctx || !lm || lm.length < 25) return;
   // Pose connections (subset: torso + arms + legs)
   const CONNS=[[11,12],[11,13],[13,15],[12,14],[14,16],[11,23],[12,24],[23,24],
                [23,25],[25,27],[24,26],[26,28],[27,29],[28,30]];
@@ -4554,8 +4596,8 @@ function _drawPoseSkeleton(cv, lm) {
   for (const [a,b] of CONNS) {
     if (lm[a]&&lm[b]&&lm[a].visibility>0.4&&lm[b].visibility>0.4) {
       ctx.beginPath();
-      ctx.moveTo(lm[a].x*W, lm[a].y*H);
-      ctx.lineTo(lm[b].x*W, lm[b].y*H);
+      ctx.moveTo(lm[a].x, lm[a].y);
+      ctx.lineTo(lm[b].x, lm[b].y);
       ctx.stroke();
     }
   }
@@ -4563,24 +4605,22 @@ function _drawPoseSkeleton(cv, lm) {
   ctx.fillStyle='rgba(0,255,136,0.9)';
   for (const p of lm) {
     if (p.visibility > 0.45) {
-      ctx.beginPath(); ctx.arc(p.x*W, p.y*H, 2.5, 0, Math.PI*2); ctx.fill();
+      ctx.beginPath(); ctx.arc(p.x, p.y, 2.5, 0, Math.PI*2); ctx.fill();
     }
   }
   ctx.restore();
 }
 
 // ── Draw face mesh key points ──────────────────────────────────────────────
-function _drawFaceMesh(cv, lm) {
-  if (!cv || !lm || lm.length < 100) return;
-  const ctx=cv.getContext('2d');
-  const W=cv.width, H=cv.height;
+function _drawFaceMesh(ctx, lm) { // lm: already in canvas px
+  if (!ctx || !lm || lm.length < 100) return;
   // Draw key contours: eyes, lips, jawline, nose
   const KEY=[0,17,61,291,199,152,10,234,454];
   ctx.save();
   ctx.fillStyle='rgba(80,200,255,0.85)';
   for (const i of KEY) {
     if (lm[i]) {
-      ctx.beginPath(); ctx.arc(lm[i].x*W, lm[i].y*H, 2, 0, Math.PI*2); ctx.fill();
+      ctx.beginPath(); ctx.arc(lm[i].x, lm[i].y, 2, 0, Math.PI*2); ctx.fill();
     }
   }
   // Outline key face oval (every 4th landmark of oval ring)
@@ -4590,7 +4630,7 @@ function _drawFaceMesh(cv, lm) {
   ctx.beginPath();
   for (let k=0;k<OVAL.length;k++) {
     const p=lm[OVAL[k]]; if(!p) continue;
-    k===0 ? ctx.moveTo(p.x*W,p.y*H) : ctx.lineTo(p.x*W,p.y*H);
+    k===0 ? ctx.moveTo(p.x,p.y) : ctx.lineTo(p.x,p.y);
   }
   ctx.closePath(); ctx.stroke();
   ctx.restore();
@@ -4672,7 +4712,9 @@ function applyVRToParams() {
     if (lw && rw && lw.visibility > 0.4 && rw.visibility > 0.4) {
       // Average wrist X to drive hue rotation
       const wristX = (lw.x + rw.x) * 0.5; // 0-1 across frame
-      connColor = `hsl(${Math.round(wristX * 360)},90%,60%)`;
+      /* SYNTECH-FIX (2026-12-23, BT-13): hsl() text broke hexToRgba (rgba(NaN)) and stayed after POSE was off */
+      if (_poseColor === null) _poseColor = connColor;
+      connColor = hslToHex(((Math.round(wristX * 360) % 360) + 360) % 360, 90, 60);
     }
     // Hand raise: wrist Y < 0.4 → treat as energy spike
     const handUp = ((lw && lw.y < 0.4 && lw.visibility > 0.5) ? 1 : 0) +
@@ -5142,7 +5184,7 @@ function _bodyLoad(kind,forceDeleg,quiet){
   if(st.state==='loading'||(st.state==='ready'&&!forceDeleg))return;
   if(st.lm){try{st.lm.close();}catch(e){}st.lm=null;}
   st.state='loading';_bodyUi(true);
-  if(!quiet)toast(forceDeleg?'BODY: '+_BODY_LBL[kind]+' → '+forceDeleg+'…':'BODY: caricamento '+_BODY_LBL[kind]+'…',6000);
+  if(!quiet)toast(forceDeleg?'BODY: '+_BODY_LBL[kind]+' → '+forceDeleg+'…':'BODY: loading '+_BODY_LBL[kind]+'…',6000);
   _bodyChain=_bodyChain.then(async()=>{
     try{
       await _bodyVision();
@@ -5155,12 +5197,12 @@ function _bodyLoad(kind,forceDeleg,quiet){
       if(!lm)throw err||new Error('createFromOptions failed');
       try{_bodyWarmCv.getContext('2d').fillRect(0,0,64,64);lm.detectForVideo(_bodyWarmCv,_bodyTs());}catch(e){} // compile/allocate now, not mid-performance
       Object.assign(st,{lm,deleg,state:'ready',errs:0,slow:0,runs:0,ms:0,last:-99,vt:-1,img:null,imgRuns:0});
-      if(!quiet)toast('BODY: '+_BODY_LBL[kind]+' pronto ✓',2000);
+      if(!quiet)toast('BODY: '+_BODY_LBL[kind]+' ready ✓',2000);
       const w=st.waiters||[];st.waiters=[];w.forEach(f=>f[0](lm));
     }catch(e){
       console.warn('[BST] BODY '+kind+' load failed',e);
       st.state='error';st.lm=null;_bodySetOn(kind,false,true);
-      if(!quiet)toast('BODY: errore caricamento '+_BODY_LBL[kind],3500);
+      if(!quiet)toast('BODY: loading failed for '+_BODY_LBL[kind],3500);
       const w=st.waiters||[];st.waiters=[];w.forEach(f=>f[1](e));
     }
     _bodyUi(true);
@@ -5489,7 +5531,7 @@ function _detSet(m,silent){
   ['luma','motion','body'].forEach(x=>{const el=document.getElementById('det-'+x);if(el)el.classList.toggle('on',x===m);});
   _trkReset();_motionReset();
   if(m==='body'&&!_BODY_KINDS.some(k=>_body[k].on))_bodySetOn('pose',true,true); // BODY needs a detector: default to the skeleton
-  if(!silent)toast(m==='luma'?'DETECT: LUMA — zone luminose (classico)':m==='motion'?'DETECT: MOTION — i blob seguono il movimento':'DETECT: BODY — blob su faccia / mani / corpo');
+  if(!silent)toast(m==='luma'?'DETECT: LUMA — bright areas (classic)':m==='motion'?'DETECT: MOTION — blobs follow the movement':'DETECT: BODY — blobs on face / hands / body');
   _bodyUi(true);
 }
 ['luma','motion','body'].forEach(m=>{const el=document.getElementById('det-'+m);if(el)el.addEventListener('click',()=>_detSet(m));});
@@ -5508,9 +5550,9 @@ function _bodyUi(force){
   const pf=document.getElementById('body-perf');if(pf)pf.textContent=perf.length?'INFER · '+perf.join(' · '):'--';
   const h=document.getElementById('det-hint');
   if(h){let t;
-    if(_detMode==='luma')t='LUMA · blob = zone luminose (classico)';
-    else if(_detMode==='motion')t=srcMode==='image'?'MOTION · immagine ferma → LUMA':'MOTION · i blob seguono il movimento'+(_mShift[0]||_mShift[1]?' · PAN COMP':'');
-    else t=_BODY_KINDS.some(k=>_body[k].on)?'BODY · blob su faccia / mani / corpo':'BODY · accendi FACE / HANDS / BODY';
+    if(_detMode==='luma')t='LUMA · blobs = bright areas (classic)';
+    else if(_detMode==='motion')t=srcMode==='image'?'MOTION · still image → LUMA':'MOTION · blobs follow the movement'+(_mShift[0]||_mShift[1]?' · PAN COMP':'');
+    else t=_BODY_KINDS.some(k=>_body[k].on)?'BODY · blobs on face / hands / body':'BODY · turn on FACE / HANDS / BODY';
     if(h.textContent!==t)h.textContent=t;}
 }
 
@@ -5590,12 +5632,12 @@ _bodyUi(true);
         const ok = AudioEngine.init();
         if (!ok) {
           arOn = false; this.classList.remove('on');
-          toast('AR: impossibile inizializzare AudioContext. Carica un video prima.', 3500);
+          toast('AR: audio could not start. Load a video first.', 3500);
           return;
         }
       }
       if (AudioEngine.ctx && AudioEngine.ctx.state === 'suspended') AudioEngine.ctx.resume();
-      toast('◉ AUDIO REACTIVE ON — 7 bande · BPM autocorr · pitch YIN · kick/snare/hat');
+      toast('◉ AUDIO REACTIVE ON — 7 bands · BPM autocorr · pitch YIN · kick/snare/hat');
     } else {
       toast('○ AUDIO REACTIVE OFF');
     }
@@ -5698,10 +5740,10 @@ _bodyUi(true);
       setSrcMode('mic');
       toast('AR SOURCE → MIC ✓');
     } else {
-      toast('AR MIC: richiesta permesso microfono…');
+      toast('AR MIC: asking for microphone access…');
       AudioEngine.initMic().then(ok => {
-        if (ok) { setSrcMode('mic'); toast('AR SOURCE → MIC ✓ — inizio analisi'); }
-        else    { toast('AR MIC: permesso negato o dispositivo non trovato', 3500); }
+        if (ok) { setSrcMode('mic'); toast('AR SOURCE → MIC ✓ — analysis started'); }
+        else    { toast('AR MIC: access denied or no microphone found', 3500); }
       });
     }
     // Also ensure engine is marked as inited so AR-ON works
@@ -5731,6 +5773,7 @@ _bodyUi(true);
       vrSig.motion=0; vrSig.lumen=0; vrSig.hue=0; vrSig.cutStr=0; vrSig.cut=false;
       vrSig.grid.fill(0);
       panelMeshes.forEach(p => { p.userData.vrScaleBoost = 1.0; });
+      _userParams(); /* SYNTECH-FIX (2026-12-23, BT-14) */
     }
   });
 
@@ -5804,6 +5847,7 @@ _bodyUi(true);
     if (!vrFlowOn) {
       _vrFlowPrev = null; vrFlowMag=0; vrFlowDivergence=0; vrFlowCurl=0;
       _vrFlowVecs.fill(0);
+      _userParams(); /* SYNTECH-FIX (2026-12-23, BT-14) */
     }
     toast(vrFlowOn ? '◉ OPTICAL FLOW ON — Lucas-Kanade 10×6 grid' : '○ Optical Flow OFF');
   });
@@ -5812,7 +5856,7 @@ _bodyUi(true);
     vrPoseOn = !vrPoseOn;
     this.classList.toggle('on', vrPoseOn);
     if (vrPoseOn && !_vrPoseNet) _vrLoadPose();
-    if (!vrPoseOn) _vrPoseLM = null;
+    if (!vrPoseOn) { _vrPoseLM = null; _userParams(); /* SYNTECH-FIX (2026-12-23, BT-13/BT-14) */ }
     toast(vrPoseOn ? '◉ POSE TRACKING ON — MediaPipe Pose' : '○ Pose Tracking OFF');
   });
 
@@ -5969,7 +6013,7 @@ function pickFromPad(x,y,sat100){
   // Y maps: 0=white(lightness~85%), 0.5=pure(50%), 1=black(8%)
   const lightness=Math.round(85-(_cpY*77));
   const hexVal=hslToHex(hue,sat100,lightness);
-  connColor=hexVal;
+  connColor=hexVal;_poseColor=null; /* SYNTECH-FIX (2026-12-23, BT-13): a new pick is the colour to go back to */
   document.getElementById('color-preview').style.background=hexVal;
   document.getElementById('color-hex').textContent=hexVal.toUpperCase();
   drawColorPad(sat100);
@@ -5995,6 +6039,15 @@ function initColorPad(){
   cv.addEventListener('touchstart',e=>{e.preventDefault();dragging=true;onPick(e,true);},{passive:false});
   cv.addEventListener('touchmove',e=>{e.preventDefault();onPick(e,false);},{passive:false});
   cv.addEventListener('touchend',()=>dragging=false);
+}
+
+/* SYNTECH-FIX (2026-12-23, BT-08): restore the colour pad [x, y, hex] from a preset / saved settings */
+function _setColorPad(cp){
+  if(!Array.isArray(cp)||!Number.isFinite(cp[0])||!Number.isFinite(cp[1])||!/^#[0-9a-f]{6}$/i.test(cp[2]))return;
+  _cpX=Math.max(0,Math.min(1,cp[0]));_cpY=Math.max(0,Math.min(1,cp[1]));connColor=cp[2];_poseColor=null;
+  const pv=document.getElementById('color-preview'),hx=document.getElementById('color-hex');
+  if(pv)pv.style.background=cp[2];if(hx)hx.textContent=cp[2].toUpperCase();
+  drawColorPad(Math.round(connSaturation*100));
 }
 
 // ── new slider bindings ──────────────────────────────────
@@ -6041,7 +6094,10 @@ function _synFitWrap(){
 /* SYNTECH-UNIFORM-END */
 function resize(){
   if(window.__synExpHold)return; /* SYNTECH-EXPORT: a native-resolution export owns the canvas sizes; it refits on exit */
+  const _ow=_synBoxW,_oh=_synBoxH;
   const _box=_synFitWrap();const w=_box.w,h=_box.h; // SYNTECH-UNIFORM: the 16:9 frame (was #canvas-area clientWidth/Height)
+  /* SYNTECH-FIX (2026-12-23, BT-15): fixed points are canvas px and did not follow a resize (_ow is 0 on the first call) */
+  if(_ow>0&&_oh>0&&(_ow!==w||_oh!==h)){const kx=w/_ow,ky=h/_oh;fixedPoints.forEach(p=>{p.x*=kx;p.y*=ky;});_fpOverlaps.forEach(o=>{o.cx*=kx;o.cy*=ky;});if(fixedPoints.length)renderFixedPtsList();}
   dc.width=w;dc.height=h;dCtx.fillStyle='#000';dCtx.fillRect(0,0,w,h);
   fxOvCv.width=w;fxOvCv.height=h;
   capCv.width=w;capCv.height=h;rSrcCv.width=w;rSrcCv.height=h;
@@ -6064,7 +6120,7 @@ setMode('tracker');
 ['blob','conn','data','glitch','invert','thermal'].forEach(k=>{const el=document.getElementById('fx-'+k);if(el)el.classList.toggle('on',FX[k]);});
 document.getElementById('btn-bgfx').addEventListener('click',function(){
   bgFxMode=!bgFxMode;this.classList.toggle('on',bgFxMode);
-  toast(bgFxMode?'BG MODE ON — FX dentro i blob':'BG MODE OFF — FX ovunque tranne i blob');
+  toast(bgFxMode?'BG MODE ON — FX inside the blobs':'BG MODE OFF — FX everywhere except the blobs');
   // In panels mode: immediately sync fxOvCv visibility
   if(appMode==='panels'){
     if(!bgFxMode){fxOvCv.style.display='none';fxOvCtx.clearRect(0,0,fxOvCv.width,fxOvCv.height);}
@@ -6243,7 +6299,7 @@ function _fpBlobsForFrame(){
 function renderFixedPtsList(){
   const box=document.getElementById('fp-list');if(!box)return;
   box.innerHTML='';
-  if(!fixedPoints.length){box.innerHTML='<span style="font-size:8px;letter-spacing:1px;color:var(--t2)">nessun punto</span>';return;}
+  if(!fixedPoints.length){box.innerHTML='<span style="font-size:8px;letter-spacing:1px;color:var(--t2)">no points</span>';return;}
   fixedPoints.forEach((pt,i)=>{
     const row=document.createElement('div');row.style.cssText='display:flex;align-items:center;gap:5px;width:100%;padding:1px 0';
     const dot=document.createElement('div');dot.style.cssText='width:10px;height:10px;border-radius:50%;background:#fff;border:1.5px solid rgba(255,255,255,.4);flex-shrink:0';
@@ -6256,7 +6312,7 @@ function renderFixedPtsList(){
 
 // ── Mode toggle buttons ───────────────────────────────────
 document.getElementById('mode-freeblob').addEventListener('click',()=>{
-  fixedPtsMode=false;
+  const was=fixedPtsMode;fixedPtsMode=false;if(was)_userParams(); /* SYNTECH-FIX (2026-12-23, BT-14) */
   document.getElementById('mode-freeblob').classList.add('on');
   document.getElementById('mode-fixedpts').classList.remove('on');
   document.getElementById('ctrl-fixedpts').style.display='none';
@@ -6273,26 +6329,26 @@ document.getElementById('sFixedMax').addEventListener('input',function(){
   if(fixedPoints.length>fixedMaxPts){fixedPoints=fixedPoints.slice(0,fixedMaxPts);renderFixedPtsList();}
 });
 document.getElementById('fp-clear').addEventListener('click',()=>{
-  fixedPoints=[];_fpStates=[];renderFixedPtsList();toast('Punti cancellati',1000);
+  fixedPoints=[];_fpStates=[];renderFixedPtsList();toast('Points cleared',1000);
 });
 
 // ── Canvas click → add fixed point ───────────────────────
 dc.addEventListener('click',e=>{
   if(!fixedPtsMode)return;
-  if(fixedPoints.length>=fixedMaxPts){toast(`Max ${fixedMaxPts} punti raggiunto`,1200);return;}
+  if(fixedPoints.length>=fixedMaxPts){toast(`Maximum of ${fixedMaxPts} points reached`,1200);return;}
   const rect=dc.getBoundingClientRect();
   const x=(e.clientX-rect.left)*(dc.width/rect.width);
   const y=(e.clientY-rect.top)*(dc.height/rect.height);
   fixedPoints.push({x,y});renderFixedPtsList();
-  toast(`PT${fixedPoints.length} fissato (${fixedPoints.length}/${fixedMaxPts})`,900);
+  toast(`PT${fixedPoints.length} pinned (${fixedPoints.length}/${fixedMaxPts})`,900);
 });
 dc.addEventListener('touchstart',e=>{
   if(!fixedPtsMode)return;if(e.touches.length!==1)return;
   const rect=dc.getBoundingClientRect(),t=e.touches[0];
   const x=(t.clientX-rect.left)*(dc.width/rect.width);
   const y=(t.clientY-rect.top)*(dc.height/rect.height);
-  if(fixedPoints.length>=fixedMaxPts){toast(`Max ${fixedMaxPts} punti`,1000);return;}
-  fixedPoints.push({x,y});renderFixedPtsList();toast(`PT${fixedPoints.length} fissato`,700);
+  if(fixedPoints.length>=fixedMaxPts){toast(`Maximum of ${fixedMaxPts} points`,1000);return;}
+  fixedPoints.push({x,y});renderFixedPtsList();toast(`PT${fixedPoints.length} pinned`,700);
 },{passive:true});
 
 setTimeout(renderFixedPtsList,100);
@@ -6302,20 +6358,20 @@ setTimeout(renderFixedPtsList,100);
 // ══════════════════════════════════════════════════════════
 
 const PRO_CUSTOM_TEXT =
-`ATTIVAZIONE MODALITÀ...
-CONTROLLO FUNZIONAMENTO COMANDI...                                                    CONTROLLO GENERALE IN CORSO...
-CONTROLLO CONFERMATO.
-ATTIVAZIONE TRACCIAMENTO                                                                                  Sistema di rilevamento attivo
-Analisi visiva in corso
-Coordinate acquisite
+`ACTIVATING MODE...
+CHECKING CONTROLS...                                                    GENERAL CHECK IN PROGRESS...
+CHECK CONFIRMED.
+STARTING TRACKING                                                                                  Detection system active
+Visual analysis running
+Coordinates acquired
   [01] X:663.4 Y:339.7 W:208 H:126 CONF:0.97
   [02] X:418.7 Y:96.7 W:76 H:76 CONF:0.97
   [03] X:150.5 Y:182.7 W:54 H:128 CONF:0.90
   [04] X:948.6 Y:97.5 W:141 H:102 CONF:0.97
   [05] X:544.1 Y:358.0 W:114 H:123 CONF:0.88
-Monitoraggio in tempo reale
-Tutti i parametri nella norma.
-OUTPUT FINALE: SISTEMA ATTIVO — TRACCIAMENTO AUTORIZZATO.`;
+Real-time monitoring
+All parameters nominal.
+FINAL OUTPUT: SYSTEM ACTIVE — TRACKING AUTHORIZED.`;
 
 let _proActive=false,_proTimers=[],_proTypeTmr=null,_proRecInt=null,_proRevealCount=-1;
 
@@ -6364,8 +6420,8 @@ function _proRunBoot(){
   const body=_proBody(),cur=_proCur();
   if(body){body.innerHTML='';body.appendChild(cur);}
   _proInstant('♦ BLOB TRACKER  PRO MODE','#c8a000'); /* SYNTECH: name, operator request 2026-10-11 */
-  const now=new Date(Date.now()+2*3600000);
-  _proInstant(now.toISOString().replace('T',' ').slice(0,19),'#335533');
+  const now=new Date(),p2=n=>String(n).padStart(2,'0'); /* SYNTECH-FIX (2026-12-23, BT-16): was UTC+2 hard-coded */
+  _proInstant(now.getFullYear()+'-'+p2(now.getMonth()+1)+'-'+p2(now.getDate())+' '+p2(now.getHours())+':'+p2(now.getMinutes())+':'+p2(now.getSeconds()),'#335533');
   _proInstant('');
   const customText=(document.getElementById('pro-custom-text')?.value||PRO_CUSTOM_TEXT).trim();
   _proType(customText,38,()=>{
@@ -6377,7 +6433,7 @@ function _proRunBoot(){
       document.getElementById('ctrl-fixedpts').style.display='flex';
       renderFixedPtsList();
     }
-    _proInstant('');_proInstant('FIXED POINTS MODE ATTIVATO','#00e5a0');
+    _proInstant('');_proInstant('FIXED POINTS MODE ON','#00e5a0');
   });
   if(srcMode==='video'&&vidEl){const onEnd=()=>{if(_proActive)_proStop();};vidEl.addEventListener('ended',onEnd,{once:true});_proTimers.push({cancel:()=>vidEl.removeEventListener('ended',onEnd)});}
 }
@@ -6425,7 +6481,7 @@ function _proStop(){
   if(mediaRec&&mediaRec.state!=='inactive')mediaRec.stop();
   _proUpdateBtn(false);
   document.getElementById('pro-takeover').classList.remove('active');
-  fixedPtsMode=false;
+  if(fixedPtsMode){fixedPtsMode=false;_userParams();} /* SYNTECH-FIX (2026-12-23, BT-14) */
   document.getElementById('mode-freeblob')?.classList.add('on');
   document.getElementById('mode-fixedpts')?.classList.remove('on');
   document.getElementById('ctrl-fixedpts').style.display='none';
@@ -6514,7 +6570,7 @@ function _checkSecureCtx() {
   ].join('\n');
   const diag = document.getElementById('cam-diag');
   if (diag) { diag.style.display='block'; diag.style.whiteSpace='pre'; diag.textContent=msg; }
-  toast('⛔ Serve HTTPS o localhost per la camera', 5000);
+  toast('⛔ The camera needs a secure (HTTPS) page', 5000);
   return false;
 }
 
@@ -6559,7 +6615,7 @@ async function _enumCameras() {
           diag.textContent='⚠ NotAllowedError: permesso camera negato. '
             + 'Controlla le impostazioni privacy del browser.';
         }
-        toast('⚠ Permesso camera negato', 4000);
+        toast('⚠ Camera access denied', 4000);
         return;
       }
       // Qualsiasi altro errore (es. NotFoundError su sistemi senza camera)
@@ -6619,8 +6675,7 @@ async function _enumCameras() {
     }
 
     const tot = cams.length, ext = external.length;
-    toast(tot + ' cam' + (tot!==1?'ere':'era')
-      + ' (' + ext + ' estern' + (ext!==1?'e':'a') + ')', 2000);
+    toast(tot + ' camera' + (tot!==1?'s':'') + ' (' + ext + ' external)', 2000); /* SYNTECH-FIX (2026-12-23, BT-21): Italian; shown when a device is plugged in */
 
   } catch(e) { toast('Enum camera: ' + e.message, 3000); }
 }
@@ -7233,8 +7288,8 @@ function camToggleRec() {
     toast(on?'◉ Auto WB ON':'◯ WB MANUALE', 1800);
   });
 
-  if (navigator.mediaDevices.addEventListener)
-    navigator.mediaDevices.addEventListener('devicechange', _enumCameras);
+  /* SYNTECH-FIX (2026-12-23, BT-23): the list was refreshed at every 'devicechange', and refreshing it opens the camera: plugging in
+     headphones asked for the camera. It is refreshed with its own button. */
 })();
 
 // ══════════════════════════════════════════════════════════
@@ -7258,7 +7313,10 @@ const PRESET_LEDS=[
   'fx-nums','fx-letters','fx-tmix',
   'ar-on-btn','vr-on-btn','flow-on-btn',
   'btn-plabels','btn-pconnlines','btn-ripple','cam-af-btn','cam-awb-btn',
-  'body-face-btn','body-hands-btn','body-pose-btn' /* SYNTECH-BODY */
+  'body-face-btn','body-hands-btn','body-pose-btn', /* SYNTECH-BODY */
+  /* SYNTECH-FIX (2026-12-23, BT-08): these toggles were lost on save */
+  'btn-bgfx','ct-edge','ct-smart','ct-fill','flow-ar-btn','btn-mirror-panels','btn-mirror-bg',
+  'vr-flow-btn','vr-pose-btn','vr-face-btn','btn-tracker-color','btn-vfx-color','btn-panels-color','btn-dashed'
 ];
 const PRESET_SEGS=[
   ['mode-tracker','mode-panels'],
@@ -7275,7 +7333,7 @@ const LS_SES='bst_session_v2';
 
 // ── IndexedDB for video blob ──────────────────────────────
 function _idb(){return new Promise((ok,err)=>{const r=indexedDB.open('BSTv1',1);r.onupgradeneeded=e=>e.target.result.createObjectStore('store');r.onsuccess=e=>ok(e.target.result);r.onerror=err;});}
-async function idbSet(k,v){const db=await _idb();return new Promise((ok,er)=>{const t=db.transaction('store','readwrite');t.objectStore('store').put(v,k);t.oncomplete=ok;t.onerror=er;});}
+async function idbSet(k,v){const db=await _idb();return new Promise((ok,er)=>{const t=db.transaction('store','readwrite');t.objectStore('store').put(v,k);t.oncomplete=ok;t.onerror=er;t.onabort=er;});} /* SYNTECH-FIX (2026-12-23, SIL-06): a full disk aborts the transaction, which never settled */
 async function idbGet(k){const db=await _idb();return new Promise((ok,er)=>{const t=db.transaction('store','readonly');const r=t.objectStore('store').get(k);r.onsuccess=()=>ok(r.result);r.onerror=er;});}
 
 // ── Capture / Apply ───────────────────────────────────────
@@ -7286,30 +7344,33 @@ function capture(){
   PRESET_SEGS.forEach(group=>{const active=group.find(id=>{const el=document.getElementById(id);return el&&el.classList.contains('on');});s.seg[group[0]]=active||group[0];});
   PRESET_COLORS.forEach(id=>{const el=document.getElementById(id);if(el)s.col[id]=el.value;});
   PRESET_TEXT.forEach(id=>{const el=document.getElementById(id);if(el)s.txt[id]=el.value;});
+  s.cp=[_cpX,_cpY,connColor]; /* SYNTECH-FIX (2026-12-23, BT-08): the connection colour pad was lost */
   s.xy=[padX, padY]; /* SYNTECH-FIX: padX/padY are top-level `let` (never on window) — was [window.padX||0.5, window.padY||1.0], i.e. always the default; operator request 2026-10-11 */
   return s;
 }
 
 function applyState(s){
-  if(!s)return;
+  if(!s||typeof s!=='object')return; /* SYNTECH-FIX (2026-12-23, BT-20): damaged storage threw */
   // Sliders
   if(s.sl)Object.entries(s.sl).forEach(([id,v])=>{const el=document.getElementById(id);if(el){el.value=v;el.dispatchEvent(new Event('input',{bubbles:true}));}});
   // LED toggles
   if(s.led)Object.entries(s.led).forEach(([id,on])=>{const el=document.getElementById(id);if(!el)return;const cur=el.classList.contains('on');if(on!==cur)el.click();});
   // Seg groups
   if(s.seg)Object.entries(s.seg).forEach(([,activeId])=>{const el=document.getElementById(activeId);if(el&&!el.classList.contains('on'))el.click();});
-  if(s.seg&&!('det-luma' in s.seg)){const el=document.getElementById('det-luma');if(el&&!el.classList.contains('on'))el.click();} /* SYNTECH-BODY: pre-DETECT save → classic LUMA */
+  if(s.seg&&typeof s.seg==='object'&&!('det-luma' in s.seg)){const el=document.getElementById('det-luma');if(el&&!el.classList.contains('on'))el.click();} /* SYNTECH-BODY: pre-DETECT save → classic LUMA */
   // Colors
   if(s.col)Object.entries(s.col).forEach(([id,v])=>{const el=document.getElementById(id);if(el){el.value=v;el.dispatchEvent(new Event('input',{bubbles:true}));}});
   // Text
   if(s.txt)Object.entries(s.txt).forEach(([id,v])=>{const el=document.getElementById(id);if(el)el.value=v;});
+  _setColorPad(s.cp); /* SYNTECH-FIX (2026-12-23, BT-08): after the sliders, whose Saturation re-picks from the pad */
   // XY pad
-  if(s.xy&&typeof setPad==='function')setPad(s.xy[0],1-s.xy[1]);
+  if(Array.isArray(s.xy)&&Number.isFinite(s.xy[0])&&Number.isFinite(s.xy[1])&&typeof setPad==='function')setPad(s.xy[0],1-s.xy[1]); /* SYNTECH-FIX (2026-12-23, BT-20): a non-number made the pad NaN and the blobs vanish */
 }
 
 // ── Preset storage helpers ────────────────────────────────
-function getAll(){try{return JSON.parse(localStorage.getItem(LS_KEY)||'[]');}catch(e){return[];}}
-function setAll(arr){localStorage.setItem(LS_KEY,JSON.stringify(arr));}
+function getAll(){try{const a=JSON.parse(localStorage.getItem(LS_KEY)||'[]');return Array.isArray(a)?a.filter(p=>p&&typeof p==='object'):[];}catch(e){return[];}} /* SYNTECH-FIX (2026-12-23, BT-20): "null" or a null entry threw at start-up */
+/* SYNTECH-FIX (2026-12-23, SIL-06): with full or blocked storage the write threw and nothing was said */
+function setAll(arr){try{localStorage.setItem(LS_KEY,JSON.stringify(arr));return true;}catch(e){toast('Not saved: the browser\'s storage is full or blocked',6000);return false;}}
 
 function fmtDate(ts){
   const d=new Date(ts);
@@ -7359,7 +7420,7 @@ function render(){
   });
 }
 
-// ── Inline edit mode (click → rinomina / Delete → elimina) ─
+// ── Inline edit mode (click → rinomina) ─
 function enterEditMode(row,p,nm){
   if(row.querySelector('input'))return;
   const cur=p.name;
@@ -7381,19 +7442,13 @@ function enterEditMode(row,p,nm){
     if(idx>=0){all[idx].name=nv;setAll(all);}
     render();
   };
-  const deletePreset=()=>{
-    if(_done)return;_done=true;
-    setAll(getAll().filter(x=>x.id!==p.id));
-    render();toast('✕ DELETED');
-  };
   const cancelRename=()=>{if(_done)return;_done=true;render();};
 
   inp.addEventListener('blur',saveRename);
   inp.addEventListener('keydown',e=>{
     if(e.key==='Enter'){e.preventDefault();saveRename();}
     else if(e.key==='Escape'){e.preventDefault();cancelRename();}
-    else if(e.key==='Delete'){e.preventDefault();e.stopPropagation();deletePreset();}
-    else if(e.key==='Backspace'&&inp.value===''){e.preventDefault();deletePreset();}
+    /* SYNTECH-FIX (2026-12-23, BT-22): Delete and Backspace correct the name; they used to delete the preset (DELETE is in the right-click menu) */
   });
 }
 
@@ -7416,9 +7471,10 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape')hideCtx();});
 
 document.getElementById('pctx-rename').addEventListener('click',()=>{
   if(!_ctxId)return;
-  const all=getAll();const p=all.find(x=>x.id===_ctxId);if(!p)return;
+  const id=_ctxId; /* SYNTECH-FIX (2026-12-23, BT-20): the menu click clears _ctxId, so this rename was never saved */
+  const all=getAll();const p=all.find(x=>x.id===id);if(!p)return;
   // Inline rename: replace name span with an input
-  const row=document.querySelector(`.preset-item[data-id="${_ctxId}"]`);
+  const row=document.querySelector(`.preset-item[data-id="${id}"]`);
   if(!row)return;
   const nm=row.querySelector('span');
   const cur=nm.textContent;
@@ -7430,8 +7486,8 @@ document.getElementById('pctx-rename').addEventListener('click',()=>{
   inp.focus();inp.select();
   const confirm=()=>{
     const nv=inp.value.trim()||cur;
-    const idx=all.findIndex(x=>x.id===_ctxId);
-    if(idx>=0){all[idx].name=nv;setAll(all);}
+    const now=getAll();const idx=now.findIndex(x=>x.id===id);
+    if(idx>=0){now[idx].name=nv;setAll(now);}
     render();
   };
   inp.addEventListener('blur',confirm);
@@ -7440,8 +7496,8 @@ document.getElementById('pctx-rename').addEventListener('click',()=>{
 
 document.getElementById('pctx-delete').addEventListener('click',()=>{
   if(!_ctxId)return;
-  setAll(getAll().filter(p=>p.id!==_ctxId));
-  render();toast('✕ DELETED');
+  const ok=setAll(getAll().filter(p=>p.id!==_ctxId));
+  render();if(ok)toast('✕ DELETED');
 });
 
 // ── Save Preset button ────────────────────────────────────
@@ -7450,42 +7506,46 @@ document.getElementById('btn-save-preset').addEventListener('click',()=>{
   const name='Preset '+fmtDate(ts);
   const all=getAll();
   all.unshift({id:'p_'+ts,name,savedAt:ts,state:capture()});
-  setAll(all);
+  const ok=setAll(all);
   render();
-  toast('✓ PRESET SAVED');
+  if(ok)toast('✓ PRESET SAVED');
 });
 
 // ── Save Session button ───────────────────────────────────
-let _sessionFile=null;
-// Track file selections
-const fiV=document.getElementById('fi-v');
-fiV.addEventListener('change',e=>{if(e.target.files[0])_sessionFile=e.target.files[0];},{capture:true});
+/* SYNTECH-FIX (2026-12-23, BT-07): _sessionFile is set by loadVideo (was: only the browse input) */
 
 document.getElementById('btn-save-session').addEventListener('click',async()=>{
   const ses={savedAt:Date.now(),state:capture(),srcM:srcMode||'none'/* SYNTECH-FIX: was window.srcMode — a top-level `let`, never on window, so the video was never saved with the session */,vt:0,vName:null,hasBlob:false};
   const vEl=document.getElementById('vid');
   if(ses.srcM==='video'&&vEl)ses.vt=vEl.currentTime||0;
-  if(_sessionFile){ses.vName=_sessionFile.name;try{await idbSet('ses_blob',_sessionFile);ses.hasBlob=true;}catch(e){}}
-  localStorage.setItem(LS_SES,JSON.stringify(ses));
-  toast('✓ SESSION SAVED'+(ses.hasBlob?' + VIDEO':''));
+  let lost=false; /* SYNTECH-FIX (2026-12-23, SIL-06): say when the session or its video could not be stored */
+  if(_sessionFile&&ses.srcM==='video'&&!(vEl&&vEl.srcObject)){ses.vName=_sessionFile.name;try{await idbSet('ses_blob',_sessionFile);ses.hasBlob=true;}catch(e){lost=true;}}
+  try{localStorage.setItem(LS_SES,JSON.stringify(ses));}catch(e){toast('Not saved: the browser\'s storage is full or blocked',6000);return;} /* SYNTECH-FIX (2026-12-23, SIL-06) */
+  if(lost)toast('Session saved without the video: the browser\'s storage is full or blocked',6000);
+  else toast('✓ SESSION SAVED'+(ses.hasBlob?' + VIDEO':''));
 });
 
 // ── Auto-restore session ──────────────────────────────────
 async function tryRestore(){
+  if(/[?&]synlayout=panel/.test(location.search))return; /* SYNTECH-FIX (2026-12-23, BT-09): the restore replaced a Lab node's input with the saved clip */
   try{
     const raw=localStorage.getItem(LS_SES);if(!raw)return;
-    const ses=JSON.parse(raw);if(!ses)return;
-    applyState(ses.state);
-    // Reset text-fill always on page load (NUMBERS/LETTERS/MIX off by default)
-    textFillMode=null;
-    ['nums','letters','tmix'].forEach(x=>{const el=document.getElementById('fx-'+x);if(el)el.classList.remove('on');});
-    if(ses.hasBlob&&ses.srcM==='video'){
+    const ses=JSON.parse(raw);if(!ses||typeof ses!=='object')return;
+    /* SYNTECH-FIX (2026-12-23, BT-09): newer settings from the shell win over the saved control values */
+    if(!((window.__synShellSavedAt||0)>(+ses.savedAt||0))){
+      applyState(ses.state);
+      // Reset text-fill always on page load (NUMBERS/LETTERS/MIX off by default)
+      textFillMode=null;
+      ['nums','letters','tmix'].forEach(x=>{const el=document.getElementById('fx-'+x);if(el)el.classList.remove('on');});
+    }
+    if(ses.hasBlob&&ses.srcM==='video'&&srcMode==='none'){
+      const gen=_loadGen;
       const file=await idbGet('ses_blob');
-      if(file&&typeof loadVideo==='function'){
+      if(file&&typeof loadVideo==='function'&&gen===_loadGen&&srcMode==='none'){ /* SYNTECH-FIX (2026-12-23, BT-09): a source picked meanwhile wins */
         loadVideo(file);
-        const vEl=document.getElementById('vid');
+        const vEl=document.getElementById('vid'),g=_loadGen;
         if(vEl&&ses.vt>0){
-          vEl.addEventListener('loadeddata',()=>{vEl.currentTime=ses.vt;},{once:true});
+          vEl.addEventListener('loadeddata',()=>{if(g===_loadGen)vEl.currentTime=ses.vt;},{once:true});
         }
         toast('▶ SESSION: '+(ses.vName||'video'));
       }
@@ -7521,13 +7581,15 @@ if(presetHead)presetHead.addEventListener('click',()=>setTimeout(render,50));
       el.dispatchEvent(new Event('change',{bubbles:true}));}}}
   function ledGet(ids){var o={};for(var i=0;i<ids.length;i++){var el=document.getElementById(ids[i]);
     if(el)o[ids[i]]=el.classList.contains('on');}return o;}
-  function ledApply(o){if(!o)return;for(var id in o){var el=document.getElementById(id);
+  function ledApply(o){if(!o)return;for(var id in o){if(LEDS.indexOf(id)<0)continue;var el=document.getElementById(id); /* SYNTECH-FIX (2026-12-23, BT-19): clicked any id in the message */
     if(el&&el.classList.contains('on')!==!!o[id])el.click();}}
   var LEDS=['fx-blob','fx-conn','fx-data','fx-glitch','fx-invert',
     'fx-thermal','fx-security','fx-liquid','fx-panels','fx-nums','fx-letters',
     'fx-tmix','ar-on-btn','vr-on-btn','flow-on-btn','btn-plabels',
     'btn-pconnlines','btn-ripple','cam-af-btn','cam-awb-btn',
-    'body-face-btn','body-hands-btn','body-pose-btn'];
+    'body-face-btn','body-hands-btn','body-pose-btn',
+    'btn-bgfx','ct-edge','ct-smart','ct-fill','flow-ar-btn','btn-mirror-panels','btn-mirror-bg', /* SYNTECH-FIX (2026-12-23, BT-08): were not saved */
+    'vr-flow-btn','vr-pose-btn','vr-face-btn','btn-tracker-color','btn-vfx-color','btn-panels-color','btn-dashed'];
   var SEGS=[['mode-tracker','mode-panels'],['drive-manual','drive-auto'],
     ['bs-square','bs-rect','bs-circle','bs-corner','bs-mix'],
     ['ls-solid','ls-dashed','ls-dashdot','ls-arrows'],
@@ -7538,33 +7600,35 @@ if(presetHead)presetHead.addEventListener('click',()=>setTimeout(render,50));
     for(var i=0;i<grp.length;i++){var el=document.getElementById(grp[i]);
       if(el&&el.classList.contains('on')){o[grp[0]]=grp[i];break;}}}return o;}
   function segApply(o){if(!o)return;if(!('det-luma' in o))o['det-luma']='det-luma'; /* save made before DETECT → classic LUMA */
-    for(var k in o){var el=document.getElementById(o[k]);
+    for(var k in o){if(!SEGS.some(function(g){return g[0]===k&&g.indexOf(o[k])>=0;}))continue;var el=document.getElementById(o[k]); /* SYNTECH-FIX (2026-12-23, BT-19): listed ids only */
     if(el&&!el.classList.contains('on'))el.click();}}
   function colGet(){var o={};for(var i=0;i<COLORS.length;i++){var el=document.getElementById(COLORS[i]);
     if(el)o[COLORS[i]]=el.value;}return o;}
-  function colApply(o){if(!o)return;for(var id in o){var el=document.getElementById(id);
+  function colApply(o){if(!o)return;for(var id in o){if(COLORS.indexOf(id)<0)continue;var el=document.getElementById(id); /* SYNTECH-FIX (2026-12-23, BT-19) */
     if(el){el.value=o[id];el.dispatchEvent(new Event('input',{bubbles:true}));}}}
   function txtGet(){var o={};for(var i=0;i<TEXTS.length;i++){var el=document.getElementById(TEXTS[i]);
     if(el)o[TEXTS[i]]=el.value;}return o;}
-  function txtApply(o){if(!o)return;for(var id in o){var el=document.getElementById(id);
+  function txtApply(o){if(!o)return;for(var id in o){if(TEXTS.indexOf(id)<0)continue;var el=document.getElementById(id); /* SYNTECH-FIX (2026-12-23, BT-19) */
     if(el)el.value=o[id];}}
   function collect(){return {sliders:slVals(),leds:ledGet(LEDS),segs:segGet(),
-    colors:colGet(),texts:txtGet(),xy:[padX,padY]};} /* SYNTECH-FIX: was [window.padX||0.5,window.padY||1.0] — `let` globals are not window props, so the XY pad was never saved */
+    colors:colGet(),texts:txtGet(),xy:[padX,padY],cp:[_cpX,_cpY,connColor] /* SYNTECH-FIX (2026-12-23, BT-08) */};} /* SYNTECH-FIX: was [window.padX||0.5,window.padY||1.0] — `let` globals are not window props, so the XY pad was never saved */
   function apply(s){if(!s)return;slApply(s.sliders);ledApply(s.leds);
-    segApply(s.segs);colApply(s.colors);txtApply(s.texts);
-    if(s.xy&&typeof setPad==='function')setPad(s.xy[0],1-s.xy[1]);}
+    segApply(s.segs);colApply(s.colors);txtApply(s.texts);_setColorPad(s.cp); /* SYNTECH-FIX (2026-12-23, BT-08) */
+    if(Array.isArray(s.xy)&&Number.isFinite(s.xy[0])&&Number.isFinite(s.xy[1])&&typeof setPad==='function')setPad(s.xy[0],1-s.xy[1]);} /* SYNTECH-FIX (2026-12-23, BT-20) */
   window.__synBridge={collect:collect,apply:apply}; /* SYNTECH-LAB */
   window.addEventListener('message',function(ev){
+    if(!ev||ev.source!==window.parent||ev.origin!==location.origin)return; /* SYNTECH-FIX (2026-12-23, BT-19): any framing page could drive the controls */
     var d=ev&&ev.data;
     if(!d||typeof d!=='object'||typeof d.type!=='string')return;
     if(d.type==='syn:get-settings'){
       var p={};try{p=collect()||{};}catch(e){}
-      try{window.parent.postMessage({type:'syn:settings',payload:p},'*');}catch(e){}
+      try{window.parent.postMessage({type:'syn:settings',payload:p},location.origin);}catch(e){}
     }else if(d.type==='syn:apply-settings'){
+      window.__synShellSavedAt=+(d.payload&&d.payload.savedAt)||0; /* SYNTECH-FIX (2026-12-23, BT-09): read by the session restore */
       try{apply(d.payload||{});}catch(e){}
     }
   });
-  function announce(){try{window.parent.postMessage({type:'syn:ready',payload:{id:MODULE_ID}},'*');}catch(e){}}
+  function announce(){try{window.parent.postMessage({type:'syn:ready',payload:{id:MODULE_ID}},location.origin);}catch(e){}}
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',announce);
   else announce();
 })();
@@ -7737,7 +7801,7 @@ if(presetHead)presetHead.addEventListener('click',()=>setTimeout(render,50));
         led('fx-invert','Invert'), led('fx-thermal','Thermal'), led('fx-security','Security'), led('fx-liquid','Liquid'),
         led('fx-data','Glitch 1'), led('fx-glitch','Glitch 2'), led('btn-bgfx','Video FX — BG Mode'),
         kit.seg('seg:blobShape',['bs-square','bs-rect','bs-circle','bs-corner','bs-mix'].map($),{label:'Tracker Shape',options:['SQUARE','RECT','CIRCLE','CORNER','MIX']}),
-        /* btn-dashed is left out: it has two click listeners that toggle the same flag (a click changes nothing) */
+        led('btn-dashed','Dashed Tracker'), /* SYNTECH-FIX (2026-12-23, BT-06): one listener now, so the toggle is offered to the Lab */
         kit.seg('seg:lineStyle',['ls-solid','ls-dashed','ls-dashdot','ls-arrows'].map($),{label:'Line Style',options:['SOLID','DASHED','DASH-DOT','ARROWS']}),
         led('btn-tracker-color','Tracker Color'), led('btn-panels-color','Panels Color'), led('btn-vfx-color','VFX Color'),
         led('ar-on-btn','Audio Reactive'), led('ar-auto-btn','Audio Auto'),
@@ -8145,8 +8209,8 @@ if(presetHead)presetHead.addEventListener('click',()=>setTimeout(render,50));
     label:'BLOBTRACKER', anchorEl:$('btn-render'), buttonClass:'fs-btn',
     toast:function(m,d){ toast(m,d); }, statusId:'render-status',
     hasStill:function(){ return srcMode==='image'&&!!activeImg&&activeImg.naturalWidth>0&&!fx&&!ctl; },
-    getStillFile:function(){ return stillFile; },
-    sourceName:function(){ return stillFile&&stillFile.name?stillFile.name:'image'; },
+    getStillFile:function(){ return activeImg&&activeImg._synFile||stillFile; }, /* SYNTECH-FIX (2026-12-23, BT-04): a picked file that failed to open must not become the export's source */
+    sourceName:function(){ var f=activeImg&&activeImg._synFile||stillFile; return f&&f.name?f.name:'image'; },
     beforeStill:function(){ return window.SynFx.begin({mode:'still',width:activeImg.naturalWidth,height:activeImg.naturalHeight}); },
     renderStill:function(){ return window.SynFx.frame(activeImg,0,0); },
     afterStill:function(){ return window.SynFx.end(); }
@@ -8154,7 +8218,7 @@ if(presetHead)presetHead.addEventListener('click',()=>setTimeout(render,50));
 
   /* the R shortcut calls toggleRec() directly: send it through the REC button (→ engine) */
   window.__synExpRecKey=function(){
-    if(proCtl){ toast('● PRO REC in corso — fermalo dal pannello PRO',2400); return; }
+    if(proCtl){ toast('● PRO REC is running — stop it from the PRO panel',2400); return; }
     $('btn-rec').click();
   };
 

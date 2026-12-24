@@ -20,3 +20,5 @@ the mandatory Opus review gate) lives in `09-MODEL-ROUTING.md`.
 | `08-PROMPTS.md` | Copy-paste prompts for the operator |
 | `09-MODEL-ROUTING.md` | Haiku / Sonnet / Opus routing + Opus review gate |
 | `10-EXPORT-MASTER.md` | Offline MP4 render (RENDER MP4): diagnosis, design, acceptance |
+| `11` … `15` | Photo export, live preview, export panel, MCP server, lossless encoder (list in the root `CLAUDE.md`) |
+| `16-SECURITY.md` | Security and anti-cloning: threats, defects found and fixed, protections, permanent checks |

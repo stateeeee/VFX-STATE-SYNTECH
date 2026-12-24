@@ -1653,8 +1653,8 @@ process.on('SIGINT', async () => { await cleanup(); process.exit(130); });
     const [pa, pb] = await Promise.all([1, 2].map(() => fetch(`${APP}/api/gemini/models`, { headers: { 'x-gemini-key': PAIDK } }).then((r) => r.json())));
     const probes = mock.log.filter((l) => l.key === PAIDK && /:generateContent/.test(l.url)).length - probes0;
     const paidRows = pa.models.filter((m) => m.free === 'no').length;
-    check(' billing key: GET /models has no locked row, recommended = gemini-4-neon',
-      pa.models.length > 0 && pa.models.every((m) => m.locked === false) && pa.recommended === 'gemini-4-neon' && pb.recommended === 'gemini-4-neon', short({ rec: pa.recommended, locked: pa.models.filter((m) => m.locked).map((m) => m.id) }));
+    check(' billing key: GET /models has no locked row, recommended = gemini-4-carbon',
+      pa.models.length > 0 && pa.models.every((m) => m.locked === false) && pa.recommended === 'gemini-4-carbon' && pb.recommended === 'gemini-4-carbon', short({ rec: pa.recommended, locked: pa.models.filter((m) => m.locked).map((m) => m.id) }));
     check(' two concurrent first GET /models for one key probe each paid model once (deduped)', paidRows > 0 && probes === paidRows, `probes=${probes} paidRows=${paidRows}`);
     check(' no Free / Paid wording in any row note', pa.models.every((m) => !/\b(free|paid|gratis|pagamento)\b/i.test(m.note || '')), short(pa.models.map((m) => m.note)));
 
@@ -1670,9 +1670,9 @@ process.on('SIGINT', async () => { await cleanup(); process.exit(130); });
       await keyed(PAIDK);
       await p2.reload({ waitUntil: 'load', timeout: 90_000 });
       await visible(p2, 'ai-active-card', 30_000);
-      await waitChoice('gemini-4-neon');
+      await waitChoice('gemini-4-carbon');
       const c1 = await choiceOf();
-      check(' billing key in the panel: the automatic pick is gemini-4-neon, stored with auto:true', !!c1 && c1.model === 'gemini-4-neon' && c1.auto === true, short(c1));
+      check(' billing key in the panel: the automatic pick is gemini-4-carbon, stored with auto:true', !!c1 && c1.model === 'gemini-4-carbon' && c1.auto === true, short(c1));
       await domClick(p2, 'ai-model-button');
       await visible(p2, 'ai-model-picker', 10_000);
       await sleep(600);
@@ -1687,9 +1687,9 @@ process.on('SIGINT', async () => { await cleanup(); process.exit(130); });
       await keyed(PAIDK);
       await p2.reload({ waitUntil: 'load', timeout: 90_000 });
       await visible(p2, 'ai-active-card', 30_000);
-      await waitChoice('gemini-4-neon');
+      await waitChoice('gemini-4-carbon');
       const c3 = await choiceOf();
-      check(' …and back to the billing key: auto pick → gemini-4-neon', !!c3 && c3.model === 'gemini-4-neon' && c3.auto === true, short(c3));
+      check(' …and back to the billing key: auto pick → gemini-4-carbon', !!c3 && c3.model === 'gemini-4-carbon' && c3.auto === true, short(c3));
       // an explicit pick (the effort slider) drops the auto flag and survives reloads and a key change
       await domClick(p2, 'ai-model-button');
       await visible(p2, 'ai-model-picker', 10_000);
@@ -1700,13 +1700,13 @@ process.on('SIGINT', async () => { await cleanup(); process.exit(130); });
       });
       await sleep(300);
       const c4 = await choiceOf();
-      check(' an effort change stores the choice WITHOUT auto', !!c4 && c4.model === 'gemini-4-neon' && c4.effort === 'low' && !('auto' in c4), short(c4));
+      check(' an effort change stores the choice WITHOUT auto', !!c4 && c4.model === 'gemini-4-carbon' && c4.effort === 'low' && !('auto' in c4), short(c4));
       await keyed(GOOD);
       await p2.reload({ waitUntil: 'load', timeout: 90_000 });
       await visible(p2, 'ai-active-card', 30_000);
       await sleep(2500);
       const c5 = await choiceOf();
-      check(' the explicit pick survives a reload (even on a key that cannot use it): same model + effort, no auto', !!c5 && c5.model === 'gemini-4-neon' && c5.effort === 'low' && !('auto' in c5), short(c5));
+      check(' the explicit pick survives a reload (even on a key that cannot use it): same model + effort, no auto', !!c5 && c5.model === 'gemini-4-carbon' && c5.effort === 'low' && !('auto' in c5), short(c5));
     } finally { await ctx2.close().catch(() => {}); }
   });
 
